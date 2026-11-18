@@ -346,15 +346,41 @@ static void repaint(void)
     // the off-screen arrows disagreed, and the two never showed the same
     // overview (operator, 2026-08-09). It is also what the arrows always claimed
     // to mean: "more spots this way ON THIS BAND", never on another one.
-    uint32_t lo_hz = 0, hi_hz = 0xFFFFFFFFu;
+    //
+    // ⛔ ui_get_dial_freq_hz(), NOT cat_get_frequency(), and NO wide-open
+    // fallback. Both were wrong in the same place and for the same reason.
+    //
+    // cat_get_frequency() returns 0 whenever the radio is off, unplugged or
+    // silent, while the Tab5 goes on displaying the band it was last tuned to.
+    // The old `dial ? ... : 0` then left lo/hi at 0..0xFFFFFFFF, so the query
+    // took the WHOLE store - every band at once. Measured on a bench build with
+    // no radio attached: "lane: 0 visible, 0 drawn off L0 R35", 35 being the
+    // entire store, spread over nine bands (160/80/40/30/20/17/15/12/10 m). The
+    // arrows were offering to tune to a 160 m spot from a 20 m display.
+    //
+    // ui_get_dial_freq_hz() is the frequency the DISPLAY is working from, which
+    // is the band the arrows are talking about. webserver.c's own spot payload
+    // already used it (and said so in its comment) - this file was the instance
+    // that never got updated, which is why the Tab5 and the browser disagreed
+    // again: "< spots (15)" against "< spots (2)" on the same feed, same minute.
+    //
+    // When even that resolves to no band - never tuned since boot - the lane
+    // draws nothing. "More spots this way ON THIS BAND" has no reading without
+    // a band, and counting across all of HF is not a weaker answer, it is a
+    // wrong one. Same rule as webserver.c, which omits the spots array entirely
+    // in that case rather than sending the whole store. An empty lane here is
+    // not a broken feed: a quiet band draws exactly the same nothing, and the
+    // spectrum beside it keeps rendering.
+    uint32_t lo_hz = 0, hi_hz = 0;
     {
         const bp_seg_t *segs = NULL;
-        uint32_t dial = cat_get_frequency();
+        uint32_t dial = ui_get_dial_freq_hz();
         bandplan_region_t reg = bandplan_effective_region(
             (bandplan_region_t)st.bandplan_region, st.my_grid);
         int nseg = dial ? bandplan_get_segments(dial, reg, &segs) : 0;
         if (nseg > 0 && segs) { lo_hz = segs[0].lo_hz; hi_hz = segs[nseg - 1].hi_hz; }
     }
+    if (hi_hz <= lo_hz) { hide_all(); return; }   // no band -> nothing to point at
     int n = spots_get_in_range_wait(s_w->buf, SPOTS_MAX, lo_hz, hi_hz, 20);
     if (n < 0) return;                 // lock busy: keep the current picture
 
