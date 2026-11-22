@@ -1,6 +1,13 @@
 """FT4 gap: the board's own FT4 decodes vs jt9 -5 on the same slot audio.
 
     python tools/wsjtx_port/ft4_gap.py scratchpad/slots_ft4_20261122
+    python tools/wsjtx_port/ft4_gap.py <dir> --host <ft4_base.exe>
+
+--host scores the host build of the board's own FT4 decoder instead of the
+board's .txt (test/ft8_osd_proto_harness.c, -DPROTO=FTX_PROTOCOL_FT4
+-DNPASS=1 -DOSD_OFF -DMAXC=140). The .txt is rebuilt from /api/decodes, a
+per-STATION list with a 1 s age, so it can lose late or same-station decodes;
+the host decode of the same WAV cannot. Both are printed with their agreement.
 
 Input is a directory written by tools/js8_corpus.py with the board on FT4:
 <slot>.wav (the decoder's own 12 kHz slot buffer) and <slot>.txt (what the
@@ -67,8 +74,15 @@ def board(txt):
     return s
 
 
+def host(exe, wav):
+    out = subprocess.run([exe, wav, os.devnull], capture_output=True, text=True).stdout
+    return {fold(l.split("	", 2)[2]) for l in out.splitlines() if l.startswith("MSG	")}
+
+
 def main():
     d = sys.argv[1]
+    exe = os.path.abspath(sys.argv[sys.argv.index("--host") + 1]) if "--host" in sys.argv else None
+    agree = only_b = only_h = 0
     wavs = sorted(f for f in os.listdir(d) if f.endswith(".wav"))
     n = nj = nb = conf = unconf = ap = 0
     miss_snr = []
@@ -81,6 +95,10 @@ def main():
             continue
         plain, aps = r
         b = board(t)
+        if exe:
+            h = host(exe, os.path.join(d, w))
+            agree += len(b & h); only_b += len(b - h); only_h += len(h - b)
+            b = h
         n += 1
         nj += len(plain)
         nb += len(b)
@@ -91,7 +109,9 @@ def main():
     if not n:
         print("no slots scored"); return
     print(f"slots {n}; jt9 plain {nj} ({nj/n:.2f}/slot), jt9 AP {ap}")
-    print(f"board {nb}: confirmed {conf}, not found by jt9 {unconf}")
+    if exe:
+        print(f"board .txt vs host: both {agree}, board only {only_b}, host only {only_h}")
+    print(f"{'host' if exe else 'board'} {nb}: confirmed {conf}, not found by jt9 {unconf}")
     if nj:
         print(f"board finds {100*conf/nj:.1f} % of jt9 plain; jt9 has {nj-conf} the board missed"
               f" (+{100*(nj-conf)/max(conf,1):.1f} % over the board's confirmed)")

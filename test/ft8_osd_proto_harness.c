@@ -256,6 +256,12 @@
 #define NPASS 1
 #endif
 
+/* -DPROTO=FTX_PROTOCOL_FT4 decodes FT4 slots (tools/wsjtx_port/ft4_gap.py
+ * --host). Subtract passes are FT8-only (FT8_NN tones): use NPASS=1 with it. */
+#ifndef PROTO
+#define PROTO FTX_PROTOCOL_FT8
+#endif
+
 /* Reject an OSD codeword that disagrees with the hard decision in more than
  * this many of the 174 bits. ndis separated real from false better than the
  * soft distance did - see the calibration block in the header. 0 = no limit. */
@@ -476,7 +482,7 @@ int main(int argc,char** argv)
     if(!scratch){ fprintf(stderr,"scratch alloc failed\n"); return 1; }
 
     for(int pass=0; pass<NPASS; pass++){
-        monitor_t mon; monitor_config_t cfg={200,3000,sr,TIME_OSR,FREQ_OSR,FTX_PROTOCOL_FT8};
+        monitor_t mon; monitor_config_t cfg={200,3000,sr,TIME_OSR,FREQ_OSR,PROTO};
         monitor_init(&mon,&cfg);
         for(int p=0;p+mon.block_size<=n;p+=mon.block_size) monitor_process(&mon,sig+p);
 
