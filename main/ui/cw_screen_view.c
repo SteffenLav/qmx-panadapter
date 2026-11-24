@@ -1552,6 +1552,16 @@ static void log_btn_clicked_cb(lv_event_t *e)
     manual_log_modal_show_for(tgt);
 }
 
+/* The CW page's Clear button - the same wipe as the drawer's "Clear window"
+ * (ui.c drawer_cw_clear_cb): the decoder's line model, so every surface that
+ * draws it clears together. The microSD transcript keeps everything. */
+static void clear_btn_clicked_cb(lv_event_t *e)
+{
+    (void)e;
+    cw_decode_clear();
+    ui_toast("Decoded CW cleared");
+}
+
 static void card_clicked_cb(lv_event_t *e)
 {
     (void)e;
@@ -2590,6 +2600,29 @@ void cw_screen_view_init(lv_obj_t *parent)
     lv_obj_set_style_text_color(llog, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_text_font(llog, &lv_font_montserrat_22, 0);
     lv_obj_center(llog);
+
+    /* Clear (Mark Hammond N8MH, b3862dac): wipe the decoded text from the CW
+     * page itself - it was only in the drawer ("Clear window") and the
+     * browser. Same call as the drawer's, so the Tab5 and the browser clear
+     * together; the microSD transcript is not touched. Mark put it under his
+     * Log button; here the row under Log is the card, so it sits LEFT of Log
+     * on the same row, same size, 10 px apart. */
+    lv_obj_t *bclr = lv_obj_create(s_container);
+    lv_obj_set_size(bclr, 120, 44);
+    lv_obj_set_pos(bclr, MID_W - 370 + 330 - 120 - 10 - 120,
+                   MID_H - TICKER_H - BANDPLAN_H - 132 - 50);
+    lv_obj_set_style_bg_color(bclr, lv_color_hex(0x1c2128), 0);
+    lv_obj_set_style_bg_opa(bclr, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(bclr, lv_color_hex(0x555555), 0);
+    lv_obj_set_style_border_width(bclr, 2, 0);
+    lv_obj_set_style_radius(bclr, 8, 0);
+    lv_obj_clear_flag(bclr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(bclr, clear_btn_clicked_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *lclr = lv_label_create(bclr);
+    lv_label_set_text(lclr, "Clear");
+    lv_obj_set_style_text_color(lclr, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_font(lclr, &lv_font_montserrat_22, 0);
+    lv_obj_center(lclr);
 
     ESP_LOGI(TAG, "CW screen built");
 }
