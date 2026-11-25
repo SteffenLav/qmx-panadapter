@@ -12625,8 +12625,12 @@ const dbToByte = (db) => (db - WS_DB_MIN) * WS_COUNTS_PER_DB;
    FLAT_RANGE_DB (30) / FLAT_FLOOR_BIAS_DB (6) in ui.c - these used to be arbitrary
    web-only values (150 / 12, i.e. a ~58.8 dB range) that didn't match the Tab5's
    real fixed 30 dB flat-mode range at all. */
-const SPEC_RANGE_Q          = 30 * WS_COUNTS_PER_DB;
-const SPEC_FLOOR_BIAS       = 6  * WS_COUNTS_PER_DB;
+/* 2026-11-18: the floor now sits 6 dB ABOVE the bottom edge (FLAT_BASE_DB)
+   on a 36 dB axis (FLAT_RANGE_DB), matching ui.c - it used to subtract 6 dB
+   and clamp, which hid the noise and the weakest signals below the edge and
+   made every "+N dB" label read 6 dB low. */
+const SPEC_RANGE_Q          = 36 * WS_COUNTS_PER_DB;
+const SPEC_FLOOR_BIAS       = -6 * WS_COUNTS_PER_DB;   /* negative = lift */
 
 function updateFlatBtn() {
   document.getElementById("flatbtn").classList.toggle("on", specFlatten);
@@ -14013,7 +14017,7 @@ function drawSpectrumFlat(bytes) {
 
   sctx.fillStyle = "#1f2530";
   for (const dbAbove of [10, 20, 30]) {
-    const q = dbAbove * WS_COUNTS_PER_DB;
+    const q = dbAbove * WS_COUNTS_PER_DB - SPEC_FLOOR_BIAS;
     const y = H - 1 - Math.round(q * (H-1) / SPEC_RANGE_Q);
     if (y >= 0 && y < H) sctx.fillRect(0, y, W, 1);
   }
@@ -14072,7 +14076,7 @@ function drawSpectrumFlat(bytes) {
   /* dB-above-floor scale labels at the gridlines (right edge) */
   sctx.fillStyle = "#9aa7b4"; sctx.font = "13px system-ui,sans-serif"; sctx.textAlign = "right";
   for (const dbAbove of [10, 20, 30]) {
-    const q = dbAbove * WS_COUNTS_PER_DB;
+    const q = dbAbove * WS_COUNTS_PER_DB - SPEC_FLOOR_BIAS;
     const y = H - 1 - Math.round(q * (H-1) / SPEC_RANGE_Q);
     if (y > 8 && y < H - 2) sctx.fillText("+" + dbAbove + " dB", W - 3, y - 2);
   }

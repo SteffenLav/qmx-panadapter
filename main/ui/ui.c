@@ -11924,8 +11924,14 @@ static inline int db_to_y(float db)
 #define FLAT_SMOOTH_ALPHA     0.25f
 #define FLAT_FLOOR_UP_ALPHA   0.002f
 #define FLAT_FLOOR_DOWN_ALPHA 0.08f
-#define FLAT_FLOOR_BIAS_DB    6.0f
-#define FLAT_RANGE_DB         30.0f
+/* Flat axis (2026-11-18): the learned floor sits FLAT_BASE_DB ABOVE the
+ * bottom edge, and the axis spans FLAT_RANGE_DB from the bottom edge. It
+ * used to SUBTRACT 6 dB and clamp at 0, which put everything within 6 dB of
+ * the floor - the noise and the weakest signals - at or below the bottom
+ * edge ("cut off at the bottom"), and made every "+N dB" label
+ * read 6 dB low. Labels are now true dB above the floor. */
+#define FLAT_BASE_DB          6.0f
+#define FLAT_RANGE_DB         36.0f
 static float *s_flat_smooth = NULL;
 static float *s_flat_floor  = NULL;
 static bool   s_flat_ready  = false;
@@ -11961,7 +11967,7 @@ static void update_db_scale(void)
         int cnt = (int)(sizeof(s_grid_flat) / sizeof(s_grid_flat[0]));
         for (int i = 0; i < cnt && i < DB_SCALE_MAX_LBLS; i++) {
             int v = s_grid_flat[i];
-            int y = SPECTRUM_H - 1 - (int)((float)v * (float)(SPECTRUM_H - 1) / FLAT_RANGE_DB);
+            int y = SPECTRUM_H - 1 - (int)(((float)v + FLAT_BASE_DB) * (float)(SPECTRUM_H - 1) / FLAT_RANGE_DB);
             snprintf(txt, sizeof(txt), (i == 0) ? "+%d dB" : "+%d", v);
             lv_label_set_text(s_db_scale_lbl[i], txt);
             // Clamp fully inside the spectrum: a gridline near an edge used
@@ -13190,7 +13196,7 @@ void ui_push_spectrum(const float *bins, int n_bins)
             int cnt = (int)(sizeof(s_grid_flat) / sizeof(s_grid_flat[0]));
             for (int g = 0; g < cnt; g++) {
                 gys[gn++] = SPECTRUM_H - 1 -
-                    (int)((float)s_grid_flat[g] * (float)(SPECTRUM_H - 1) / FLAT_RANGE_DB);
+                    (int)(((float)s_grid_flat[g] + FLAT_BASE_DB) * (float)(SPECTRUM_H - 1) / FLAT_RANGE_DB);
             }
         } else {
             // Built by update_db_scale() whenever the range changes, so the lines
@@ -13469,7 +13475,7 @@ void ui_push_spectrum(const float *bins, int n_bins)
                 cnt++;
             }
             /* Every neighbour can be a no-data column at the seam. */
-            float v = (cnt > 0) ? (sum / (float)cnt) - FLAT_FLOOR_BIAS_DB : 0.0f;
+            float v = (cnt > 0) ? (sum / (float)cnt) + FLAT_BASE_DB : 0.0f;
             if (v < 0.0f) v = 0.0f;
             if (v > FLAT_RANGE_DB) v = FLAT_RANGE_DB;
             y_top = SPECTRUM_H - 1 - (int)(v * (SPECTRUM_H - 1) / FLAT_RANGE_DB);
