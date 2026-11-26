@@ -5931,7 +5931,7 @@ static void hop_par_cb(lv_event_t *e)
 }
 
 static lv_obj_t *hop_extra_btn(lv_obj_t *parent, const char *txt, int x, int y, int w,
-                               lv_event_cb_t cb, intptr_t ud)
+                               const lv_font_t *font, lv_event_cb_t cb, intptr_t ud)
 {
     lv_obj_t *b = lv_btn_create(parent);
     lv_obj_set_size(b, w, 96);
@@ -5941,7 +5941,7 @@ static lv_obj_t *hop_extra_btn(lv_obj_t *parent, const char *txt, int x, int y, 
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)ud);
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, txt);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_font(l, font, 0);
     lv_obj_center(l);
     return b;
 }
@@ -5950,7 +5950,7 @@ static void hop_extra_title(lv_obj_t *parent, const char *txt, int y)
 {
     lv_obj_t *t = lv_label_create(parent);
     lv_label_set_text(t, txt);
-    lv_obj_set_style_text_font(t, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_font(t, &lv_font_montserrat_26, 0);
     lv_obj_set_style_text_color(t, lv_color_hex(UI_COLOR_ACCENT_GOLD), 0);
     lv_obj_align(t, LV_ALIGN_TOP_LEFT, BAND_HOP_EXTRA_X, y);
 }
@@ -5959,29 +5959,35 @@ static void ft8_hop_picker_extra(lv_obj_t *panel)
 {
     const int x = BAND_HOP_EXTRA_X, y = BAND_HOP_EXTRA_Y;
 
+    /* Laid out for the 1060 px window of ce7db1c7 (content ~1020 px, so the
+     * column has 460 px from BAND_HOP_EXTRA_X). The old layout was for the
+     * 1240 px window: "EVEN, then ODD" ended at 1082 px and the note at
+     * 1120 px, both cut off, and the note sat under Done (seen on screen
+     * 2026-11-26). Fonts match the WSPR column. The note moved under the
+     * band grid on the left: 11 bands are 4 rows of 80 px, ending ~540. */
     hop_extra_title(panel, "Stay on each band", y);
-    hop_extra_btn(panel, LV_SYMBOL_MINUS, x, y + 40, 96, hop_dwell_step_cb, -1);
+    hop_extra_btn(panel, LV_SYMBOL_MINUS, x, y + 40, 96, &lv_font_montserrat_32, hop_dwell_step_cb, -1);
     s_hop_dwell_lbl = lv_label_create(panel);
-    lv_obj_set_width(s_hop_dwell_lbl, 200);
+    lv_obj_set_width(s_hop_dwell_lbl, 260);
     lv_obj_set_style_text_align(s_hop_dwell_lbl, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_font(s_hop_dwell_lbl, &lv_font_montserrat_32, 0);
+    lv_obj_set_style_text_font(s_hop_dwell_lbl, &lv_font_montserrat_48, 0);
     lv_obj_set_style_text_color(s_hop_dwell_lbl, lv_color_hex(UI_COLOR_TEXT), 0);
-    lv_obj_align(s_hop_dwell_lbl, LV_ALIGN_TOP_LEFT, x + 96, y + 70);
-    hop_extra_btn(panel, LV_SYMBOL_PLUS, x + 296, y + 40, 96, hop_dwell_step_cb, +1);
+    lv_obj_align(s_hop_dwell_lbl, LV_ALIGN_TOP_LEFT, x + 96, y + 62);
+    hop_extra_btn(panel, LV_SYMBOL_PLUS, x + 356, y + 40, 96, &lv_font_montserrat_32, hop_dwell_step_cb, +1);
 
-    hop_extra_title(panel, "CQ period on each band", y + 162);
+    hop_extra_title(panel, "CQ period on each band", y + 160);
     static const char *const names[2] = { "ANY", "EVEN, then ODD" };
-    s_hop_par_btn[0] = hop_extra_btn(panel, names[0], x, y + 202, 180, hop_par_cb, 0);
-    s_hop_par_btn[1] = hop_extra_btn(panel, names[1], x + 192, y + 202, 330, hop_par_cb, 1);
+    s_hop_par_btn[0] = hop_extra_btn(panel, names[0], x, y + 200, 150, &lv_font_montserrat_28, hop_par_cb, 0);
+    s_hop_par_btn[1] = hop_extra_btn(panel, names[1], x + 160, y + 200, 300, &lv_font_montserrat_28, hop_par_cb, 1);
 
     lv_obj_t *n = lv_label_create(panel);
     lv_label_set_text(n, "ANY: the TXCQ button decides for the whole stay.\n"
                          "EVEN, then ODD: 1st half EVEN, 2nd half ODD.");
-    lv_obj_set_width(n, 560);
+    lv_obj_set_width(n, 620);               /* Done starts at ~820 px */
     lv_label_set_long_mode(n, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_font(n, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_font(n, &lv_font_montserrat_22, 0);
     lv_obj_set_style_text_color(n, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
-    lv_obj_align(n, LV_ALIGN_TOP_LEFT, x, y + 310);
+    lv_obj_align(n, LV_ALIGN_TOP_LEFT, 0, y + 305);
 
     hop_extra_paint();
 }
