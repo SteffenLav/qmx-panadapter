@@ -17,6 +17,7 @@
 #include "esp_ldo_regulator.h"
 #include "esp_vfs_fat.h"
 #include "usb/usb_host.h"
+#include "hal/usb_dwc_ll.h"   /* HCFG.FSLSSupp - see usb_fs_only_assert() */
 #include "sd_pwr_ctrl_by_on_chip_ldo.h"
 #include "driver/sdspi_host.h"
 #include "driver/spi_common.h"
@@ -2106,12 +2107,52 @@ void bsp_display_unlock(void)
 //==================================================================================
 // usb
 //==================================================================================
+/* FULL-SPEED-ONLY ROOT PORT, so a hub works (2026-11-27).
+ *
+ * The USB-A port is the P4's high-speed controller. A USB 2.0 hub on a
+ * high-speed port runs at high speed and needs a Transaction Translator to
+ * reach the full-speed QMX or a mouse behind it. IDF 5.4.4 has no TT support:
+ * the July 2026 hub test logged "transaction translator (TT) is not supported"
+ * and disabled both ports.
+ *
+ * HCFG.FSLSSupp makes the root port enumerate at full speed only. A hub on a
+ * full-speed port runs at full speed and needs no TT. Steve N9SZ's KX3 Tab5
+ * build runs a hub, a UAC dongle and an FTDI cable this way. The QMX is a
+ * full-speed device, so it loses no bandwidth.
+ *
+ * hcd_port_recover() soft-resets the core and clears the bit, and IDF never
+ * sets it. The hub driver runs the recovery inside usb_host_lib_handle_events()
+ * on THIS task, so the check after each return is serialised with every HAL
+ * write to HCFG. The 20 ms timeout re-checks well inside the 250 ms connect
+ * debounce, before the next port reset.
+ *
+ * Measured on bench1 2026-11-27: QMX direct and QMX behind a hub both 48k
+ * pairs/s, 0 bad packets, CAT up; a full-speed mouse receiver and the QMX
+ * together behind one hub both work. A LOW-SPEED mouse behind the hub failed
+ * enumeration ("Bad transfer status 1: CHECK_SHORT_DEV_DESC") although IDF has
+ * ls_via_fs_hub handling (hcd_dwc.c, IDF-12986); the same mouse works direct. */
+#define BSP_USB_FULL_SPEED_ONLY 1
+
+static inline void usb_fs_only_assert(void)
+{
+#if BSP_USB_FULL_SPEED_ONLY
+    usb_dwc_dev_t *hw = USB_DWC_LL_GET_HW(0);
+    if (!hw->hcfg_reg.fslssupp) {
+        usb_dwc_ll_hcfg_set_fsls_supp_only(hw);
+        ESP_LOGI(TAG, "USB: root port set to full speed only (hub without TT)");
+    }
+#endif
+}
+
 static void usb_lib_task(void* arg)
 {
     while (1) {
         // Start handling system events
-        uint32_t event_flags;
-        usb_host_lib_handle_events(portMAX_DELAY, &event_flags);
+        uint32_t event_flags = 0;
+        esp_err_t ev_err = usb_host_lib_handle_events(
+            BSP_USB_FULL_SPEED_ONLY ? pdMS_TO_TICKS(20) : portMAX_DELAY, &event_flags);
+        usb_fs_only_assert();
+        if (ev_err != ESP_OK) continue;   /* timeout: event_flags not written */
         if (event_flags & USB_HOST_LIB_EVENT_FLAGS_NO_CLIENTS) {
             ESP_ERROR_CHECK(usb_host_device_free_all());
         }
@@ -2132,6 +2173,7 @@ esp_err_t bsp_usb_host_start(bsp_usb_host_power_mode_t mode, bool limit_500mA)
         .intr_flags     = ESP_INTR_FLAG_LEVEL1,
     };
     BSP_ERROR_CHECK_RETURN_ERR(usb_host_install(&host_config));
+    usb_fs_only_assert();   /* before the first connect debounce ends */
 
     // Create a task that will handle USB library events
     // 2560, not 4096: measured peak use 920 B (hwm 3,432 free of a 4,352 B
