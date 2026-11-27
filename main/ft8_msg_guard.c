@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <string.h>
+#include <strings.h>   // strncasecmp
 
 void ft8_msg_normalize(char *s)
 {
@@ -69,5 +70,41 @@ bool ft8_msg_roundtrip_ok(const char *typed, const char *decoded, const char *my
         return false;
     }
 
+    return true;
+}
+
+bool ft8_msg_replace_token(char *msg, size_t cap, const char *from, const char *to)
+{
+    /* An empty `to` would leave a double space, which the encoder reads as a
+     * different message (see ft8_msg_normalize). A cleared identity keeps the
+     * old text instead. */
+    if (!msg || !cap || !from || !from[0] || !to || !to[0]) return false;
+    const size_t flen = strlen(from), tlen = strlen(to);
+    char out[64];
+    if (cap > sizeof out) return false;
+    size_t o = 0;
+    bool changed = false;
+    const char *p = msg;
+    while (*p) {
+        if (*p == ' ') { if (o + 1 >= cap) return false; out[o++] = *p++; continue; }
+        const char *e = p;
+        while (*e && *e != ' ') e++;
+        const size_t n = (size_t)(e - p);
+        const char *src = p;
+        size_t len = n;
+        if (n == flen && strncasecmp(p, from, n) == 0) {
+            src = to; len = tlen;
+            if (tlen != n || strncasecmp(p, to, n) != 0) changed = true;
+        }
+        if (o + len >= cap) return false;
+        /* Upper-cased: the presets are stored upper-case (the editor does it)
+         * and a grid can be stored as "jo65fp". */
+        for (size_t k = 0; k < len; k++) out[o + k] = (char)toupper((unsigned char)src[k]);
+        o += len;
+        p = e;
+    }
+    if (!changed) return false;
+    out[o] = '\0';
+    memcpy(msg, out, o + 1);
     return true;
 }

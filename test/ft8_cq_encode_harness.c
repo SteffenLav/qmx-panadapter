@@ -94,6 +94,18 @@ static int norm_case(const char *in, const char *want)
     return bad;
 }
 
+static int repl_case(const char *in, size_t cap, const char *from, const char *to,
+                     const char *want, int want_changed)
+{
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%s", in);
+    int ch = ft8_msg_replace_token(buf, cap, from, to);
+    int bad = (strcmp(buf, want) != 0) || (ch != want_changed);
+    printf("  replace('%s', %s -> %s) -> '%s' changed=%d%s\n", in, from, to, buf, ch,
+           bad ? "   *** FAIL" : "");
+    return bad;
+}
+
 static int guard_case(const char *typed, const char *decoded, const char *call,
                       bool want_ok)
 {
@@ -113,6 +125,15 @@ static int guard_tests(void)
     bad += norm_case("  CQ   QRP    WB0LQW  ", "CQ QRP WB0LQW");
     bad += norm_case("CQ\tPOTA\t\tWB0LQW", "CQ POTA WB0LQW");
     bad += norm_case("CQ WB0LQW DN70", "CQ WB0LQW DN70");   // already clean
+    /* Presets follow an identity change (2026-11-27, OZ1LAV -> OZ1LAV/P). */
+    bad += repl_case("CQ OZ1LAV JO65", 28, "OZ1LAV", "OZ1LAV/P", "CQ OZ1LAV/P JO65", 1);
+    bad += repl_case("CQ DX OZ1LAV JO65", 28, "oz1lav", "OZ1LAV/P", "CQ DX OZ1LAV/P JO65", 1);
+    bad += repl_case("CQ OZ1LAVX JO65", 28, "OZ1LAV", "OZ1LAV/P", "CQ OZ1LAVX JO65", 0);  /* whole token only */
+    bad += repl_case("CQ OZ1LAV JO65", 28, "JO65", "jo55", "CQ OZ1LAV JO55", 1);       /* grid, upper-cased */
+    bad += repl_case("CQ OZ1LAV JO65", 28, "OZ1LAV", "OZ1LAV", "CQ OZ1LAV JO65", 0);   /* no change */
+    bad += repl_case("CQ OZ1LAV JO65", 28, "OZ1LAV", "", "CQ OZ1LAV JO65", 0);         /* cleared call */
+    bad += repl_case("CQ POTA OZ1LAV JO65", 20, "OZ1LAV", "OZ1LAV/QRP", "CQ POTA OZ1LAV JO65", 0); /* would not fit */
+    bad += repl_case("", 28, "OZ1LAV", "OZ1LAV/P", "", 0);
     bad += norm_case("   ", "");
     bad += norm_case("", "");
 

@@ -5,6 +5,7 @@
 #include "ui.h"                 // CW_CENTER_* - the grid the radio accepts (#359)
 #include "cw_decode.h"         // row count, applied on set (wrap modulus, not a draw count)
 #include "sd_archive.h"
+#include "ft8_msg_guard.h"   // ft8_msg_replace_token - presets follow the identity
 
 #include <string.h>
 #include <ctype.h>
@@ -2116,32 +2117,64 @@ void settings_set_date_src(uint8_t src)
     mark_dirty(DIRTY_DATE_SRC);
 }
 
+/* The FT8 CQ presets store literal text, so an identity change must carry
+ * into them or every preset keeps sending the old call/grid (2026-11-27:
+ * bench1 set to OZ1LAV/P still called "CQ OZ1LAV JO65"). Caller holds
+ * s_mutex; returns a bit per preset that changed. */
+static unsigned presets_follow_identity(const char *from, const char *to)
+{
+    unsigned changed = 0;
+    for (int i = 0; i < 3; i++)
+        if (ft8_msg_replace_token(s_pending.cq_msg[i], sizeof s_pending.cq_msg[i], from, to))
+            changed |= 1u << i;
+    return changed;
+}
+
+static void mark_presets_dirty(unsigned changed)
+{
+    for (int i = 0; i < 3; i++)
+        if (changed & (1u << i)) mark_dirty(DIRTY_CQ_MSG0 + i);
+}
+
 void settings_set_my_callsign(const char *call)
 {
     if (!s_ready) return;
     xSemaphoreTake(s_mutex, portMAX_DELAY);
+    char old[sizeof s_pending.my_callsign];
+    memcpy(old, s_pending.my_callsign, sizeof old);
     if (call) {
         strncpy(s_pending.my_callsign, call, sizeof(s_pending.my_callsign) - 1);
         s_pending.my_callsign[sizeof(s_pending.my_callsign) - 1] = '\0';
     } else {
         s_pending.my_callsign[0] = '\0';
     }
+    const unsigned changed = presets_follow_identity(old, s_pending.my_callsign);
     xSemaphoreGive(s_mutex);
     mark_dirty(DIRTY_MY_CALL);
+    mark_presets_dirty(changed);
 }
 
 void settings_set_my_grid(const char *grid)
 {
     if (!s_ready) return;
     xSemaphoreTake(s_mutex, portMAX_DELAY);
+    /* Presets carry the 4-character square (ft8_cq_modal.c cuts it to four),
+     * so old and new are compared at that length. The GPS writes this setter
+     * too, so a portable station's CQ follows its square. */
+    char old4[5], new4[5];
+    snprintf(old4, sizeof old4, "%.4s", s_pending.my_grid);
     if (grid) {
         strncpy(s_pending.my_grid, grid, sizeof(s_pending.my_grid) - 1);
         s_pending.my_grid[sizeof(s_pending.my_grid) - 1] = '\0';
     } else {
         s_pending.my_grid[0] = '\0';
     }
+    snprintf(new4, sizeof new4, "%.4s", s_pending.my_grid);
+    const unsigned changed = (strlen(old4) == 4 && strlen(new4) == 4)
+                           ? presets_follow_identity(old4, new4) : 0;
     xSemaphoreGive(s_mutex);
     mark_dirty(DIRTY_MY_GRID);
+    mark_presets_dirty(changed);
 }
 
 /* Upper-cased and clamped to two letters on the way in, so the comparison in
