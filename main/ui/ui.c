@@ -9149,8 +9149,7 @@ static bool wheel_tune_take(int clicks)
  *
  * Operator, 2026-10-30: "Then on Tab5 only: Please implement the same web mouse
  * gesture on the BLE mouse if present". A mouse on this board is almost always
- * the BLE one - the USB host port belongs to the QMX, and a hub puts both
- * behind a Transaction Translator ESP-IDF 5.4.4 does not implement - but
+ * BLE or a full-speed USB mouse on a hub beside the QMX (67d78d77) - and
  * nothing here cares which transport it came from: hid_cursor.c already merges
  * the two into one position and one button bitmask.
  *
@@ -23432,7 +23431,8 @@ static lv_obj_t *s_osk_cur = NULL;   /* the on-screen keyboard currently shown *
  * cached. */
 bool ui_phys_kbd_active(void)
 {
-    return bt_hid_keyboard_active() || tab5_keyboard_present();
+    return bt_hid_keyboard_active() || tab5_keyboard_present() ||
+           usb_hid_keyboard_present();
 }
 
 void ui_osk_show(lv_obj_t *kb)

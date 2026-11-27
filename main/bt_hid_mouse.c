@@ -1,11 +1,10 @@
 // BLE HID mouse - Stage 1: bring the stack up and SCAN.
 //
 // Why a mouse over Bluetooth at all: the QMX owns the ESP32-P4's single USB
-// host. A USB mouse therefore needs a hub, and a hub puts both devices behind
-// a Transaction Translator that ESP-IDF 5.4.4 does not implement - hardware
-// -proven, both ports get disabled (see CLAUDE.md, "USB mouse"). BLE touches
-// none of that, so it is the only way to have a pointer AND the radio at once,
-// which is the case that actually matters in the field.
+// host. A USB mouse needs a hub beside it. Until 67d78d77 (2026-11-27) that
+// failed - the hub needed a Transaction Translator IDF 5.4.4 lacks - and BLE was
+// the only way to have a pointer AND the radio. A full-speed USB mouse now works
+// through a hub; BLE still needs no cable.
 //
 // The controller is on the C6 and HCI rides the SAME SDIO link as WiFi. That
 // link is this board's most fragile component by a wide margin (the whole

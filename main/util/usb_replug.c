@@ -170,7 +170,8 @@ static void usb_stale_detect_task(void *arg)
         // in that window once counted a CONNECTING QMX as a zombie and
         // replugged it mid-handshake (hardware-hit 2026-08-03) - killing a
         // healthy connect and wedging the port.
-        if (cat_is_ready() || usb_hid_mouse_present() || audio_uac_active()) {
+        if (cat_is_ready() || usb_hid_mouse_present() || usb_hid_keyboard_present() ||
+            audio_uac_active()) {
             baseline = fails;
             wedge_checks = 0;
             zombie_checks = 0;
