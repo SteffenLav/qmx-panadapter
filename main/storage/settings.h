@@ -1209,15 +1209,17 @@ void settings_set_ft8_filters(const ft8_filters_t *f);
 /* Narrow accessor for the row-tap path (taskLVGL) - see settings_get_ft8_skip_tx1(). */
 bool settings_get_ft8_tap_auto_work(void);
 bool settings_get_ft8_skip_tx1(void);     // narrow: ft8_filters.skip_tx1, read on taskLVGL
-/* ⛔ FT8/FT4 BAND HOPPING (T220) IS SWITCHED OFF FOR v2.1.2 (operator,
- * 2026-11-26: release everything "except the band hopping"). Hopping is not
- * tested on air under CQ/auto-work, and its commits share files with the fixes
- * that must ship, so it is switched off here and not reverted. With 0:
+/* FT8/FT4 BAND HOPPING (T220) kill switch. It was 0 for v2.1.2 (operator,
+ * 2026-11-26: release everything "except the band hopping"). Back to 1 on
+ * 2026-11-27 after a dummy-load test on bench1: 20/40 m hops under a CQ run,
+ * 7 key-downs, no refusal or skip, picker checked on glass. NOT exercised: a
+ * late hop AT the boundary (the 1 s FA-confirm wait in ft8_tx.c never had to
+ * wait), and a real station answering while hopping. With 0:
  * settings_get_ft8_hop_mask() returns 0, which is the never-ticked state every
  * hop path already treats as "no hopping" (ft8_hop.c reads the mask only
  * through it); the drawer section and the web rows are hidden. A stored mask
  * is kept in NVS and returns when this goes back to 1. */
-#define FT8_HOP_ENABLED 0
+#define FT8_HOP_ENABLED 1
 uint16_t settings_get_ft8_hop_mask(void); // narrow: for ft8_hop.c on httpd / taskLVGL stacks
 uint8_t  settings_get_ft8_hop_dwell_min(void);  // narrow, same reason
 int      settings_get_ft8_cq_parity(void);      // narrow: -1 any, 0 even, 1 odd
