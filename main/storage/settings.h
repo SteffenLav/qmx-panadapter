@@ -1503,6 +1503,9 @@ bool settings_get_fd_mode_active(void);   // narrow: field_day_en && fd_class[0]
 // in the log.
 void settings_set_activation(uint8_t type, const char *ref);
 uint8_t settings_get_activation_type(void);
+/* Changes whenever the CQ button's text may have changed (presets, selection,
+ * callsign, 4-char grid). Polled by ft8_screen_view.c on taskLVGL. */
+uint32_t settings_get_cq_label_gen(void);
 // Copies the reference into out (always NUL-terminated). Returns false when no
 // activation is running, in which case out is set empty.
 bool settings_get_activation_ref(char *out, size_t out_sz);

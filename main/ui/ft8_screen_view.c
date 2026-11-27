@@ -2089,11 +2089,17 @@ static void t_clock_cb(lv_timer_t *t)
     {
         static uint8_t s_cq_tag_act = 0xff;
         static uint8_t s_cq_tag_fd  = 0xff;
+        /* Presets, selection and identity too: a web save, a config import or
+         * a callsign change rewrites the text and nothing else told the
+         * button (2026-11-27: it kept "CQ OZ1LAV/P" after the call went back). */
+        static uint32_t s_cq_tag_gen = UINT32_MAX;
         uint8_t act = settings_get_activation_type();
         uint8_t fd  = settings_get_field_day_en() ? 1 : 0;
-        if (act != s_cq_tag_act || fd != s_cq_tag_fd) {
+        uint32_t gen = settings_get_cq_label_gen();
+        if (act != s_cq_tag_act || fd != s_cq_tag_fd || gen != s_cq_tag_gen) {
             s_cq_tag_act = act;
             s_cq_tag_fd  = fd;
+            s_cq_tag_gen = gen;
             ft8_screen_view_refresh_cq_label();
         }
     }

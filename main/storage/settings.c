@@ -2121,6 +2121,14 @@ void settings_set_date_src(uint8_t src)
  * into them or every preset keeps sending the old call/grid (2026-11-27:
  * bench1 set to OZ1LAV/P still called "CQ OZ1LAV JO65"). Caller holds
  * s_mutex; returns a bit per preset that changed. */
+/* Bumped whenever the text the CQ button shows may have changed: a preset,
+ * the selection, or the identity an empty slot / a rewritten preset carries.
+ * ft8_screen_view.c polls it on taskLVGL - a setter may run on the HTTP task
+ * and must not touch an LVGL object (2026-11-27: after a web callsign change
+ * the button still read "CQ OZ1LAV/P"). */
+static volatile uint32_t s_cq_label_gen;
+uint32_t settings_get_cq_label_gen(void) { return s_cq_label_gen; }
+
 static unsigned presets_follow_identity(const char *from, const char *to)
 {
     unsigned changed = 0;
@@ -2149,6 +2157,7 @@ void settings_set_my_callsign(const char *call)
         s_pending.my_callsign[0] = '\0';
     }
     const unsigned changed = presets_follow_identity(old, s_pending.my_callsign);
+    if (strcmp(old, s_pending.my_callsign) != 0) s_cq_label_gen++;
     xSemaphoreGive(s_mutex);
     mark_dirty(DIRTY_MY_CALL);
     mark_presets_dirty(changed);
@@ -2172,6 +2181,7 @@ void settings_set_my_grid(const char *grid)
     snprintf(new4, sizeof new4, "%.4s", s_pending.my_grid);
     const unsigned changed = (strlen(old4) == 4 && strlen(new4) == 4)
                            ? presets_follow_identity(old4, new4) : 0;
+    if (strcmp(old4, new4) != 0) s_cq_label_gen++;
     xSemaphoreGive(s_mutex);
     mark_dirty(DIRTY_MY_GRID);
     mark_presets_dirty(changed);
@@ -2197,6 +2207,7 @@ void settings_set_cq_msg(uint8_t idx, const char *text)
 {
     if (!s_ready || idx > 2) return;
     xSemaphoreTake(s_mutex, portMAX_DELAY);
+    s_cq_label_gen++;
     if (text) {
         strncpy(s_pending.cq_msg[idx], text, sizeof(s_pending.cq_msg[idx]) - 1);
         s_pending.cq_msg[idx][sizeof(s_pending.cq_msg[idx]) - 1] = '\0';
@@ -2213,6 +2224,7 @@ void settings_set_cq_sel(uint8_t idx)
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     if (s_pending.cq_sel == idx) { xSemaphoreGive(s_mutex); return; }
     s_pending.cq_sel = idx;
+    s_cq_label_gen++;
     xSemaphoreGive(s_mutex);
     mark_dirty(DIRTY_CQ_SEL);
 }
