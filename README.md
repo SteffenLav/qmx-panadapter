@@ -218,9 +218,9 @@ keys, with the on-screen keyboard stepping aside while one is connected. A keybo
 mouse can be connected at once, in either order. ⚠ Bluetooth keyboards are **US layout
 only** — a Bluetooth keyboard reports key *positions* rather than characters, so letters,
 digits, Enter and the arrows are right on any keyboard while punctuation on a non-US
-layout will not be. Plus USB mouse support, **with the QMX still connected through a USB
-hub** — powered or unpowered. *(Behind a hub the mouse must be a full-speed device; most
-wireless mouse receivers are. A low-speed mouse, common among cheap wired ones, works only
+layout will not be. Plus a USB mouse (wheel included) and USB keyboard, **with the QMX still connected
+through a USB hub** — powered or unpowered. *(Behind a hub each device must be full-speed;
+most wireless mouse and keyboard receivers are. A low-speed mouse, common among cheap wired ones, works only
 plugged straight into the Tab5 with the radio unplugged.)*
 
 **Bluetooth mouse** — A pointer that works *while the QMX stays plugged in*, with no hub

@@ -580,8 +580,9 @@ and the control was not reachable from the WSPR page at all.
 ## Bluetooth mouse and keyboard
 
 A Bluetooth mouse works **while the QMX is plugged in** and needs no cable. A USB
-mouse can do the same through a **USB hub** on the Tab5's USB-A port, with the QMX
-on the same hub. The hub can be powered or unpowered. Behind a hub the mouse must be
+mouse, and a USB keyboard, can do the same through a **USB hub** on the Tab5's USB-A
+port, with the QMX on the same hub. The mouse wheel works as on a Bluetooth mouse,
+and a USB keyboard types into every field like a Bluetooth one (US layout). The hub can be powered or unpowered. Behind a hub the mouse must be
 a **full-speed** device: most wireless mouse receivers are, but many cheap wired mice
 are low-speed and are not detected behind a hub. A low-speed mouse still works
 plugged straight into the Tab5 with the radio unplugged.
