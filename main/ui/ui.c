@@ -12751,6 +12751,7 @@ void ui_push_spectrum(const float *bins, int n_bins)
      * It also costs the full 20 ms, so it lands in
      * render_push_spacing()'s push_max_us looking like a slow draw. */
     if (!display_lock(RENDER_PATH_LOCK_MS)) { s_spec_lock_fail++; return; }
+    if (!s_spec_canvas_buf) { display_unlock(); return; }   /* parked meanwhile */
 
     /* The CW page's keyer pane covers columns [0, X0); the view is drawn into
      * [X0, DISPLAY_H_RES). X0 is 0 on every other page, so the panadapter path
@@ -13987,6 +13988,115 @@ static bool split_canvases_resize(int spec_rows, int wf_rows)
     return true;
 }
 
+/* ⛔⛔ THE PANADAPTER HANDS ITS CANVASES TO WSPR (2026-11-27).
+ *
+ * Bryan N0LUF on v2.1.2: WSPR "out of memory" again. b7de64a0 gave back
+ * v2.1.1's 1.24 MB, but WSPR needs ~11.5 MB and bench1 kept only 363-783 KB
+ * after it started. Bryan's split (spectrum 142 / waterfall 428 rows) holds
+ * ~0.3 MB more than the default, and his decoder arena failed in 720 KB
+ * pieces with 3.4 MB free but fragmented.
+ *
+ * The panadapter's spectrum + double-height waterfall canvases (2.4-3.6 MB
+ * by the split) are HIDDEN for the whole time the WSPR page is up, so they
+ * are freed on entry and allocated again on exit. The LVGL objects are
+ * pointed at a one-row dummy first, so nothing can draw from freed memory.
+ * Both writers re-check the buffer AFTER taking display_lock, because the
+ * park runs under that lock and a writer may have passed its first check.
+ *
+ * If the allocation on exit fails (WSPR's task may still be releasing), a
+ * 500 ms LVGL timer retries until it succeeds; the panadapter shows nothing
+ * until then, never a dangling buffer. */
+static uint8_t   *s_canvas_dummy;
+static bool       s_canvases_parked;
+static lv_timer_t *s_unpark_timer;
+
+static void pan_canvases_park(void)
+{
+    if (s_canvases_parked || !s_spec_canvas_buf || !s_wf_canvas_buf) return;
+    const size_t dsz = LV_CANVAS_BUF_SIZE(WF_CANVAS_W, 1, 16, LV_DRAW_BUF_STRIDE_ALIGN);
+    if (!s_canvas_dummy) s_canvas_dummy = heap_caps_calloc(1, dsz, MALLOC_CAP_SPIRAM);
+    if (!s_canvas_dummy) { ESP_LOGW(TAG, "canvas park: no dummy buffer - kept"); return; }
+
+    if (s_spec_canvas)
+        lv_canvas_set_buffer(s_spec_canvas, s_canvas_dummy, DISPLAY_H_RES, 1,
+                             LV_COLOR_FORMAT_RGB565);
+    if (s_wf_canvas)
+        lv_canvas_set_buffer(s_wf_canvas, s_canvas_dummy, WF_CANVAS_W, 1,
+                             LV_COLOR_FORMAT_RGB565);
+    uint8_t *sp = s_spec_canvas_buf, *wf = s_wf_canvas_buf;
+    s_spec_canvas_buf = NULL;            /* writers see this and return */
+    s_wf_canvas_buf   = NULL;
+    heap_caps_free(sp);
+    heap_caps_free(wf);
+    s_canvases_parked = true;
+    ESP_LOGI(TAG, "canvas park: spectrum %d + waterfall 2x%d rows freed for WSPR "
+                  "(%u KB PSRAM free now)", s_spec_alloc_h, s_wf_alloc_h,
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+}
+
+static bool pan_canvases_unpark(void)
+{
+    if (!s_canvases_parked) return true;
+    const int sh = SPECTRUM_H, wh = WATERFALL_H;
+    const size_t spec_sz = LV_CANVAS_BUF_SIZE(DISPLAY_H_RES, sh, 16, LV_DRAW_BUF_STRIDE_ALIGN);
+    const size_t wf_sz   = LV_CANVAS_BUF_SIZE(WF_CANVAS_W, wh * 2, 16, LV_DRAW_BUF_STRIDE_ALIGN);
+    /* Asked first, so a retry while WSPR is still releasing does not log a
+     * heapwatch "ALLOC FAILED" error every 500 ms (bench1: the first try
+     * after every WSPR exit failed, the retry 0.55 s later succeeded). */
+    if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) < wf_sz) return false;
+    uint8_t *sp = heap_caps_calloc(1, spec_sz, MALLOC_CAP_SPIRAM);
+    uint8_t *wf = heap_caps_calloc(1, wf_sz, MALLOC_CAP_SPIRAM);
+    if (!sp || !wf) {
+        heap_caps_free(sp);
+        heap_caps_free(wf);
+        return false;
+    }
+    s_spec_alloc_h = sh;
+    s_wf_alloc_h   = wh;
+    if (s_spec_canvas) {
+        lv_canvas_set_buffer(s_spec_canvas, sp, DISPLAY_H_RES, sh, LV_COLOR_FORMAT_RGB565);
+        lv_obj_align(s_spec_canvas, LV_ALIGN_TOP_LEFT, 0, 0);
+    }
+    if (s_wf_canvas) {
+        lv_canvas_set_buffer(s_wf_canvas, wf, WF_CANVAS_W, wh * 2, LV_COLOR_FORMAT_RGB565);
+        lv_obj_set_size(s_wf_canvas, WF_CANVAS_W, WATERFALL_H);
+        lv_image_set_inner_align(s_wf_canvas, LV_IMAGE_ALIGN_TOP_LEFT);
+        s_wf_head = 0;
+        lv_image_set_offset_y(s_wf_canvas, 0);
+    }
+    s_spec_canvas_buf = sp;              /* published last: writers may run now */
+    s_wf_canvas_buf   = wf;
+    s_canvases_parked = false;
+    s_frame_ytop_valid = false;
+    if (s_peak_buk)
+        for (int i = 0; i < PEAK_BUCKETS * DISPLAY_H_RES; i++) s_peak_buk[i] = (int16_t)SPECTRUM_H;
+    if (s_peak_show)
+        for (int i = 0; i < DISPLAY_H_RES; i++) s_peak_show[i] = (int16_t)SPECTRUM_H;
+    wf_clear_all();
+    if (s_spec_canvas) lv_obj_invalidate(s_spec_canvas);
+    ESP_LOGI(TAG, "canvas unpark: spectrum %d + waterfall 2x%d rows back (%u KB)",
+             sh, wh, (unsigned)((spec_sz + wf_sz) / 1024));
+    return true;
+}
+
+static void unpark_retry_cb(lv_timer_t *t)
+{
+    if (ui_mode_get() == UI_MODE_WSPR) return;          /* went back in - wait */
+    if (pan_canvases_unpark()) {
+        lv_timer_delete(t);
+        s_unpark_timer = NULL;
+    }
+}
+
+/* Called on every exit from WSPR, under the display lock (LVGL task). */
+static void pan_canvases_unpark_or_retry(void)
+{
+    if (pan_canvases_unpark()) return;
+    ESP_LOGI(TAG, "canvas unpark: no PSRAM yet (%u KB free) - retrying every 500 ms",
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+    if (!s_unpark_timer) s_unpark_timer = lv_timer_create(unpark_retry_cb, 500, NULL);
+}
+
 static void ui_apply_spectrum_h(int h, bool final)
 {
     if (h < SPECTRUM_H_MIN) h = SPECTRUM_H_MIN;
@@ -14357,6 +14467,7 @@ void ui_push_waterfall_row(const uint8_t *rgb565_row)
      * repeated one, so it is if anything more visible than a lost trace.
      * Swept with its sibling rather than left for the next report. */
     if (!display_lock(RENDER_PATH_LOCK_MS)) { s_wf_row_lock_fail++; return; }
+    if (!s_wf_canvas_buf) { display_unlock(); return; }     /* parked meanwhile */
 
     /* FIRST: move the existing history if the viewport has moved since the last
      * tick, so this row lands beside the right history rather than on top of
@@ -22306,6 +22417,7 @@ void ui_apply_saved_mode_view(void)
         lv_obj_t *f = ft8_screen_view_get_container();
         if (f) { ft8_screen_view_hide(); lv_obj_set_x(f, 0); }
         wspr_screen_view_show();
+        pan_canvases_park();     /* a boot straight into WSPR gets the room too */
         spots_lane_set_visible(false);
         /* ⛔ THIS LINE WAS MISSING, and its absence was invisible because the
          * same page entered by SWIPING was correct - only a Tab5 that woke up
@@ -22540,6 +22652,7 @@ static void ui_set_base_mode(ui_mode_t next, bool animate)
     } else if (cur == UI_MODE_WSPR) {
         wspr_rx_stop();               /* frees 8.6 MB and releases the capture */
         wspr_screen_view_hide();
+        pan_canvases_unpark_or_retry();   /* see pan_canvases_park() */
         /* WSPR no longer owns Max. PA voltage the instant wspr_rx_stop()
          * clears s_run - hand it back to the general Output power target
          * right away, rather than leaving the radio at whatever dBm WSPR
@@ -22565,6 +22678,7 @@ static void ui_set_base_mode(ui_mode_t next, bool animate)
         hide_panadapter_widgets_instant();
         if (ft8) { ft8_screen_view_hide(); lv_obj_set_x(ft8, 0); }
         wspr_screen_view_show();
+        pan_canvases_park();          /* before the RX task claims its 11.5 MB */
         wspr_rx_start();              /* sets nothing else - the mode is already WSPR */
         spots_lane_set_visible(false);
         apply_edge_grips_for_mode(UI_MODE_WSPR);
