@@ -218,12 +218,13 @@ keys, with the on-screen keyboard stepping aside while one is connected. A keybo
 mouse can be connected at once, in either order. ⚠ Bluetooth keyboards are **US layout
 only** — a Bluetooth keyboard reports key *positions* rather than characters, so letters,
 digits, Enter and the arrows are right on any keyboard while punctuation on a non-US
-layout will not be. Plus USB mouse support. *(The mouse and the QMX cannot share the single USB host port — the
-ESP32-P4's USB stack lacks the Transaction Translator a hub would need — so the mouse is
-for setup, log review and reading the manual with the radio unplugged.)*
+layout will not be. Plus USB mouse support, **with the QMX still connected through a USB
+hub** — powered or unpowered. *(Behind a hub the mouse must be a full-speed device; most
+wireless mouse receivers are. A low-speed mouse, common among cheap wired ones, works only
+plugged straight into the Tab5 with the radio unplugged.)*
 
-**Bluetooth mouse** — A pointer that works *while the QMX stays plugged in*, which a USB
-mouse cannot do on this hardware. Pair once; it reconnects by itself. Move, click, and a
+**Bluetooth mouse** — A pointer that works *while the QMX stays plugged in*, with no hub
+and no cable. Pair once; it reconnects by itself. Move, click, and a
 wheel that scrolls whatever is under the pointer — **and over the spectrum or waterfall,
 that wheel tunes**: 10 Hz a click in CW and the digital modes, so a signal can be
 zero-beaten by ear, and 100 Hz in SSB *(Roy KI0ER, John Dusek)*. It stops at the band

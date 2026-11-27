@@ -227,8 +227,8 @@ Everything below is in the firmware **today**. Nothing needs a PC; only the item
 - **Keyboard & mouse** — the M5Stack Tab5 snap-on keyboard, attachable at any time, which
   drives the radio's menus and carries Ctrl shortcuts you can reassign. A **Bluetooth
   keyboard** types into every field (US layout only). A **Bluetooth mouse** works *while
-  the QMX stays plugged in*, and its wheel tunes over the spectrum. USB mouse supported
-  with the radio unplugged.
+  the QMX stays plugged in*, and its wheel tunes over the spectrum. A USB mouse works
+  alongside the QMX through a USB hub.
 - **Settings you decide the shape of** — every setting on the Tab5 and in the browser,
   with a **Basic** and an **Advanced** view whose contents you choose from the web UI.
 - **Field-ready** — WiFi entirely optional, and a static address if you want a browser

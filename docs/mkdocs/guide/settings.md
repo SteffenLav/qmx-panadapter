@@ -579,10 +579,16 @@ and the control was not reachable from the WSPR page at all.
 
 ## Bluetooth mouse and keyboard
 
-A Bluetooth mouse is the one pointer that works **while the QMX is plugged in**.
-A USB mouse cannot: the radio occupies the Tab5's only USB host, and sharing it
-through a hub does not work on this hardware — both devices end up disabled. A
-Bluetooth mouse never touches that port, so the radio keeps its connection.
+A Bluetooth mouse works **while the QMX is plugged in** and needs no cable. A USB
+mouse can do the same through a **USB hub** on the Tab5's USB-A port, with the QMX
+on the same hub. The hub can be powered or unpowered. Behind a hub the mouse must be
+a **full-speed** device: most wireless mouse receivers are, but many cheap wired mice
+are low-speed and are not detected behind a hub. A low-speed mouse still works
+plugged straight into the Tab5 with the radio unplugged.
+
+!!! note "Plugging or unplugging the hub resets the QMX link"
+    To the QMX, unplugging the hub looks the same as a Tab5 restart. Switch the QMX
+    off and on again afterwards, as after an update.
 
 For anyone operating with cold or unsteady hands, that is the point: every menu,
 button and drawer control becomes a click instead of a precise tap on glass.
