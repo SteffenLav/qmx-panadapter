@@ -2654,6 +2654,7 @@ static QueueHandle_t s_kbd_q;
 static void kbd_q_drain_cb(lv_timer_t *t);
 static void left_edge_swipe_cb(lv_event_t *e);
 static void bottom_edge_swipe_cb(lv_event_t *e);
+static void power_win_show(void);              /* battery tap - see power_win_show() */
 static void osk_bt_retire_cb(lv_timer_t *t);   /* #273 - retire a stale on-screen keyboard */
 static void right_edge_swipe_cb(lv_event_t *e);
 // top_edge_swipe_cb forward decl REMOVED 2026-09-13 - see the function's own
@@ -3141,6 +3142,7 @@ static int  s_right_edge_swipe_start_x  = -1;
 // drag-to-tune gesture entirely. Capped to BOTTOM_BAR_H so the swipe-up
 // zone exactly matches the bottom bar's own row and nothing more.
 #define BOTTOM_EDGE_ZONE_PX  BOTTOM_BAR_H
+#define BATT_HIT_W           200   /* battery tap -> power window, see bottom_edge_swipe_cb */
 #define EDGE_SWIPE_MIN_DY    60
 // (s_last_qmx_freq_hz declared at top of file)
 
@@ -15852,6 +15854,13 @@ static void bottom_edge_swipe_cb(lv_event_t *e)
             // pack_manual.py fails the build if that heading is ever renamed.
             ESP_LOGI("ui", "SD indicator tapped (x=%d)", (int)be_start_x);
             help_open(HELP_SD_BENEFITS);
+        } else if (be_decided == 0 && be_start_x >= 0 && be_start_x < BATT_HIT_W) {
+            /* The battery: icon at x=8, its text from x=44. 200 px wide and the
+             * full 36 px bar - the bar cannot give 8 mm of height, so the width
+             * does (17 mm). After the SD dot so that keeps its own target; the
+             * update line's widest hit starts at x=226, clear of it. */
+            ESP_LOGI("ui", "battery tapped (x=%d)", (int)be_start_x);
+            power_win_show();
         } else if (be_decided == 0 && bottom_grip_tap(e, be_start_x)) {
             /* Ahead of the clock AND of the update line on purpose, and this
              * ORDER IS THE WHOLE FIX: both of those targets are an x range
@@ -22033,14 +22042,148 @@ static void drawer_sdeject_btn_cb(lv_event_t *e)
  * mid-transaction - so the device forced the very fault we spent a day
  * chasing. esp_restart() runs the registered shutdown handlers, which now
  * include the SD teardown as well as USB. */
-static void drawer_reboot_btn_cb(lv_event_t *e)
+static void ui_restart_now(void)
 {
-    (void)e;
+    ESP_LOGW(TAG, "operator asked for a restart");
     ui_toast_ms("Restarting - your QMX will need a power cycle afterwards, "
                 "as it does after any Tab5 restart.", 4000);
     lv_timer_handler();
     vTaskDelay(pdMS_TO_TICKS(1200));
     esp_restart();
+}
+
+static void drawer_reboot_btn_cb(lv_event_t *e)
+{
+    (void)e;
+    ui_restart_now();
+}
+
+/* The toast and the pause before ui_power_off_safely(), shared by the drawer's
+ * two-tap button and the power window, so the two can never drift apart. */
+static void ui_power_off_now(void)
+{
+    ui_toast_ms("Powering off - the radio is put back into receive first.", 2000);
+    lv_timer_handler();
+    vTaskDelay(pdMS_TO_TICKS(600));
+    ui_power_off_safely();
+}
+
+/* THE POWER WINDOW - a tap on the battery in the bottom bar (2026-11-28).
+ *
+ * The Tab5's hardware button cuts power with no warning (see
+ * ui_power_off_safely()): a transmission can be left keyed and a pending
+ * settings write lost. Measured on bench1 2026-11-28: a button off/on logs
+ * reset_reason=other-watchdog. This window is the quick SAFE route: Power off
+ * goes through ui_power_off_safely() (radio to RX, settings flushed), Restart
+ * through esp_restart() and its shutdown handlers.
+ *
+ * One tap on either big button acts - the window itself is the confirmation,
+ * which is the operator's design. The drawer keeps its own two-tap Power off.
+ * The backdrop or Cancel closes it with nothing done.
+ *
+ * Sizes, for the 8 mm touch-target rule (Tab5: 0.0865 mm/px): the two action
+ * buttons 260x220 px (22x19 mm), Cancel 200x96 px (17x8 mm). */
+static lv_obj_t *s_power_win;
+
+static void power_win_close(void)
+{
+    if (!s_power_win) return;
+    lv_obj_delete_async(s_power_win);
+    s_power_win = NULL;
+}
+
+static void power_win_backdrop_cb(lv_event_t *e)
+{
+    /* Only a tap on the backdrop itself; the panel does not bubble. */
+    if (lv_event_get_target(e) == lv_event_get_current_target(e)) power_win_close();
+}
+
+static void power_win_cancel_cb(lv_event_t *e) { (void)e; power_win_close(); }
+
+static void power_win_off_cb(lv_event_t *e)
+{
+    (void)e;
+    ESP_LOGW(TAG, "operator asked for power off from the power window");
+    if (s_power_win) lv_obj_add_flag(s_power_win, LV_OBJ_FLAG_HIDDEN);
+    ui_power_off_now();
+}
+
+static void power_win_restart_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_power_win) lv_obj_add_flag(s_power_win, LV_OBJ_FLAG_HIDDEN);
+    ui_restart_now();
+}
+
+static lv_obj_t *power_win_button(lv_obj_t *panel, int x, int y, int w, int h,
+                                  uint32_t bg, const char *sym, const char *text,
+                                  lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_button_create(panel);
+    lv_obj_set_size(b, w, h);
+    lv_obj_set_pos(b, x, y);
+    lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
+    lv_obj_set_style_radius(b, 14, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    if (sym) {
+        lv_obj_t *i = lv_label_create(b);
+        lv_label_set_text(i, sym);
+        lv_obj_set_style_text_font(i, &lv_font_montserrat_48, 0);
+        lv_obj_set_style_text_color(i, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_align(i, LV_ALIGN_CENTER, 0, -24);
+    }
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_align(l, LV_ALIGN_CENTER, 0, sym ? 44 : 0);
+    return b;
+}
+
+static void power_win_show(void)
+{
+    if (s_power_win) return;
+    lv_obj_t *bd = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(bd, DISPLAY_H_RES, DISPLAY_V_RES);
+    lv_obj_set_pos(bd, 0, 0);
+    lv_obj_set_style_bg_color(bd, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(bd, LV_OPA_60, 0);
+    lv_obj_set_style_border_width(bd, 0, 0);
+    lv_obj_set_style_radius(bd, 0, 0);
+    lv_obj_set_style_pad_all(bd, 0, 0);
+    lv_obj_clear_flag(bd, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(bd, power_win_backdrop_cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *p = lv_obj_create(bd);
+    lv_obj_set_size(p, 640, 440);
+    lv_obj_center(p);
+    lv_obj_set_style_bg_color(p, lv_color_hex(0x10283F), 0);
+    lv_obj_set_style_border_color(p, lv_color_hex(0x3FA9F5), 0);
+    lv_obj_set_style_border_width(p, 2, 0);
+    lv_obj_set_style_radius(p, 16, 0);
+    lv_obj_set_style_pad_all(p, 0, 0);
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);   /* clickable: a tap here stays here */
+
+    lv_obj_t *t = lv_label_create(p);
+    lv_label_set_text(t, "Power");
+    lv_obj_set_style_text_font(t, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(0xE6F1FB), 0);
+    lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 14);
+
+    power_win_button(p,  40, 60, 260, 220, 0xA32D2D, LV_SYMBOL_POWER,   "Power off",
+                     power_win_off_cb);
+    power_win_button(p, 336, 60, 260, 220, 0x185FA5, LV_SYMBOL_REFRESH, "Restart",
+                     power_win_restart_cb);
+    lv_obj_t *c = power_win_button(p, 218, 312, 200, 96, 0x10283F, NULL, "Cancel",
+                                   power_win_cancel_cb);
+    lv_obj_set_style_border_color(c, lv_color_hex(0x85B7EB), 0);
+    lv_obj_set_style_border_width(c, 2, 0);
+
+    s_power_win = bd;
+    ESP_LOGI(TAG, "power window opened");
 }
 
 /* Power off from the glass. ui_power_off_safely() stands the robot down,
@@ -22071,10 +22214,7 @@ static void drawer_poweroff_btn_cb(lv_event_t *e)
     if (lbl) lv_label_set_text(lbl, "Power off the Tab5");
 
     ESP_LOGW(TAG, "operator asked for power off from the drawer");
-    ui_toast_ms("Powering off - the radio is put back into receive first.", 2000);
-    lv_timer_handler();
-    vTaskDelay(pdMS_TO_TICKS(600));
-    ui_power_off_safely();
+    ui_power_off_now();
 }
 
 static void drawer_usedhcp_btn_cb(lv_event_t *e)
