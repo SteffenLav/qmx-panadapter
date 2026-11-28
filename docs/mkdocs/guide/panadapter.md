@@ -12,7 +12,7 @@ row: 200 Spectrum | green trace, amber VFO cursor, tinted passband
 row: 32 Frequency axis | absolute MHz labels
 row: 370 Waterfall | newest row at the top, SDR gradient
 row: 22 Band-plan strip | CW / Digi / Phone segments, with the visible span marked
-row: 36 Status bar | battery, UTC clock, WiFi
+row: 36 Status bar | battery (tap: Power off / Restart), UTC clock, WiFi
 note: amber | the VFO cursor sits at the dial frequency; in USB the passband tint runs upward from it, in LSB downward
 note: dim | in a digital mode the tint spans 150-3200 Hz, the QMX's one fixed digital filter (corrected in v1.8.3)
 ```

@@ -948,7 +948,13 @@ sooner.
 
 ### Taking the card out, and restarting the Tab5
 
-Two buttons in the settings drawer:
+**The quick way: tap the battery** in the bottom bar. A window opens with two
+large buttons, a red **Power off** and a blue **Restart**. One tap on either acts
+at once; the window itself is the confirmation. Tap outside the window or
+**Cancel** to close it with nothing done. Power off here is the same safe
+shutdown as the drawer button below: the radio is put back into receive first.
+
+In the settings drawer:
 
 - **Eject microSD** finishes whatever is being written, closes the card and
   tells you when it is safe to pull it out. The confirmation stays on screen
@@ -972,8 +978,8 @@ Two buttons in the settings drawer:
     Tab5 down. The same control is in the browser, under Misc.
 
     ⚠ The **power button** on the case cuts power in hardware. No firmware runs,
-    so none of the above happens. Use the screen button if the radio might be
-    transmitting.
+    so none of the above happens. Tap the battery and use **Power off** instead,
+    above all if the radio might be transmitting.
 
 The card is now also released automatically before a firmware update. Before
 v1.16.11 a reset caught the card mid-transaction, and because the Tab5 cannot
