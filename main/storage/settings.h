@@ -667,7 +667,6 @@ typedef struct {
      * the view re-centres on the dial on every tune. A real preference, not a
      * dev switch: it changes how the main screen is read. */
     bool     still_view;        // spectrum holds, VFO moves (default TRUE)
-    bool     still_notice_done; // the one-time "you can switch back" toast has been shown
     uint8_t  spur_mode;         // 0=off 1=subtract 2=interpolate (see spur_map.h); default 0, opt-in
     bool     ft8_early_decode; // FT8 monitoring: cut capture ~1.8 s early so decodes surface BEFORE the
                                // slot boundary (WSJT-X-style), letting a cold pounce fire in the reply
@@ -1392,7 +1391,6 @@ bool settings_get_distance_in_miles(void);
 void settings_set_freq_sep_style(uint8_t v);
 void settings_set_rit_pill_show(bool v);
 void settings_set_still_view(bool v);
-void settings_set_still_notice_done(bool v);
 void settings_set_spur_mode(uint8_t v);
 
 // FT8 early-decode / fast-pounce timing (debounced flush). When true, plain

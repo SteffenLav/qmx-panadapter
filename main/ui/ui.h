@@ -97,10 +97,6 @@ void ui_toast_alert_ms(const char *msg, uint32_t ms);
  * anything they have to ACT on: a toast leaves on its own whether or not it
  * was read. Wraps, so the text may be as long as it needs to be. */
 void ui_notice(const char *title, const char *msg);
-/* #298: arm the one-time "you can switch back" notice. Called from main.c with
- * the stored flag; a unit that has already been told never arms it. */
-void ui_still_notice_arm(bool armed);
-
 // The QMX was found receiving on VFO B or Split and has been switched to VFO A
 // (the panadapter reads and writes VFO A only). Tells the operator, because we
 // changed their radio. Safe off the LVGL thread.

@@ -462,8 +462,7 @@ int config_io_import(char *text)
             else if (!strcasecmp(key, "js8_freq_hz"))       settings_set_ftx_freq_hz(2, (uint32_t)strtoul(val, NULL, 10));
             else if (!strcasecmp(key, "iq_balance"))        settings_set_iq_enabled(to_bool(val));
             else if (!strcasecmp(key, "flat_spectrum"))     settings_set_flat_mode(to_bool(val));
-            else if (!strcasecmp(key, "still_spectrum"))    { settings_set_still_view(to_bool(val));
-                                                              settings_set_still_notice_done(true); }
+            else if (!strcasecmp(key, "still_spectrum"))    settings_set_still_view(to_bool(val));
             else if (!strcasecmp(key, "spots"))             settings_set_spots_en(to_bool(val));
             else if (!strcasecmp(key, "spots_rbn"))         settings_set_rbn_en(to_bool(val));
             else if (!strcasecmp(key, "spot_map"))          settings_set_spotmap_en(to_bool(val));

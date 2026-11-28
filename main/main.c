@@ -569,14 +569,8 @@ void app_main(void)
     ui_set_cw_cal_hz(cfg->cw_cal_hz);
     ui_set_rit_pill_show(cfg->rit_pill_show);   // before the drawer is ever opened
     /* #298: before the first frame, so nobody sees the wrong one and then a jump.
-     * Defaults ON; the one-time notice in ui.c tells the operator how to go back. */
+     * Defaults ON. */
     ui_set_still_view(cfg->still_view);
-    if (display_lock(2000)) {   /* display_lock: see ui_set_flat_mode (lv_timer_create + flag) */
-        ui_still_notice_arm(!cfg->still_notice_done);
-        display_unlock();
-    } else {
-        ESP_LOGW(TAG, "no display lock - still-view notice not armed");
-    }
     render_waterfall_set_colormap(cfg->colormap_idx);
 
     /* ⛔ SAY IT ON THE SCREEN WHEN THE SUPPLY BROWNED OUT.

@@ -393,7 +393,8 @@ static void macro_cb(lv_event_t *e)
  * freed keyboard - bench2 2026-11-14, Instruction access fault in taskLVGL
  * (lv_keyboard_def_event_cb -> lv_obj_event_base), cyan screen, right after
  * the first typed over ended. The same fault is recorded at
- * still_notice_ok_cb() in ui.c, and every modal there hides. */
+ * still_notice_ok_cb() in ui.c (that window was removed 2026-11-28; the fault
+ * is in its git history), and every modal there hides. */
 static bool type_is_open(void)
 {
     return s_kb_wrap && !lv_obj_has_flag(s_kb_wrap, LV_OBJ_FLAG_HIDDEN);

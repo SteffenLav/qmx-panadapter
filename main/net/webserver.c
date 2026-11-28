@@ -2324,14 +2324,6 @@ static esp_err_t cmd_handler(httpd_req_t *req)
                 cat_request_cw_passband(bw);    // CW: MMCW menu item (Kenwood FW is rejected)
             }
         }
-    } else if (action && strcmp(action, "still_notice") == 0) {
-        /* Re-arm the one-time "the spectrum now holds still" window. It fires
-         * once in the life of a unit, which makes it impossible to LOOK at once
-         * it has been seen - and a notice nobody can review is a notice nobody
-         * can correct the wording of. Dev action; no web UI points at it. */
-        settings_set_still_notice_done(false);
-        ui_still_notice_arm(true);
-        ESP_LOGI(TAG, "web: still-display notice re-armed");
     } else if (action && strcmp(action, "still_view") == 0) {
         /* Was a bench-only control while #298 was being judged. It is a real
          * setting now (drawer + web Settings), so this PERSISTS - a dev action
@@ -2340,7 +2332,6 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         bool v = cJSON_IsBool(on) ? cJSON_IsTrue(on) : true;
         ui_set_still_view(v);
         settings_set_still_view(v);
-        settings_set_still_notice_done(true);
         ESP_LOGI(TAG, "web: still display -> %s", v ? "on" : "off");
     } else if (action && strcmp(action, "set_zoom") == 0) {
         if (wspr_owns_the_dial(req, root, "Zoom")) return ESP_OK;
@@ -8287,13 +8278,10 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
         settings_set_rit_pill_show(v);
         ui_set_rit_pill_show(v);
     }
-    /* #298. Live as well as stored, same reason as the pill above - and it also
-     * retires the one-time notice, because someone setting this from the web
-     * has plainly found the control. */
+    /* #298. Live as well as stored, same reason as the pill above. */
     if (cJSON_IsBool(it = cJSON_GetObjectItem(root, "still_view"))) {
         bool v = cJSON_IsTrue(it);
         settings_set_still_view(v);
-        settings_set_still_notice_done(true);
         ui_set_still_view(v);
     }
     // Spur suppression, like IQ balance below, is a live DSP path as well as a

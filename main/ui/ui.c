@@ -17159,151 +17159,11 @@ void ui_set_vfo_switched_notice(const char *was)
 
 void ui_toast(const char *msg) { ui_toast_ms(msg, 1500); }
 
-/* ---- #298 the one-time "you can switch back" notice -----------------------
- *
- * Shown ONCE in the life of a unit, then never again - the flag is written the
- * moment it is shown, and also the moment the operator touches the switch
- * themselves, because at that point they plainly know it exists.
- *
- * ⛔ ONCE, not once per boot. This file records why: the "power-cycle the QMX"
- * toasts were removed in v1.8.0 for firing repeatedly at an ordinary state,
- * and the operator's word for that was "irritating and for no use".
- *
- * It waits for the panadapter to be on screen with the drawer shut, because a
- * notice about the spectrum shown over the FT8 or WSPR page describes nothing
- * the reader can see. If the unit boots into FT8 the timer simply keeps
- * waiting, and the notice arrives whenever they first swipe across. */
-static lv_timer_t *s_still_notice_timer = NULL;
-static uint32_t    s_still_notice_armed_ms = 0;
-
-/* ⛔ A WINDOW, NOT A TOAST. A toast is the wrong shape for this: the display has
- * changed under someone who did not ask for it, they have to READ where the
- * switch is, and a message that removes itself on a timer is either missed or
- * gone before they can act. It is shown exactly ONCE in the life of the unit,
- * so it has to survive being looked away from - it waits for a press. */
-static lv_obj_t *s_still_modal = NULL;
-
-/* ⛔ HIDE, NEVER DELETE - and this crashed the device before it was hidden.
- *
- * This called lv_obj_delete(s_still_modal) from the OK button's own CLICKED
- * handler. That button is a DESCENDANT of the object being deleted, so LVGL was
- * still dispatching the event through memory the callback had just freed:
- * "Guru Meditation: Core 0 panic'ed (Load access fault)", MTVAL 0x1c, straight
- * after the press, taking the panel down with it - the operator saw it as a
- * cyan screen and asked whether he should be worried. He should have.
- *
- * Every other modal in this project (tune_modal, and the rest) hides with
- * LV_OBJ_FLAG_HIDDEN and keeps the objects. That is not a style choice - it is
- * why none of them can do this. Deleting from inside an event handler needs
- * lv_obj_delete_async() at minimum; hiding needs nothing and matches the
- * codebase. */
-static void still_notice_ok_cb(lv_event_t *e)
-{
-    (void)e;
-    if (s_still_modal) lv_obj_add_flag(s_still_modal, LV_OBJ_FLAG_HIDDEN);
-}
-
-static void still_notice_show(void)
-{
-    if (s_still_modal) {                       /* built already - just show it */
-        lv_obj_remove_flag(s_still_modal, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_move_foreground(s_still_modal);
-        return;
-    }
-    s_still_modal = lv_obj_create(lv_screen_active());
-    lv_obj_set_size(s_still_modal, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_pos(s_still_modal, 0, 0);
-    lv_obj_set_style_bg_color(s_still_modal, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(s_still_modal, UI_OPA_MODAL_SCRIM, 0);
-    lv_obj_set_style_border_width(s_still_modal, 0, 0);
-    lv_obj_set_style_radius(s_still_modal, 0, 0);
-    lv_obj_set_style_pad_all(s_still_modal, 0, 0);
-    lv_obj_clear_flag(s_still_modal, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t *p = lv_obj_create(s_still_modal);
-    /* 520 tall, not 440: at 440 the OK button sat on top of the last line -
-     * which is the menu path, the one line the window exists to deliver. The
-     * body is laid out from the top and the button from the bottom, so they
-     * meet in the middle and nothing warns you when they collide.
-     *
-     * Sized with real margin rather than the arithmetic minimum: my estimate of
-     * the wrapped body was 10 lines and 18 px of clearance, and an estimate of
-     * how text wraps is exactly the thing that put the button on the last line
-     * in the first place. 580 leaves ~78 px. */
-    lv_obj_set_size(p, 1100, 580);
-    lv_obj_align(p, LV_ALIGN_CENTER, 0, 0);
-    lv_obj_set_style_bg_color(p, lv_color_hex(0x1c2128), 0);
-    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(p, lv_color_hex(UI_COLOR_BORDER), 0);
-    lv_obj_set_style_border_width(p, 2, 0);
-    lv_obj_set_style_radius(p, 10, 0);
-    lv_obj_set_style_pad_all(p, 28, 0);
-    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t *t2 = lv_label_create(p);
-    lv_label_set_text(t2, "With this FW spectrum can hold still");
-    lv_obj_set_style_text_color(t2, lv_color_hex(UI_COLOR_ACCENT_GOLD), 0);
-    lv_obj_set_style_text_font(t2, &lv_font_montserrat_48, 0);
-    lv_obj_align(t2, LV_ALIGN_TOP_MID, 0, 0);
-
-    lv_obj_t *b = lv_label_create(p);
-    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(b, 1040);
-    lv_label_set_text(b,
-        "The spectrum and waterfall stay where they are while you tune, and the "
-        "amber VFO marker moves across them - so a signal keeps its place on "
-        "screen instead of the whole display sliding under it.\n\n"
-        "The hatched area is frequency the QMX cannot send us, so nothing is "
-        "ever drawn there.\n\n"
-        "To go back to the display you had before, with the VFO fixed in the "
-        "middle:\n      Settings  ->  Spectrum  ->  Still spectrum");
-    lv_obj_set_style_text_color(b, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_text_font(b, &lv_font_montserrat_24, 0);
-    lv_obj_align(b, LV_ALIGN_TOP_LEFT, 0, 92);   /* clear of the 48 px title */
-
-    lv_obj_t *ok = lv_btn_create(p);
-    lv_obj_set_size(ok, 200, 64);
-    lv_obj_align(ok, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_style_bg_color(ok, lv_color_hex(UI_COLOR_PRIMARY), 0);
-    lv_obj_set_style_border_color(ok, lv_color_hex(UI_COLOR_PRIMARY_BORDER), 0);
-    lv_obj_set_style_border_width(ok, 2, 0);
-    lv_obj_set_style_radius(ok, 8, 0);
-    lv_obj_add_event_cb(ok, still_notice_ok_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *okl = lv_label_create(ok);
-    lv_label_set_text(okl, "OK");
-    lv_obj_set_style_text_font(okl, &lv_font_montserrat_28, 0);
-    lv_obj_set_style_text_color(okl, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_center(okl);
-
-    lv_obj_move_foreground(s_still_modal);
-}
-
-static void still_notice_cb(lv_timer_t *t)
-{
-    /* Nothing to say to someone who has already turned it off. */
-    if (!ui_get_still_view()) goto done;
-    if (ui_mode_get() != UI_MODE_PANADAPTER) return;    /* keep waiting */
-    if (s_drawer_open) return;
-    /* Let the screen settle first - competing with the QMX-wait prompt and the
-     * first spectrum frames would put this behind them. */
-    if (lv_tick_get() - s_still_notice_armed_ms < 8000) return;
-
-    still_notice_show();
-    ESP_LOGI(TAG, "still display: one-time notice shown");
-
-done:
-    settings_set_still_notice_done(true);
-    lv_timer_delete(t);
-    s_still_notice_timer = NULL;
-}
-
-void ui_still_notice_arm(bool armed)
-{
-    if (!armed || s_still_notice_timer) return;
-    if (s_still_modal) lv_obj_add_flag(s_still_modal, LV_OBJ_FLAG_HIDDEN);
-    s_still_notice_armed_ms = lv_tick_get();
-    s_still_notice_timer = lv_timer_create(still_notice_cb, 1000, NULL);
-}
+/* #298 one-time "With this FW spectrum can hold still" window: REMOVED
+ * 2026-11-28 on the operator's word - it told existing users the story of the
+ * new default when it arrived; for a new user it is history. The still display
+ * itself is unchanged. Its hide-not-delete crash lesson lives in git history
+ * and at rtty_screen_view.c type_is_open(). */
 
 /* 1500 ms is right for "saved" or "already tuned there". It is far too short
  * for anything the operator has to READ and then act on, and a notice they
@@ -20867,9 +20727,6 @@ static void drawer_check_still_cb(lv_event_t *e)
     bool on = lv_obj_has_state(cb, LV_STATE_CHECKED);
     ui_set_still_view(on);
     settings_set_still_view(on);
-    /* Whichever way they went, they have now MADE the choice, so the one-time
-     * notice has done its job and must not appear again. */
-    settings_set_still_notice_done(true);
     drawer_still_refresh_label();
 }
 
