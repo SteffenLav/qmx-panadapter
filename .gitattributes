@@ -27,6 +27,16 @@ sdkconfig.defaults text eol=lf
 *.bat      text eol=crlf
 *.ps1      text eol=crlf
 
+# EXCEPT the standing patches: LF. They hold the C text they look for in
+# here-strings, and a here-string takes the line ending of the .ps1 file, while
+# most scripts normalise the TARGET to LF before matching. Checked out as CRLF,
+# the search text never matches. Measured 2026-11-28 on a pristine ESP-IDF
+# v5.4.4: CRLF -> apply_fatfs_dma_aligned_alloc and
+# apply_httpd_ws_dead_socket_close fail ("ffsystem.c has changed"); LF -> all
+# 13 IDF patches apply. A machine whose IDF was patched before the CRLF rule
+# never notices (every script says "already patched"); a fresh install does.
+tools/patches/*.ps1 text eol=lf
+
 # Firmware images and other binaries: never touch them.
 *.bin      binary
 *.elf      binary
