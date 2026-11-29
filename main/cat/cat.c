@@ -97,10 +97,91 @@ static volatile bool s_cat_ready = false;
  * port 2, not the CAT port) and cat_usb_shutdown()'s last "TA0;RX;" (it holds
  * its own copy taken before it clears s_cdc_dev, and that ordering IS the
  * discipline - reading the global there would undo it). */
+/* ⭐ WHAT WAS SAID LAST, for the CAT RX watchdog to print when the radio goes
+ * silent. Randy N4OPI, 2026-11-29 14:01: the QMX stopped answering on BOTH
+ * serial ports while its audio ran and it stayed on USB, and the log could not
+ * say what we had sent just before - poll commands are not logged. If one
+ * command precedes the silence every time, this is what shows it.
+ *
+ * Every CAT write records itself here: cat_tx() and the few sites that call
+ * cdc_acm_host_data_tx_blocking() directly (CW KY, the shutdown RX). The
+ * received side keeps the last bytes and when they came. Fixed-size, under a
+ * spinlock, no allocation. */
+#define TX_HIST_N    20
+#define TX_HIST_LEN  24
+static struct { int64_t us; char s[TX_HIST_LEN]; } s_tx_hist[TX_HIST_N];
+static int          s_tx_hist_next = 0;
+static uint32_t     s_tx_hist_total = 0;
+static char         s_rx_tail[96];
+static size_t       s_rx_tail_len = 0;
+static portMUX_TYPE s_hist_mux = portMUX_INITIALIZER_UNLOCKED;
+static bool         s_silent_handed_off = false;   /* RX watchdog: host asked to reopen once */
+
+static void tx_hist_note(const void *data, size_t len)
+{
+    int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&s_hist_mux);
+    int i = s_tx_hist_next;
+    size_t n = len < TX_HIST_LEN - 1 ? len : TX_HIST_LEN - 1;
+    for (size_t k = 0; k < n; k++) {
+        char c = ((const char *)data)[k];
+        s_tx_hist[i].s[k] = (c >= 32 && c < 127) ? c : '.';
+    }
+    s_tx_hist[i].s[n] = '\0';
+    s_tx_hist[i].us = now;
+    s_tx_hist_next = (i + 1) % TX_HIST_N;
+    s_tx_hist_total++;
+    portEXIT_CRITICAL(&s_hist_mux);
+}
+
+static void rx_tail_note(const uint8_t *data, size_t len)
+{
+    portENTER_CRITICAL(&s_hist_mux);
+    for (size_t k = 0; k < len; k++) {
+        if (s_rx_tail_len == sizeof(s_rx_tail) - 1) {
+            memmove(s_rx_tail, s_rx_tail + 1, sizeof(s_rx_tail) - 2);
+            s_rx_tail_len--;
+        }
+        char c = (char)data[k];
+        s_rx_tail[s_rx_tail_len++] = (c >= 32 && c < 127) ? c : '.';
+    }
+    s_rx_tail[s_rx_tail_len] = '\0';
+    portEXIT_CRITICAL(&s_hist_mux);
+}
+
+/* Printed once per silence event: oldest first, each with how long before
+ * now it was written. Copied out under the lock, logged outside it. */
+static void cat_dump_history(int64_t now_us, int64_t last_rx_us)
+{
+    struct { int64_t us; char s[TX_HIST_LEN]; } h[TX_HIST_N];
+    char rx[sizeof(s_rx_tail)];
+    int first; uint32_t total;
+    portENTER_CRITICAL(&s_hist_mux);
+    memcpy(h, s_tx_hist, sizeof(h));
+    memcpy(rx, s_rx_tail, sizeof(rx));
+    first = s_tx_hist_next; total = s_tx_hist_total;
+    portEXIT_CRITICAL(&s_hist_mux);
+    ESP_LOGW(TAG, "silence history: last bytes in %lld ms ago: \"%s\"",
+             (long long)((now_us - last_rx_us) / 1000), rx);
+    int n = total < TX_HIST_N ? (int)total : TX_HIST_N;
+    int start = total < TX_HIST_N ? 0 : first;
+    for (int k = 0; k < n; k++) {
+        int i = (start + k) % TX_HIST_N;
+        ESP_LOGW(TAG, "silence history: sent %6lld ms ago: %s",
+                 (long long)((now_us - h[i].us) / 1000), h[i].s);
+    }
+}
+
+/* Called by the RX watchdog after it prints the history. The Tab5 has nothing
+ * to do here. Another host build may override it to close and reopen its own
+ * serial port. */
+__attribute__((weak)) bool cat_link_silent_hook(void) { return false; }
+
 static esp_err_t cat_tx(const void *data, size_t len, uint32_t timeout_ms)
 {
     cdc_acm_dev_hdl_t dev = s_cdc_dev;
     if (!dev) return ESP_ERR_INVALID_STATE;
+    tx_hist_note(data, len);
     return cdc_acm_host_data_tx_blocking(dev, (const uint8_t *)data, len, timeout_ms);
 }
 
@@ -1245,6 +1326,7 @@ static bool handle_rx(const uint8_t *data, size_t data_len, void *user_arg)
 {
     if (!data_len) return true;
     s_last_rx_us = esp_timer_get_time();
+    rx_tail_note(data, data_len);
     size_t sent = s_rx_sb ? xStreamBufferSend(s_rx_sb, data, data_len, 0) : 0;
     if (sent < data_len) s_rx_sb_dropped += (uint32_t)(data_len - sent);
     return true;
@@ -2789,6 +2871,7 @@ static void poll_task(void *arg)
      * EVT_DEV_GONE is what a real disconnect raises, so this reuses the entire
      * existing teardown-and-reopen path rather than inventing a second one. */
     int64_t last_wd_check = esp_timer_get_time();
+    s_silent_handed_off = false;           /* a new link: the host has not been asked yet */
 
     int phase = 0;
     int poll_fail = 0;   // consecutive poll-TX failures; one transient timeout must not kill the poll
@@ -2806,7 +2889,26 @@ static void poll_task(void *arg)
                               "gone even though writes still report success. Tearing "
                               "it down so the normal reconnect can run.",
                          (long long)((now_wd - s_last_rx_us) / 1000000));
+                cat_dump_history(now_wd, s_last_rx_us);
+                /* Tell the host. On a Tab5 there is nothing below this link to
+                 * reset (weak, returns false). A host that owns the serial port
+                 * itself can close and reopen it here; tearing down only THIS
+                 * link would leave that port open (2026-11-29: reconnect cycles
+                 * every ~35 s, never answered). Its loss path then raises the
+                 * disconnect itself.
+                 *
+                 * ⛔ THEN DO NOT ALSO TEAR DOWN HERE. Doing both - this
+                 * EVT_DEV_GONE and the host's detach at the same moment - froze
+                 * the host in the first test (2026-11-29 21:42, last log line
+                 * at the watchdog's second). If the host does nothing, the
+                 * next firing (5 s on) falls back to the teardown. */
                 s_last_rx_us = now_wd;          /* do not fire again while it reconnects */
+                if (!s_silent_handed_off && cat_link_silent_hook()) {
+                    s_silent_handed_off = true;
+                    vTaskDelay(pdMS_TO_TICKS(CAT_POLL_INTERVAL_MS));
+                    continue;
+                }
+                s_silent_handed_off = false;
                 xEventGroupSetBits(s_evt_group, EVT_DEV_GONE);
                 vTaskDelay(pdMS_TO_TICKS(CAT_POLL_INTERVAL_MS));
                 continue;
@@ -3269,6 +3371,7 @@ static void poll_task(void *arg)
                         if (n > room) n = room;
                         memcpy(field + lead, msg, n);
                         snprintf(ky, sizeof(ky), "KY%s;", field);
+                        tx_hist_note(ky, strlen(ky));
                         esp_err_t e = cdc_acm_host_data_tx_blocking(
                             s_cdc_dev, (const uint8_t *)ky, strlen(ky), 200);
                         ESP_LOGI(TAG, "CW send [TS480 %s len=%u] -> '%s' (%s)",
@@ -3276,6 +3379,7 @@ static void poll_task(void *arg)
                                  e == ESP_OK ? "ok" : "fail");
                         vTaskDelay(pdMS_TO_TICKS(800));
                     }
+                    tx_hist_note("KY;", 3);
                     cdc_acm_host_data_tx_blocking(s_cdc_dev, (const uint8_t *)"KY;", 3, 200);
                     vTaskDelay(pdMS_TO_TICKS(CAT_POLL_INTERVAL_MS));
                     continue;
@@ -3283,6 +3387,7 @@ static void poll_task(void *arg)
                 snprintf(ky, sizeof(ky), "KY %s;", msg);
             }
             if (ky[0]) {
+                tx_hist_note(ky, strlen(ky));
                 esp_err_t e = cdc_acm_host_data_tx_blocking(s_cdc_dev, (const uint8_t *)ky,
                                                             strlen(ky), 200);
                 ESP_LOGI(TAG, "CW send -> %s (%s)", ky, e == ESP_OK ? "ok" : "fail");
@@ -3308,6 +3413,7 @@ static void poll_task(void *arg)
                 // FA/MD/FW poll for its duration.
                 if (e == ESP_OK) {
                     vTaskDelay(pdMS_TO_TICKS(300));
+                    tx_hist_note("KY;", 3);
                     cdc_acm_host_data_tx_blocking(s_cdc_dev, (const uint8_t *)"KY;", 3, 200);
                 }
                 vTaskDelay(pdMS_TO_TICKS(CAT_POLL_INTERVAL_MS));
@@ -5079,6 +5185,7 @@ void cat_usb_shutdown(void)
      * discipline the comment above describes. cat_tx() reads the global, so
      * routing this would make the last RX command depend on the very handle
      * this function is in the middle of retiring. */
+    tx_hist_note(rx, strlen(rx));
     cdc_acm_host_data_tx_blocking(dev, (const uint8_t *)rx, strlen(rx), 200);
 
     s_cdc_dev = NULL;

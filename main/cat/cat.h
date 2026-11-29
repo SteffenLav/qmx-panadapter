@@ -701,6 +701,10 @@ bool cat_user_pause_active(void);
  * Cheap, invisible when IQ was already on, and the first thing worth trying
  * when the radio has stopped streaming audio while still answering CAT. */
 void cat_request_iq_reassert(void);
+/* Called when the CAT RX watchdog finds the radio silent. Returns true if the
+ * host takes over the recovery (it closes and reopens its own serial port,
+ * and that raises the normal disconnect). Weak, false on the Tab5. */
+bool cat_link_silent_hook(void);
 
 /*
  * Request a CW filter width (Hz). Deferred to the poll task as
