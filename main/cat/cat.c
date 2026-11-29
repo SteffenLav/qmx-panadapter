@@ -1293,7 +1293,7 @@ static void diag_log_rx(const char *msg, size_t len)
     // Dedup routine poll responses (fixed short strings: FA…=14, MD…=4, FW…=7).
     // A response longer than its cache slot is treated as non-routine (e.g. a
     // garble) and always logged.
-    static char last_fa[16], last_md[8], last_fw[12], last_tb[52];
+    static char last_fa[16], last_md[8], last_fw[12], last_tb[52], last_kd[12], last_sw[12];
     char  *slot    = NULL;
     size_t slot_sz = 0;
     // TB is polled several times a second in CW and is EMPTY most of the time.
@@ -1317,6 +1317,12 @@ static void diag_log_rx(const char *msg, size_t len)
     // the steady state and would swamp the ring. Responses WITH decoded text
     // differ each time and are high-value, so the dedup passes them through.
     else if (len >= 2 && msg[0] == 'T' && msg[1] == 'B') { slot = last_tb; slot_sz = sizeof(last_tb); }
+    /* KD;SW; is the T129 poll, every ~0.6 s in CW: "KD0;" and a bare "SW;" in
+     * receive, ~3.3 lines/s that are not events (measured 2026-11-29: they were
+     * most of the lines in a CW session's diag log). Logged on change only,
+     * like FA. */
+    else if (len >= 2 && msg[0] == 'K' && msg[1] == 'D') { slot = last_kd; slot_sz = sizeof(last_kd); }
+    else if (len >= 2 && msg[0] == 'S' && msg[1] == 'W') { slot = last_sw; slot_sz = sizeof(last_sw); }
     if (slot && len < slot_sz) {
         if (strcmp(msg, slot) == 0) return;   // unchanged poll response — skip
         memcpy(slot, msg, len + 1);           // cache new value (len+1 <= slot_sz)

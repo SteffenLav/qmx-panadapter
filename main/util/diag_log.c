@@ -217,10 +217,29 @@ bool diag_log_enabled(void)
     return s_enabled;
 }
 
+/* ⛔ THE WEB DOWNLOAD'S "SINCE LAST TIME" IS A MARK, NOT A RING RESET.
+ * diag_log_clear() used to set s_head and s_count to 0 while keeping s_total,
+ * which broke head == total % s_cap - the rule diag_log_read_from() locates
+ * bytes by. After ANY /api/log download the flash persist task and the SD
+ * mirror read where nothing new was being written, so /spiffs/diag.log and
+ * the SD qmx-log.txt got OLD ring text instead of the new lines until the next
+ * boot (where that memory was never written, ZEROS - measured 2026-11-29,
+ * every byte of the copy, with the text intact in the ring). Now a download
+ * only moves s_dl_mark; the ring, its head and both writers' cursors are never
+ * touched. */
+static uint64_t s_dl_mark      = 0;   // s_total at the last completed download
+static uint64_t s_snap_total   = 0;   // s_total the last snapshot reached
+
+static size_t dl_count_locked(void)
+{
+    uint64_t since = s_total - s_dl_mark;
+    return (since < (uint64_t)s_count) ? (size_t)since : s_count;
+}
+
 size_t diag_log_size(void)
 {
     portENTER_CRITICAL(&s_mux);
-    size_t n = s_count;
+    size_t n = dl_count_locked();
     portEXIT_CRITICAL(&s_mux);
     return n;
 }
@@ -235,10 +254,14 @@ size_t diag_log_snapshot(char *dst, size_t cap)
     // — acceptable garble for the earliest lines of a diagnostic dump.
     portENTER_CRITICAL(&s_mux);
     size_t head  = s_head;
-    size_t count = s_count;
+    size_t count = dl_count_locked();     // only what is new since the last download
+    s_snap_total = s_total;
     portEXIT_CRITICAL(&s_mux);
 
+    /* The NEWEST n bytes: they end at head, so a cap smaller than count drops
+     * the oldest (unchanged behaviour). */
     size_t n = (count > cap) ? cap : count;
+    count = n;
     size_t start = (head + s_cap - count) % s_cap;
     size_t first = s_cap - start;
     if (first > n) first = n;
@@ -249,11 +272,11 @@ size_t diag_log_snapshot(char *dst, size_t cap)
 
 void diag_log_clear(void)
 {
+    /* Mark the end of what the last snapshot sent - not s_total now, so lines
+     * logged while the download was on the wire are in the NEXT one. The ring
+     * itself is untouched: see the note above dl_count_locked(). */
     portENTER_CRITICAL(&s_mux);
-    s_head  = 0;
-    s_count = 0;
-    // s_total is intentionally NOT reset — the SD mirror's read cursor lives
-    // in s_total space and must stay monotonic across a web-download clear.
+    s_dl_mark = s_snap_total ? s_snap_total : s_total;
     portEXIT_CRITICAL(&s_mux);
 }
 

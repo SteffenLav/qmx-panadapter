@@ -65,18 +65,17 @@ const char *diag_log_reset_reason(void);
 // fault and nothing in our code could have prevented it.
 bool diag_log_booted_after_brownout(void);
 
-// Number of bytes currently held in the ring (<= capacity).
+// Bytes held in the ring that are newer than the last web download.
 size_t diag_log_size(void);
 
-// Copy the oldest..newest captured bytes into dst (up to cap). Returns the
-// number of bytes written. Thread-safe against the capture hook.
+// Copy those bytes, oldest..newest, into dst (up to cap; a smaller cap keeps
+// the newest). Returns the number of bytes written. Thread-safe.
 size_t diag_log_snapshot(char *dst, size_t cap);
 
-// Discard everything currently in the ring (resets it to empty). Capture
-// stays enabled. Called after a successful web download so each download
-// hands back only what's new since the last one. Does NOT reset the
-// monotonic total used by diag_log_read_from() — the SD mirror's cursor
-// stays valid across a web clear. Thread-safe.
+// Mark everything up to the last snapshot as downloaded, so the next download
+// hands back only what is new. The ring, its write position and the flash/SD
+// writers' cursors are NOT touched - resetting them is what wrote zeros into
+// both log files until reboot (fixed 2026-11-29, see diag_log.c). Thread-safe.
 void diag_log_clear(void);
 
 // Total number of bytes ever appended to the ring this boot (monotonic,
