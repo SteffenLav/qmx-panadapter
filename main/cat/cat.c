@@ -162,6 +162,7 @@ static volatile int s_split_readback = -1;
 static char   s_q9_resp[16] = {0};  // last Q9 (IQ mode) response, e.g. "Q91;"
 static size_t s_q9_resp_len = 0;
 static volatile bool s_iq_mode_confirmed = false;  // true once Q9; readback confirms IQ mode ON
+static volatile uint32_t s_vn_answers = 0;         // VN; replies seen - link-up waits on it
 // A failed handshake is re-checked before the banner goes up - see iq_recheck().
 #define IQ_RECHECK_DELAY_US  20000000LL   // > the 12 s late answers measured (Randy, 11-29)
 #define IQ_RECHECK_MAX       3
@@ -1650,6 +1651,7 @@ static void process_cat_message(const char *msg, size_t len)
         if (vlen >= sizeof(s_qmx_fw)) vlen = sizeof(s_qmx_fw) - 1;
         memcpy(s_qmx_fw, msg + 2, vlen);
         s_qmx_fw[vlen] = '\0';
+        s_vn_answers++;
         ESP_LOGI(TAG, "QMX firmware: %s", s_qmx_fw);
         // Re-evaluate 1_04+-gated drawer sections (AM mode, Tune button) now
         // that the version is known - the drawer may already have been built
@@ -3749,9 +3751,18 @@ static void link_task(void *arg)
             // differently (IQ output, TA TX, MMSSB filter tokens).
             {
                 const char *vn_q = "VN;";
+                uint32_t vn_before = s_vn_answers;
                 esp_err_t verr = cat_tx(vn_q, strlen(vn_q), 200);
                 if (verr == ESP_OK) {
-                    vTaskDelay(pdMS_TO_TICKS(100));  // response handled in process_cat_message
+                    /* Wait for the ANSWER, not a fixed 100 ms: the UI; gate
+                     * below reads the version this reply sets. Randy N4OPI,
+                     * 11-29: his 1_04_015 answered VN; after ~500 ms, the gate
+                     * saw no version and logged "predates UI;", so his radio
+                     * was never identified. Up to 1.5 s, then carry on. */
+                    for (int wi = 0; wi < 75 && s_vn_answers == vn_before; wi++)
+                        vTaskDelay(pdMS_TO_TICKS(20));
+                    if (s_vn_answers == vn_before)
+                        ESP_LOGW(TAG, "VN; not answered in 1.5 s - firmware version unknown for now");
                 } else {
                     ESP_LOGW(TAG, "Failed to query firmware version (VN): 0x%x", verr);
                 }
@@ -3780,9 +3791,15 @@ static void link_task(void *arg)
             // Read CW offset from QMX menu (session value, EEPROM-persisted on QMX side)
             {
                 const char *cw_q = "MMCW|CW offset;";
+                /* Clear, then wait for THIS answer (up to 1.5 s). A fixed 100 ms
+                 * read whatever MM reply was last - Randy N4OPI 11-29: "CW
+                 * offset out of range (4)" from an older reply, and the real
+                 * MM700; arrived 0.4 s later and became the GPS source answer. */
+                s_mm_resp_len = 0;
                 esp_err_t cerr = cat_tx(cw_q, strlen(cw_q), 200);
                 if (cerr == ESP_OK) {
-                    vTaskDelay(pdMS_TO_TICKS(100));
+                    for (int wi = 0; wi < 75 && s_mm_resp_len == 0; wi++)
+                        vTaskDelay(pdMS_TO_TICKS(20));
                     // Response is in s_mm_resp — parse MMnnn;
                     if (s_mm_resp_len >= 4 && strncmp(s_mm_resp, "MM", 2) == 0) {
                         int val = atoi(s_mm_resp + 2);
@@ -3840,7 +3857,8 @@ static void link_task(void *arg)
             {
                 s_rx_vfo_mode = -1;
                 cat_tx("FR;", 3, 200);
-                for (int wi = 0; wi < 10 && s_rx_vfo_mode < 0; wi++) {
+                /* 1.5 s, not 200 ms: Randy's radio answered FR0; ~0.4 s late. */
+                for (int wi = 0; wi < 75 && s_rx_vfo_mode < 0; wi++) {
                     vTaskDelay(pdMS_TO_TICKS(20));
                 }
                 if (s_rx_vfo_mode < 0) {
@@ -3904,7 +3922,10 @@ static void link_task(void *arg)
                 s_mm_resp_len = 0;
                 esp_err_t gerr = cat_tx(gq, strlen(gq), 200);
                 if (gerr == ESP_OK) {
-                    for (int wi = 0; wi < 15 && s_mm_resp_len == 0; wi++) {
+                    /* 1.5 s, not 300 ms: Randy N4OPI 11-29 got the late CW-offset
+                     * reply here ("GPS source: 700;") and his "QMX+ Internal"
+                     * came 26 ms after the wait - his QLG3 went unrecognised. */
+                    for (int wi = 0; wi < 75 && s_mm_resp_len == 0; wi++) {
                         vTaskDelay(pdMS_TO_TICKS(20));
                     }
                     if (s_mm_resp_len >= 3 && strncmp(s_mm_resp, "MM", 2) == 0 &&
