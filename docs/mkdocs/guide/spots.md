@@ -44,9 +44,9 @@ is a new band-slot.
 **Spots fade as they age.** A spot is a claim about *now*, and an old one pointing
 at an empty frequency is worse than no spot at all:
 
-- Under 5 minutes old — full brightness
-- Around 15 minutes — about half faded
-- 30 minutes — gone
+- Under 2 minutes old — full brightness
+- Around 5 minutes — about half faded
+- 10 minutes — gone
 
 The callsign and its line always fade together.
 
@@ -168,8 +168,8 @@ If you do switch it on:
 - **Duplicates are merged.** The same CQ is typically reported by ten or more
   skimmers; you see one entry per station, at the best reported signal.
 - **RBN spots** are held for up to **10 minutes** after any skimmer last heard
-  them — shorter than the 30 minutes above, because an active caller is
-  re-spotted every couple of minutes and silence means they have stopped.
+  them, the same as every other spot. An active caller is re-spotted every
+  couple of minutes, so silence means they have stopped.
 - It is the **CW/RTTY** skimmer feed. RBN runs a separate FT8/FT4 feed that the
   panadapter deliberately does not subscribe to — you are already decoding those
   yourself, far better, from the antenna.

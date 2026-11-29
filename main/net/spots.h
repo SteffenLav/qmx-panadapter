@@ -94,6 +94,14 @@ typedef struct {
 // 10 KB of PSRAM, so there is no reason to run it tight.
 #define SPOTS_MAX 200
 
+/* How long a spot lives with no fresher report: the store drops it, a fetch
+ * does not take it in, and both lanes (spots_lane.c and the web page's
+ * SPOT_GONE_S) fade it out by then. ONE number for all of them, so the Tab5
+ * and every other screen show the same lane. 10 minutes - operator, 2026-11-29,
+ * after measuring 20 m: POTA/cluster 97 spots -> 31 left at 10 min (26 at 5,
+ * 90 at the old 30), RBN unaffected. Was 1800 s. */
+#define SPOT_MAX_AGE_S 600
+
 // Start the background fetcher. Safe to call once at boot; does nothing until
 // WiFi is up and the feature is enabled in settings.
 void spots_init(void);

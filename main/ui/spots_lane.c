@@ -72,9 +72,12 @@ static const char *TAG = "spots_ui";
 
 // Age fades the spot out: a POTA spot is a claim about *now*, and an hour-old
 // one pointing at an empty frequency is worse than no spot at all.
-#define AGE_FULL_S   (5  * 60)
-#define AGE_HALF_S   (15 * 60)
-#define AGE_GONE_S   (30 * 60)
+// Gone at SPOT_MAX_AGE_S, the age the store drops a spot at (spots.h), with
+// the same shape as before: full for the first sixth, half at the midpoint.
+// Was 5/15/30 minutes until 2026-11-29; now 100 s / 5 min / 10 min.
+#define AGE_GONE_S   (SPOT_MAX_AGE_S)
+#define AGE_FULL_S   (SPOT_MAX_AGE_S / 6)
+#define AGE_HALF_S   (SPOT_MAX_AGE_S / 2)
 
 // Colours are semantic, not decorative:
 //   amber = POTA activation, green = RBN skimmer, grey = already worked on this
@@ -1086,10 +1089,10 @@ void spots_lane_selftest(void)
     T_CHECK(age_opa(now - 60, now)         == LV_OPA_COVER,  "1 min old not opaque");
     T_CHECK(age_opa(0, now)                == LV_OPA_COVER,  "undated spot must stay visible");
     T_CHECK(age_opa(now + 120, now)        == LV_OPA_COVER,  "clock-skewed spot must stay visible");
-    T_CHECK(age_opa(now - AGE_GONE_S, now) == LV_OPA_TRANSP, "30 min old still drawn");
+    T_CHECK(age_opa(now - AGE_GONE_S, now) == LV_OPA_TRANSP, "SPOT_MAX_AGE_S old still drawn");
     T_CHECK(age_opa(now - AGE_GONE_S - 999, now) == LV_OPA_TRANSP, "ancient still drawn");
     lv_opa_t half = age_opa(now - AGE_HALF_S, now);
-    T_CHECK(half > 100 && half < 140, "15 min old -> opa %d, want ~128", (int)half);
+    T_CHECK(half > 100 && half < 140, "AGE_HALF_S old -> opa %d, want ~128", (int)half);
     // Monotonic: a spot must never get *more* solid as it ages.
     lv_opa_t prev = LV_OPA_COVER;
     for (int age = 0; age <= AGE_GONE_S; age += 30) {

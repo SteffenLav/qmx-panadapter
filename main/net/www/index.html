@@ -10411,20 +10411,27 @@ function fmtFreqLabel(hz) {
 const SPOT_COL_POTA   = "#FFC864";
 const SPOT_COL_RBN    = "#70FF90";
 const SPOT_COL_WORKED = "#C0C0C0";
-const SPOT_FULL_S     = 300;    // full brightness up to 5 minutes old
-const SPOT_GONE_S     = 1800;   // invisible at 30 minutes - same as the Tab5
+/* SAME NUMBERS AND SAME CURVE AS THE TAB5 (spots_lane.c age_opa, spots.h
+   SPOT_MAX_AGE_S = 600). Until 2026-11-29 this faded linearly 1 -> 0 over
+   5..30 min while the Tab5 went 1 -> 0.5 -> 0.15 over 5..15..30 min: the two
+   lanes showed the same spot at different brightness. Operator set 10 min. */
+const SPOT_GONE_S     = 600;               // invisible at 10 minutes = SPOT_MAX_AGE_S
+const SPOT_FULL_S     = SPOT_GONE_S / 6;   // full brightness for the first 100 s
+const SPOT_HALF_S     = SPOT_GONE_S / 2;   // half at 5 minutes
 /* Labels sit mid-height and STACK into rows. Both were operator calls: at the
    top they crowded the dB scale, and with a single row any label that would
    have overlapped its neighbour was dropped outright - which is why busy
    patches of band looked like they had fewer spots than the count claimed. */
 const SPOT_LABEL_ROWS = 4;
 const SPOT_ROW_H      = 22;
-const SPOT_MIN_OPA    = 0.18;
+const SPOT_MIN_OPA    = 38 / 255;          // the Tab5's floor, 15 %
 
 function spotOpacity(ageS) {
   if (ageS <= SPOT_FULL_S) return 1.0;
   if (ageS >= SPOT_GONE_S) return 0.0;
-  return 1.0 - (ageS - SPOT_FULL_S) / (SPOT_GONE_S - SPOT_FULL_S);
+  if (ageS <= SPOT_HALF_S)                                  // 1 -> 0.5
+    return 1.0 - 0.5 * (ageS - SPOT_FULL_S) / (SPOT_HALF_S - SPOT_FULL_S);
+  return 0.5 - (0.5 - SPOT_MIN_OPA) * (ageS - SPOT_HALF_S) / (SPOT_GONE_S - SPOT_HALF_S);   // 0.5 -> 0.15
 }
 
 function spotColour(sp) {
