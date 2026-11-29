@@ -148,6 +148,32 @@ static int find_row(const char *needle)
     return found;
 }
 
+/* Log what the terminal screen holds, for an exit that cannot find its row.
+ * Randy N4OPI 2026-11-29 15:02: "no 'Exit terminal' row visible" on all 12
+ * tries, while on the operator's radio the same exit works first time - and
+ * find_row() says -1 for three different reasons (no screen, lock busy, text
+ * absent), so the log could not say which. Non-empty rows only, trimmed. */
+static void dump_screen(const char *why)
+{
+    if (!s_scr) { ESP_LOGW(TAG, "screen dump (%s): no screen buffer", why); return; }
+    if (xSemaphoreTake(s_scr_lock, pdMS_TO_TICKS(300)) != pdTRUE) {
+        ESP_LOGW(TAG, "screen dump (%s): screen lock busy for 300 ms", why);
+        return;
+    }
+    char line[ANSI_COLS + 1];
+    int shown = 0;
+    for (int r = 0; r < ANSI_ROWS; r++) {
+        ansi_term_row_text(s_scr, r, line);
+        int e = (int)strlen(line);
+        while (e > 0 && line[e - 1] == ' ') line[--e] = '\0';
+        if (!e) continue;
+        ESP_LOGW(TAG, "screen dump (%s): row %2d |%s|", why, r, line);
+        shown++;
+    }
+    xSemaphoreGive(s_scr_lock);
+    if (!shown) ESP_LOGW(TAG, "screen dump (%s): all %d rows blank", why, ANSI_ROWS);
+}
+
 /* The row currently drawn in reverse video that is the SELECTED MENU ITEM, or -1.
  *
  * Reverse video marks more than the selection: every open box's TITLE is reverse
@@ -209,6 +235,7 @@ static void exit_terminal_mode(void)
              * repainted after Ctrl-Q, so look again; a fresh Ctrl-Q also covers
              * a nested menu the three above did not back out of. */
             ESP_LOGW(TAG, "exit: no 'Exit terminal' row visible (attempt %d)", attempt);
+            if (attempt == 0) dump_screen("exit, first look");
             tx("\x11", 1);
             vTaskDelay(pdMS_TO_TICKS(500));
             continue;
@@ -225,6 +252,7 @@ static void exit_terminal_mode(void)
         tx(key, 3);
         vTaskDelay(pdMS_TO_TICKS(150));
     }
+    dump_screen("exit, gave up");
     ESP_LOGW(TAG, "exit: could not reach 'Exit terminal' - the radio may still be "
                   "in terminal mode on port 2 (CAT on port 1 is unaffected)");
 }
