@@ -162,6 +162,11 @@ static volatile int s_split_readback = -1;
 static char   s_q9_resp[16] = {0};  // last Q9 (IQ mode) response, e.g. "Q91;"
 static size_t s_q9_resp_len = 0;
 static volatile bool s_iq_mode_confirmed = false;  // true once Q9; readback confirms IQ mode ON
+// A failed handshake is re-checked before the banner goes up - see iq_recheck().
+#define IQ_RECHECK_DELAY_US  20000000LL   // > the 12 s late answers measured (Randy, 11-29)
+#define IQ_RECHECK_MAX       3
+static volatile int64_t s_iq_recheck_at_us = 0;   // 0 = none scheduled
+static int s_iq_rechecks_done = 0;
 static char   s_q3_resp[16] = {0};  // last Q3 (VOX enable) response, e.g. "Q30;"
 static size_t s_q3_resp_len = 0;
 static volatile bool s_vox_disabled = false;  // true once Q3; readback confirms VOX OFF
@@ -2665,14 +2670,84 @@ static bool iq_mode_handshake(int max_attempts)
             vTaskDelay(pdMS_TO_TICKS(300));
         }
     }
-    if (!s_iq_mode_confirmed) {
-        ESP_LOGE(TAG, "QMX IQ mode NOT confirmed after %d attempts — "
-                 "panadapter will show mirrored/aliased spectrum; "
-                 "check QMX System Config IQ Mode setting or power-cycle the QMX",
-                 max_attempts);
+    if (s_iq_mode_confirmed) {
+        bool was_waiting = s_iq_rechecks_done > 0 || s_iq_recheck_at_us != 0;
+        s_iq_recheck_at_us = 0;
+        s_iq_rechecks_done = 0;
+        ui_set_iq_mode_warning(false);
+        if (was_waiting) ui_toast_ms("The radio confirmed I/Q mode - ready", 3000);
+        return true;
     }
-    ui_set_iq_mode_warning(!s_iq_mode_confirmed);
-    return s_iq_mode_confirmed;
+    /* ⛔ NO ANSWER IS NOT "OFF". Randy N4OPI, 2026-11-29 (diag 1632):
+     * after a QMX menus session the radio answered CAT 10-12 s late. Both Q9;
+     * reads above timed out at 400 ms, the banner went up, and the two Q91;
+     * replies - I/Q ON - arrived 12 s later with nothing listening. Only a
+     * power cycle cleared the banner. A late Q91; alone cannot clear it: the
+     * QMX echoes the "Q9 1;" write as "Q91;" too (see the delay above), so a
+     * late reply may be the echo. iq_recheck() asks again with a query-only
+     * Q9; once the late traffic has drained, and the banner goes up only when
+     * that fails IQ_RECHECK_MAX times. Meanwhile a toast says what is going on. */
+    if (s_iq_rechecks_done < IQ_RECHECK_MAX) {
+        s_iq_recheck_at_us = esp_timer_get_time() + IQ_RECHECK_DELAY_US;
+        ESP_LOGW(TAG, "QMX IQ mode not confirmed after %d attempts - asking again in %lld s "
+                 "(re-check %d/%d)", max_attempts, IQ_RECHECK_DELAY_US / 1000000,
+                 s_iq_rechecks_done + 1, IQ_RECHECK_MAX);
+        ui_toast_ms("Waiting for the radio to confirm I/Q mode - it is answering slowly",
+                    (uint32_t)(IQ_RECHECK_DELAY_US / 1000) + 3000);
+        return false;
+    }
+    s_iq_recheck_at_us = 0;
+    s_iq_rechecks_done = 0;
+    ESP_LOGE(TAG, "QMX IQ mode NOT confirmed after %d attempts and %d re-checks — "
+             "panadapter will show mirrored/aliased spectrum; "
+             "check QMX System Config IQ Mode setting or power-cycle the QMX",
+             max_attempts, IQ_RECHECK_MAX);
+    ui_set_iq_mode_warning(true);
+    return false;
+}
+
+/* Query-only re-check after a failed handshake. Poll task only (owns the pipe).
+ * Sends Q9; with NO write in front of it, so the answer cannot be the echo of
+ * a write made here; the 20 s delay lets the late answers to the handshake's
+ * own writes drain first. Q91; -> confirmed. Q90; -> the radio really is out of
+ * I/Q mode: run the full handshake again. No answer -> schedule the next. */
+static void iq_recheck(void)
+{
+    s_iq_recheck_at_us = 0;
+    s_iq_rechecks_done++;
+    s_q9_resp_len = 0;
+    esp_err_t qerr = cat_tx("Q9;", 3, 200);
+    for (int wi = 0; qerr == ESP_OK && wi < 100 && s_q9_resp_len == 0; wi++) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    if (s_q9_resp_len >= 3 && s_q9_resp[2] == '1') {
+        ESP_LOGI(TAG, "QMX IQ mode confirmed ON (%s) on re-check %d/%d",
+                 s_q9_resp, s_iq_rechecks_done, IQ_RECHECK_MAX);
+        s_iq_mode_confirmed = true;
+        s_iq_rechecks_done = 0;
+        ui_set_iq_mode_warning(false);
+        ui_toast_ms("The radio confirmed I/Q mode - ready", 3000);
+        return;
+    }
+    if (s_q9_resp_len >= 3) {
+        ESP_LOGW(TAG, "QMX IQ mode re-check %d/%d: radio says %s - enabling again",
+                 s_iq_rechecks_done, IQ_RECHECK_MAX, s_q9_resp);
+        iq_mode_handshake(2);       /* schedules the next re-check itself if it fails */
+        return;
+    }
+    ESP_LOGW(TAG, "QMX IQ mode re-check %d/%d: no answer in 2 s",
+             s_iq_rechecks_done, IQ_RECHECK_MAX);
+    if (s_iq_rechecks_done < IQ_RECHECK_MAX) {
+        s_iq_recheck_at_us = esp_timer_get_time() + IQ_RECHECK_DELAY_US;
+        ui_toast_ms("Waiting for the radio to confirm I/Q mode - it is answering slowly",
+                    (uint32_t)(IQ_RECHECK_DELAY_US / 1000) + 3000);
+        return;
+    }
+    s_iq_rechecks_done = 0;
+    ESP_LOGE(TAG, "QMX IQ mode NOT confirmed after %d re-checks — panadapter will show "
+             "mirrored/aliased spectrum; check QMX System Config IQ Mode setting or "
+             "power-cycle the QMX", IQ_RECHECK_MAX);
+    ui_set_iq_mode_warning(true);
 }
 
 static void poll_task(void *arg)
@@ -2789,6 +2864,10 @@ static void poll_task(void *arg)
             s_pending_iq_reassert = false;
             ESP_LOGI(TAG, "re-asserting QMX IQ mode");
             iq_mode_handshake(2);
+            continue;
+        }
+        if (s_iq_recheck_at_us && esp_timer_get_time() >= s_iq_recheck_at_us) {
+            iq_recheck();
             continue;
         }
         // Drain a pending SSB-filter write here (poll-task context owns the
@@ -3565,6 +3644,8 @@ static void link_task(void *arg)
                                   "was left transmitting it may still be", rxerr);
             }
 
+            s_iq_recheck_at_us = 0;      /* a new link: re-checks owed to the old one are void */
+            s_iq_rechecks_done = 0;
             iq_mode_handshake(4);
             /* The radio's own CW filter set, once, here (Uwe DL8UG - #350).
              * Link-up rather than polled: eight round trips is a lot to repeat,

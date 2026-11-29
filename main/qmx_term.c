@@ -203,8 +203,15 @@ static void exit_terminal_mode(void)
         int target = find_row("Exit terminal");
         int sel    = find_selected_row();
         if (target < 0) {
+            /* Not drawn YET is not "not there". Randy N4OPI 2026-11-29: the
+             * first look failed and the old `break` left the radio in its menu
+             * on port 2, while CAT answers ran 10-12 s late. The screen is
+             * repainted after Ctrl-Q, so look again; a fresh Ctrl-Q also covers
+             * a nested menu the three above did not back out of. */
             ESP_LOGW(TAG, "exit: no 'Exit terminal' row visible (attempt %d)", attempt);
-            break;
+            tx("\x11", 1);
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
         }
         if (sel == target) {
             tx("\r", 1);                       /* select it */
