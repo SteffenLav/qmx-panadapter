@@ -209,6 +209,7 @@ static const char *TAG = "spots";
 static spot_t           *s_store;              // PSRAM, SPOTS_MAX entries
 static spot_t           *s_scratch;            // PSRAM, parse target (see parse_pota)
 static int               s_count;
+static uint32_t          s_evicted;             // oldest spots dropped for newer ones (logged)
 static SemaphoreHandle_t s_lock;
 static int64_t           s_last_ok_us;
 static volatile bool     s_refresh_req;
@@ -322,6 +323,24 @@ void spots_publish(spot_source_t src, const spot_t *list, int n)
             s_store[at] = list[i];                 // same station, fresher details
         } else if (s_count < SPOTS_MAX) {
             s_store[s_count++] = list[i];
+        } else {
+            /* ⛔ A FULL STORE USED TO REFUSE THE NEW SPOT. Measured 2026-11-29 on
+             * 20 m: Tab5 and the operator's second unit both at store=200/200,
+             * each holding whatever 200 it met first since boot - the Tab5 kept
+             * POTA spots 23-30 min old and never took HC8M, DP1POL, CT1EXR,
+             * heard 2-7 min earlier. Two units on the same feeds showed
+             * different lanes. Operator: "new one should ALWAYS be allowed".
+             * So the OLDEST goes (any source); the store is always the newest
+             * SPOTS_MAX. An incoming spot older than everything held IS the
+             * oldest, and is the one left out. heard_unix <= 0 (unknown) counts
+             * as oldest. */
+            int old = 0;
+            for (int j = 1; j < s_count; j++)
+                if (s_store[j].heard_unix < s_store[old].heard_unix) old = j;
+            if (list[i].heard_unix >= s_store[old].heard_unix) {
+                s_store[old] = list[i];
+                s_evicted++;
+            }
         }
     }
 
@@ -975,12 +994,12 @@ static bool fetch_rbn_cluster(bool want_rbn, bool want_cluster)
     }
 
     if (all_ok) s_last_ok_us = esp_timer_get_time();
-    // store=N is here deliberately: SPOTS_MAX is 200 and spots_publish() DROPS
-    // silently once full, so this is the only way to see RBN squeezing POTA or
-    // SOTA out. Watch it on a busy band before raising any limit above.
-    ESP_LOGI(TAG, "RBN/cluster: %d RBN, %d cluster (%u bytes, band=%s, store=%d/%d)",
+    // store=N is here deliberately: SPOTS_MAX is 200, and once full every new
+    // spot evicts the oldest - evicted=N (since boot) is how to see how much
+    // a busy band pushes out. Watch it before raising any limit above.
+    ESP_LOGI(TAG, "RBN/cluster: %d RBN, %d cluster (%u bytes, band=%s, store=%d/%d, evicted=%lu)",
              nr, nc, bytes, (band && band[0]) ? band : "all",
-             store_count(), SPOTS_MAX);
+             store_count(), SPOTS_MAX, (unsigned long)s_evicted);
     return all_ok;
 }
 
