@@ -33,10 +33,9 @@ the keys and the wheel.
 | Keyboard | A **wireless keyboard with a USB receiver**. A combined mouse and keyboard set with **one receiver** also works and uses only one hub port. |
 
 Three different hubs were tested and all worked: an old 4-port USB 2.0 hub, a
-USB 3.0 hub (on its 2.0 and its 3.0 ports), and an unpowered USB-C dock with an
-HDMI port.
-
-<!-- OPEN: hub makes/models for a known-good list - ask the operator. -->
+4-port USB 3.0 hub with a USB-C plug (through a USB-C to USB-A adapter), and an
+unpowered USB-C dock with an HDMI port. No particular hub is needed; the order
+in which you connect things matters more.
 
 !!! warning "Behind a hub, the mouse must be a full-speed device"
     USB mice come in two speeds. **Full-speed** devices work behind the hub.
