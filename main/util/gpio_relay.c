@@ -295,6 +295,14 @@ static pc_stage_t                 s_pc_stage;
 static uint8_t                    s_pc_pin;
 static bool                       s_pc_level;
 static int                        s_pc_check_tries;
+/* Did CAT drop at any sample since the off-press? "CAT answers after the
+ * on-press" alone cannot tell a power cycle from a press that never reached
+ * the radio - no cable, a broken wire, a press too short to turn it off: the
+ * radio simply keeps answering and the old check reported OK (found
+ * 2026-11-30 by running the sequence with nothing wired to the pin).
+ * Sampled, not event-driven: a drop shorter than the 500 ms sample step can
+ * be missed, and that is reported as FAILED, never as a false OK. */
+static bool s_pc_saw_cat_down;
 
 static void pc_step_cb(void *arg)
 {
@@ -302,6 +310,7 @@ static void pc_step_cb(void *arg)
     switch (s_pc_stage) {
     case PC_STAGE_ON_PULSE: {
         char err[64];
+        if (!cat_is_ready()) s_pc_saw_cat_down = true;
         if (!gpio_relay_pulse(s_pc_pin, s_pc_level, PC_ON_PULSE_MS, err, sizeof(err))) {
             // Only cause: something else grabbed the relay in the 1 s window
             // between the off-pulse releasing and this firing - a stray
@@ -319,9 +328,19 @@ static void pc_step_cb(void *arg)
         break;
     }
     case PC_STAGE_CHECK:
-        if (cat_is_ready()) {
-            ESP_LOGW(TAG, "power-cycle: QMX answered CAT - done, %d check(s)", s_pc_check_tries);
+        if (cat_is_ready() && s_pc_saw_cat_down) {
+            ESP_LOGW(TAG, "power-cycle: QMX went off and answered CAT again - done, %d check(s)",
+                     s_pc_check_tries);
             s_pc_status = GPIO_PC_OK;
+            return;
+        }
+        if (!cat_is_ready()) s_pc_saw_cat_down = true;
+        if (cat_is_ready() && s_pc_check_tries >= 2) {
+            /* Still answering 3 s after the on-press and it never dropped:
+             * waiting the full window cannot change that. */
+            ESP_LOGW(TAG, "power-cycle: the QMX never stopped answering CAT - it did not "
+                          "turn off (no relay/cable, or the press did not reach it); reporting failed");
+            s_pc_status = GPIO_PC_FAILED;
             return;
         }
         if (++s_pc_check_tries >= PC_CHECK_MAX_TRIES) {
@@ -353,6 +372,7 @@ bool gpio_relay_power_cycle_start(uint8_t pin, bool level, uint16_t off_ms,
 
     s_pc_pin   = pin;
     s_pc_level = level;
+    s_pc_saw_cat_down = !cat_is_ready();
     s_pc_stage = PC_STAGE_ON_PULSE;
     s_pc_status = GPIO_PC_RUNNING;
     esp_timer_start_once(s_pc_timer, (uint64_t)((uint32_t)off_ms + PC_WAIT_AFTER_OFF_MS) * 1000ULL);
