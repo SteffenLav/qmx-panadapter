@@ -75,18 +75,11 @@ static lv_obj_t  *s_cursor;         // the radio's cursor - see repaint()
 static lv_timer_t *s_timer;
 static bool       s_open;
 static uint32_t   s_seen_seq;
-static int        s_blank_ticks;
-static bool       s_nudged;
-static uint32_t   s_open_tick;      // when this session opened, for the nudge window
-
-/* How long after opening a blank screen may still be a lost opening CR. Past
- * this, a blank screen is the radio doing as it was told - see poll_cb(). */
-#define NUDGE_WINDOW_MS 8000
 
 /* ⛔ THE UI THREAD MUST NEVER TOUCH THE PORT.
  *
- * qmx_term_open() blocks for up to ~2.4 s (it retries the opening CR three
- * times, waiting for the radio each time) and every keystroke is a blocking USB
+ * qmx_term_open() blocks for several seconds (it probes for a live menu, then
+ * retries the opening CR while the screen stays blank) and every keystroke is a blocking USB
  * write. Calling those from a button callback runs them on taskLVGL, which at
  * this display's ~13 fps is a freeze - serial-captured as
  * "ui_update_band: display_lock timeout", and the operator reported it as a
@@ -382,19 +375,6 @@ static void repaint(void)
     s_fg_used = fg_n;
 }
 
-/* Is there anything at all on the screen? */
-static bool grid_is_blank(void)
-{
-    const ansi_term_t *t = qmx_term_lock_screen();
-    if (!t) return false;
-    bool blank = true;
-    for (int r = 0; r < ANSI_ROWS && blank; r++)
-        for (int c = 0; c < ANSI_COLS; c++)
-            if (t->cell[r][c].ch != ' ') { blank = false; break; }
-    qmx_term_unlock_screen();
-    return blank;
-}
-
 static void poll_cb(lv_timer_t *t)
 {
     (void)t;
@@ -425,34 +405,14 @@ static void poll_cb(lv_timer_t *t)
     set_state("connected", 0x60C060);
     repaint();
 
-    /* Last-ditch recovery for a blank screen at OPEN time. qmx_term_open()
-     * already retries the opening CR three times, so reaching here means all
-     * three went unanswered - but a blank page is what the OPERATOR sees, and
-     * they should not have to know that pressing Enter is the cure.
-     *
-     * ⛔ IT IS BOUNDED TO THE OPENING WINDOW, and that bound is the whole fix
-     * for a bug I shipped. The first version fired whenever the screen was
-     * blank, at any point in the session. Michael KZ4LY then chose "Exit
-     * terminal" from inside the radio's own menu - which clears the screen - and
-     * the nudge helpfully sent a CR a second and a half later and put him
-     * straight back into terminal mode: "I guessed that explicitly selecting
-     * 'Exit terminal' would do this, but it fired back up."
-     *
-     * A lost opening CR can only be lost at open. Anything blank later is the
-     * radio doing what the operator asked, so leave it alone. */
-    if (!s_nudged && s_open_tick && grid_is_blank()) {
-        if (lv_tick_elaps(s_open_tick) > NUDGE_WINDOW_MS) {
-            s_nudged = true;                 /* window closed - never nudge again */
-        } else if (++s_blank_ticks >= 4) {    /* ~1.4 s of nothing */
-            s_nudged = true;
-            ESP_LOGW(TAG, "screen still blank %lu ms after open - sending one CR",
-                     (unsigned long)lv_tick_elaps(s_open_tick));
-            post(CMD_KEY, "enter");
-            s_seen_seq = 0;
-        }
-    } else {
-        s_blank_ticks = 0;
-    }
+    /* ⛔ No CR "nudge" here any more (removed 2026-11-30). It sent one Enter
+     * when the screen stayed blank after open - without seeing where the
+     * radio's menu was. That is the blind-Enter class measured on the
+     * operator's QMX+ (qmx_term.c, qmx_term_open): an Enter into a menu we
+     * cannot see. qmx_term_open() now retries the CR itself, only while the
+     * screen is blank and only after probing that no menu is live. Earlier
+     * history, still true: Michael KZ4LY's "Exit terminal" also cleared the
+     * screen, and a later blank must never be answered with a CR. */
 }
 
 /* ---- On-screen QWERTY (#164, Randy N4OPI + Michael KZ4LY) -----------------
@@ -844,9 +804,6 @@ void qmx_term_view_open(void)
     lv_obj_move_foreground(s_overlay);
     s_open = true;
     s_seen_seq = 0;
-    s_blank_ticks = 0;
-    s_nudged = false;
-    s_open_tick = lv_tick_get();
     if (s_help) lv_obj_add_flag(s_help, LV_OBJ_FLAG_HIDDEN);
     kb_set_shown(false);            /* every session starts with it out of the way */
     for (int r = 0; r < ANSI_ROWS; r++) if (s_rows[r]) lv_label_set_text(s_rows[r], "");

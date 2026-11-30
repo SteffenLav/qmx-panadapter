@@ -99,15 +99,64 @@ static void ensure_locks(void)
  * Dropping a chunk when the lock is momentarily held is harmless: readers hold
  * it for microseconds, and the QMX repaints the whole screen on every keystroke
  * anyway, so anything missed is overwritten within one key. */
+/* Per-session RX record, for the log (2026-11-30). The menus fault Randy N4OPI
+ * reported could not be explained from the screen model alone: "all 24 rows
+ * blank" says nothing about whether the radio sent nothing, sent a clear-screen,
+ * or sent a menu we dropped. Written only by on_rx; read racily by the log
+ * lines, which is fine for a log. */
+static uint32_t s_rx_bytes, s_rx_chunks, s_rx_dropped, s_rx_dropped_bytes;
+static uint8_t  s_rx_tail[160];
+static uint32_t s_rx_tail_n;           /* total bytes ever put in the tail ring */
+/* The screen has shown something in THIS session. The radio clears the whole
+ * screen when its own "Exit terminal" is used (measured 2026-11-30, seq +1, all
+ * rows blank), so blank-after-drawn means the operator already left the menus. */
+static volatile bool s_drawn;
+
+static bool screen_has_text_locked(void)
+{
+    for (int r = 0; r < ANSI_ROWS; r++)
+        for (int c = 0; c < ANSI_COLS; c++) {
+            char ch = s_scr->cell[r][c].ch;
+            if (ch && ch != ' ') return true;
+        }
+    return false;
+}
+
 static bool on_rx(const uint8_t *data, size_t len, void *arg)
 {
     (void)arg;
     s_last_rx_us = esp_timer_get_time();
+    s_rx_bytes += len;
+    s_rx_chunks++;
+    for (size_t i = 0; i < len; i++) s_rx_tail[(s_rx_tail_n++) % sizeof(s_rx_tail)] = data[i];
     if (s_scr && s_scr_lock && xSemaphoreTake(s_scr_lock, 0) == pdTRUE) {
         ansi_term_feed(s_scr, data, len);
+        if (!s_drawn && screen_has_text_locked()) s_drawn = true;
         xSemaphoreGive(s_scr_lock);
+    } else {
+        s_rx_dropped++;
+        s_rx_dropped_bytes += len;
     }
     return true;
+}
+
+/* The last bytes the radio sent, escaped, so the log shows what it said. */
+static void log_rx_tail(const char *why)
+{
+    char out[4 * sizeof(s_rx_tail) + 1];
+    size_t o = 0;
+    uint32_t n = s_rx_tail_n < sizeof(s_rx_tail) ? s_rx_tail_n : sizeof(s_rx_tail);
+    for (uint32_t i = s_rx_tail_n - n; i < s_rx_tail_n && o + 5 < sizeof(out); i++) {
+        uint8_t b = s_rx_tail[i % sizeof(s_rx_tail)];
+        if (b == 0x1b)                  { out[o++] = '^'; out[o++] = '['; }
+        else if (b >= 0x20 && b < 0x7f) { out[o++] = (char)b; }
+        else o += (size_t)snprintf(out + o, sizeof(out) - o, "<%02x>", b);
+    }
+    out[o] = '\0';
+    ESP_LOGW(TAG, "rx (%s): %lu bytes in %lu chunks, %lu chunks (%lu bytes) not fed to the "
+                  "screen, last %lu: %s", why, (unsigned long)s_rx_bytes,
+             (unsigned long)s_rx_chunks, (unsigned long)s_rx_dropped,
+             (unsigned long)s_rx_dropped_bytes, (unsigned long)n, out);
 }
 
 static bool tx(const char *s, int len)
@@ -189,9 +238,9 @@ static void dump_screen(const char *why)
  * menu, where the only title is on row 1. That is wrong the moment a submenu
  * opens, because the nested box puts its title on row 2 - so this returned the
  * submenu's title and the exit walk would have chased it. It never bit only
- * because exit_terminal_mode() sends Ctrl-Q three times first and so is usually
- * back on the main menu by the time it looks. Do not reintroduce a row-number
- * rule; the border test holds at any depth. */
+ * because the exit backed out with Ctrl-Q first (now back_to_main_menu(), one
+ * level per Ctrl-Q, checked on screen). Do not reintroduce a row-number rule;
+ * the border test holds at any depth. */
 static bool row_is_box_border(int r)
 {
     for (int c = 0; c + 1 < ANSI_COLS; c++) {
@@ -216,44 +265,148 @@ static int find_selected_row(void)
     return found;
 }
 
-/* Leave terminal mode the way the radio wants: select "Exit terminal" and press
- * Enter. Driven off the SCREEN rather than a fixed key count, so it survives a
- * different menu length or a different starting selection. Caller holds s_lock. */
-static void exit_terminal_mode(void)
+/* True when no cell on the screen holds text. */
+static bool screen_blank(void)
 {
-    /* Back out of any nested application first (manual: Ctrl-Q returns to the
-     * main menu). Repeated, because we may be more than one level deep. */
-    for (int i = 0; i < 3; i++) { tx("\x11", 1); vTaskDelay(pdMS_TO_TICKS(150)); }
+    if (!s_scr || xSemaphoreTake(s_scr_lock, pdMS_TO_TICKS(300)) != pdTRUE) return false;
+    bool blank = !screen_has_text_locked();
+    xSemaphoreGive(s_scr_lock);
+    return blank;
+}
 
-    for (int attempt = 0; attempt < 12; attempt++) {
-        int target = find_row("Exit terminal");
-        int sel    = find_selected_row();
-        if (target < 0) {
-            /* Not drawn YET is not "not there". Randy N4OPI 2026-11-29: the
-             * first look failed and the old `break` left the radio in its menu
-             * on port 2, while CAT answers ran 10-12 s late. The screen is
-             * repainted after Ctrl-Q, so look again; a fresh Ctrl-Q also covers
-             * a nested menu the three above did not back out of. */
-            ESP_LOGW(TAG, "exit: no 'Exit terminal' row visible (attempt %d)", attempt);
-            if (attempt == 0) dump_screen("exit, first look");
-            tx("\x11", 1);
-            vTaskDelay(pdMS_TO_TICKS(500));
+/* Wait for the radio's answer to a key to finish: bytes arrived after `since`
+ * and then nothing for 300 ms. Returns whether anything arrived at all within
+ * max_ms.
+ *
+ * ⛔ 300, not 120 (measured 2026-11-30): the radio repaints a menu in two
+ * stages - the empty box first, then the items - and a 120 ms quiet window
+ * ended BETWEEN them. The exit walk then read a main menu with no "Exit
+ * terminal" row, gave up, and left the radio in its menu. The old fixed 150 ms
+ * delay had the same race, which is how Randy N4OPI's radio was left in its
+ * menus for the next open's CR to land on. */
+static bool wait_settle(int64_t since, int max_ms)
+{
+    int64_t end = since + (int64_t)max_ms * 1000;
+    for (;;) {
+        int64_t now = esp_timer_get_time();
+        if (s_last_rx_us > since && now - s_last_rx_us > 300000) return true;
+        if (now > end) return s_last_rx_us > since;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
+/* Send one key and wait for the repaint. */
+static bool key_settle(const char *k, int len, int max_ms)
+{
+    int64_t t = esp_timer_get_time();
+    if (!tx(k, len)) return false;
+    return wait_settle(t, max_ms);
+}
+
+/* The MAIN menu is on screen: exactly one box title (the main menu's own) and
+ * the "Exit terminal" row. Only the main menu has that row, and a stale copy
+ * of it can show under a short submenu - so the title count is checked too. */
+static bool at_main_menu(void)
+{
+    if (find_row("Exit terminal") < 0) return false;
+    if (!s_scr || xSemaphoreTake(s_scr_lock, pdMS_TO_TICKS(300)) != pdTRUE) return false;
+    int titles = 0;
+    for (int r = 0; r < ANSI_ROWS; r++) {
+        bool rev = false;
+        for (int c = 0; c < ANSI_COLS && !rev; c++)
+            rev = s_scr->cell[r][c].reverse && s_scr->cell[r][c].ch != ' ';
+        if (rev && row_is_box_border(r)) titles++;   /* reads s_scr; lock held */
+    }
+    xSemaphoreGive(s_scr_lock);
+    return titles == 1;
+}
+
+/* Back out to the main menu, one Ctrl-Q per level (measured 2026-11-30: one
+ * Ctrl-Q leaves ONE level, not all of them as the old comment here said). No
+ * Ctrl-Q is sent at the main menu itself - what the radio does with one there
+ * was never measured, and the old exit sent three blind ones every time. */
+static bool back_to_main_menu(void)
+{
+    for (int i = 0; i < 5; i++) {
+        if (at_main_menu()) return true;
+        /* The main menu's title with its items still missing is a repaint in
+         * progress, not a submenu: wait for it rather than send a key. */
+        if (find_row("Main menu") >= 0 && find_row("Configuration") < 0 &&
+            find_row("Exit terminal") < 0) {
+            ESP_LOGI(TAG, "menus: main menu still being drawn - waiting");
+            wait_settle(esp_timer_get_time() - 1, 1000);
             continue;
         }
-        if (sel == target) {
-            tx("\r", 1);                       /* select it */
-            vTaskDelay(pdMS_TO_TICKS(300));
-            ESP_LOGI(TAG, "terminal exited cleanly - radio is back on CAT commands");
+        ESP_LOGI(TAG, "menus: not at the main menu - Ctrl-Q (%d)", i + 1);
+        key_settle("\x11", 1, 1500);
+    }
+    return at_main_menu();
+}
+
+/* Leave terminal mode the way the radio wants: select "Exit terminal" and press
+ * Enter. Caller holds s_lock.
+ *
+ * ⛔ 2026-11-30, measured on the operator's QMX+ after Randy N4OPI's report:
+ * the old version could not tell "the operator already left" from "not drawn
+ * yet". The radio CLEARS the screen on its own Exit terminal, so the old walk
+ * saw a blank screen, sent 15 blind Ctrl-Q and arrow keys, and sometimes left
+ * the radio IN its menus. The next session's opening CR was then a blind Enter
+ * on whatever was selected - it walked the radio to System config > TCXO
+ * frequency, and from "Hardware tests" the same Enter can start a transmit
+ * test. This version sends nothing it has not first seen the screen for. */
+static void exit_terminal_mode(void)
+{
+    if (screen_blank()) {
+        if (s_drawn) {
+            ESP_LOGI(TAG, "exit: the screen was cleared after the menu was shown - the "
+                          "radio already left its menus (its own Exit terminal); nothing sent");
             return;
         }
-        /* Step one row toward it and re-read; one key at a time so a wrapping
-         * menu cannot run away from us. */
-        const char *key = (sel < 0 || sel < target) ? "\x1b[B" : "\x1b[A";
-        tx(key, 3);
-        vTaskDelay(pdMS_TO_TICKS(150));
+        /* Never drawn: the radio is in terminal mode with an empty screen, and a
+         * CR is what draws the menu there (measured; Randy: "have to hit enter
+         * for the menu to pop up"). Nothing is selected yet, so this is not an
+         * Enter on an item. */
+        ESP_LOGW(TAG, "exit: the menu was never drawn - one CR to draw it");
+        key_settle("\r", 1, 800);
+        if (screen_blank()) {
+            log_rx_tail("exit, still blank");
+            ESP_LOGW(TAG, "exit: the radio drew nothing after a CR - nothing more sent");
+            return;
+        }
+    }
+    if (!back_to_main_menu()) {
+        dump_screen("exit, not at the main menu");
+        log_rx_tail("exit, not at the main menu");
+        ESP_LOGW(TAG, "exit: could not get back to the main menu - nothing more sent. "
+                      "Leave the menus from the radio's front panel or a terminal.");
+        return;
+    }
+    for (int attempt = 0; attempt < 8; attempt++) {
+        int target = find_row("Exit terminal");
+        int sel    = find_selected_row();
+        if (target >= 0 && sel == target) {
+            key_settle("\r", 1, 800);              /* select it */
+            if (screen_blank()) {
+                ESP_LOGI(TAG, "terminal exited cleanly - the radio cleared its screen and is "
+                              "back on CAT commands");
+            } else {
+                dump_screen("exit, Enter on Exit terminal did not clear");
+                log_rx_tail("exit, Enter on Exit terminal did not clear");
+            }
+            return;
+        }
+        ESP_LOGI(TAG, "exit walk: selected row %d, Exit terminal on row %d", sel, target);
+        if (target < 0 || sel < 0) {
+            /* A repaint still in progress - wait, send nothing. */
+            wait_settle(esp_timer_get_time() - 1, 1000);
+            continue;
+        }
+        /* One key at a time so a wrapping menu cannot run away from us. */
+        key_settle(sel < target ? "\x1b[B" : "\x1b[A", 3, 1500);
     }
     dump_screen("exit, gave up");
-    ESP_LOGW(TAG, "exit: could not reach 'Exit terminal' - the radio may still be "
+    log_rx_tail("exit, gave up");
+    ESP_LOGW(TAG, "exit: could not select 'Exit terminal' - the radio may still be "
                   "in terminal mode on port 2 (CAT on port 1 is unaffected)");
 }
 
@@ -480,40 +633,70 @@ bool qmx_term_open(void)
 
     s_open = true;
     s_last_activity_us = esp_timer_get_time();
+    s_drawn = false;
+    s_rx_bytes = s_rx_chunks = s_rx_dropped = s_rx_dropped_bytes = 0;
 
-    /* A bare CR is what switches the radio out of CAT-command mode into the
-     * terminal application (manual 8.2). It answers with a full repaint.
+    /* ⛔ NEVER SEND THE OPENING CR INTO A LIVE MENU (2026-11-30).
      *
-     * ⚠ AND IT IS SOMETIMES LOST, so it is RETRIED. Measured: 2 of 6 opens came
-     * up with a completely blank screen, and the operator found the same thing
-     * by hand - "sometimes there is a blank screen and only if I press enter
-     * then it populates". Pressing Enter sends exactly this byte, which is the
-     * tell. The radio's CDC port is evidently not ready the instant after we
-     * assert DTR, so the first CR goes nowhere.
+     * A bare CR switches the radio from CAT-command mode into its menus (manual
+     * 8.2). But when an earlier exit failed, the radio is STILL in its menus,
+     * and then this CR is an Enter on whatever item is selected - and the old
+     * retry sent up to three. Measured on the operator's QMX+: it walked to
+     * System config > TCXO frequency, the place Randy N4OPI found his radio
+     * "three levels in". From "Hardware tests" two such Enters can start a test
+     * that transmits, and this path never went through the Enter guard.
      *
-     * A single lost CR was unrecoverable rather than merely slow: nothing else
-     * ever writes to the port unprompted, so the screen model stayed empty, and
-     * the UI's own poll skips a repaint while dirty_seq is unchanged. Blank
-     * forever, until a keystroke happened to supply the missing CR.
-     *
-     * So: give the port a moment, then send a CR and wait for ANY byte back,
-     * up to three times. s_last_rx_us is written by the RX callback, so this
-     * tests what the radio actually did rather than what we sent. */
+     * So probe first. Ctrl-Q backs out one level and a submenu answers it with
+     * a repaint - but at the MAIN menu it draws nothing (measured: the probe
+     * missed a live main menu and the CR opened "PC and CAT"). So if Ctrl-Q
+     * draws nothing, Up is sent too: a live menu repaints for an arrow
+     * (measured), and at the main menu it only moves the selection. CAT mode
+     * and the empty-screen state below draw nothing for either. Ctrl-Q goes
+     * first because an arrow inside a value editor could change the value. */
     vTaskDelay(pdMS_TO_TICKS(150));
     bool answered = false;
-    for (int attempt = 1; attempt <= 3 && !answered; attempt++) {
-        int64_t sent_at = esp_timer_get_time();
-        tx("\r", 1);
-        for (int waited = 0; waited < 600; waited += 50) {
-            vTaskDelay(pdMS_TO_TICKS(50));
-            if (s_last_rx_us > sent_at) { answered = true; break; }
+    int64_t probe_at = esp_timer_get_time();
+    tx("\x11", 1);
+    bool live = wait_settle(probe_at, 500) && !screen_blank();
+    if (!live) {
+        probe_at = esp_timer_get_time();
+        tx("\x1b[A", 3);
+        live = wait_settle(probe_at, 500) && !screen_blank();
+    }
+    if (live) {
+        ESP_LOGW(TAG, "the radio was still in its menus from an earlier session - no "
+                      "Enter sent; backing out to the main menu");
+        answered = back_to_main_menu();
+        if (!answered) {
+            dump_screen("open, live menu");
+            log_rx_tail("open, live menu");
         }
-        if (!answered) ESP_LOGW(TAG, "no reply to the opening CR (attempt %d/3)", attempt);
+    } else {
+        /* Not in a menu: the CR is safe, and it is retried, because it is not
+         * always acted on. Measured 2026-11-30: after an exit, the first CR often
+         * draws nothing, and the next one gets a reply that only CLEARS the
+         * screen (2 screen updates, no menu) - a state where arrows and Ctrl-Q
+         * draw nothing and only a further CR draws the menu (Randy: "you get
+         * nothing and have to hit enter for the menu to pop up"). The old loop
+         * stopped at ANY reply, so it stopped in exactly that state. Now the
+         * test is the screen: retry only while it is still blank, and never
+         * after a chunk was dropped, since then blank may not mean blank. */
+        for (int attempt = 1; attempt <= 4 && !answered; attempt++) {
+            uint32_t dropped = s_rx_dropped;
+            int64_t sent_at = esp_timer_get_time();
+            tx("\r", 1);
+            bool reply = wait_settle(sent_at, 800);
+            if (!screen_blank()) { answered = true; break; }
+            ESP_LOGW(TAG, "opening CR %d/4: %s", attempt,
+                     reply ? "the radio answered but drew no menu" : "no reply");
+            if (reply) log_rx_tail("open, blank after CR");
+            if (s_rx_dropped != dropped) {
+                ESP_LOGW(TAG, "a reply chunk was dropped - not sending another CR blind");
+                break;
+            }
+        }
     }
     if (answered) {
-        /* The repaint is several packets; let it finish before anyone draws. */
-        vTaskDelay(pdMS_TO_TICKS(250));
-
         /* ⭐ STEP OFF "Exit terminal" - a trap of our OWN making.
          *
          * The radio remembers the selected item between sessions, and the last
@@ -527,13 +710,11 @@ bool qmx_term_open(void)
          * operator arrives somewhere useful instead of one keypress from the
          * door. */
         int exit_row = find_row("Exit terminal");
-        if (exit_row >= 0 && find_selected_row() == exit_row) {
-            tx("\x1b[B", 3);
-            vTaskDelay(pdMS_TO_TICKS(200));
-        }
+        if (exit_row >= 0 && find_selected_row() == exit_row)
+            key_settle("\x1b[B", 3, 600);
     } else {
-        ESP_LOGW(TAG, "the radio never answered - the port is open but the screen "
-                      "will be blank until a key is pressed");
+        log_rx_tail("open, no menu");
+        ESP_LOGW(TAG, "the radio drew no menu - the port is open but the screen is blank");
     }
 
     /* Background housekeeping, and the strings it writes are literals rather
