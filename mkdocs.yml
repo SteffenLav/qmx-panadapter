@@ -39,6 +39,7 @@ nav:
     - Time Sync: guide/time-sync.md
     - WSPR: guide/wspr.md
     - Radio Menus: guide/radio-menus.md
+    - USB Hub, Mouse & Keyboard: guide/usb-hub.md
     - Settings: guide/settings.md
   - Reference:
     - Gestures & Controls: reference/gestures.md

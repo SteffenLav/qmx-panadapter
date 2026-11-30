@@ -221,7 +221,7 @@ digits, Enter and the arrows are right on any keyboard while punctuation on a no
 layout will not be. Plus a USB mouse (wheel included) and USB keyboard, **with the QMX still connected
 through a USB hub** — powered or unpowered. *(Behind a hub each device must be full-speed;
 most wireless mouse and keyboard receivers are. A low-speed mouse, common among cheap wired ones, works only
-plugged straight into the Tab5 with the radio unplugged.)*
+plugged straight into the Tab5 with the radio unplugged. How to connect it: [USB hub guide](https://tab5.lav.dk/guide/usb-hub/).)*
 
 **Bluetooth mouse** — A pointer that works *while the QMX stays plugged in*, with no hub
 and no cable. Pair once; it reconnects by itself. Move, click, and a
