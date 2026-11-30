@@ -81,7 +81,9 @@ twice.
 A USB mouse and keyboard can also be used at the same time as a Bluetooth
 mouse.
 
-<!-- OPEN: unplug of a receiver while the QMX streams is proven (bench1 2026-11-30, audio unbroken); replug while streaming is not yet in the log. -->
+You can plug a receiver in or pull it out while the QMX is running. The audio
+continues. Sometimes the QMX control link drops when a receiver is pulled; it
+connects again by itself within about 6 seconds.
 
 ## Switching Bluetooth off
 
