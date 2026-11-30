@@ -78,9 +78,10 @@ Set the hub and its cables down where they do not get moved during operation.
 On the test bench, handling the hub on the USB-A port also restarted the Tab5
 twice.
 
-<!-- OPEN: plugging/unplugging a receiver into the hub while the QMX streams - not tested. -->
-<!-- OPEN: USB and Bluetooth mouse/keyboard at the same time - not tested. -->
-<!-- OPEN: QMX + mouse receiver + separate keyboard receiver, all three behind one hub - confirm with the operator. -->
+A USB mouse and keyboard can also be used at the same time as a Bluetooth
+mouse.
+
+<!-- OPEN: unplug of a receiver while the QMX streams is proven (bench1 2026-11-30, audio unbroken); replug while streaming is not yet in the log. -->
 
 ## Switching Bluetooth off
 

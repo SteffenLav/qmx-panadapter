@@ -64,10 +64,15 @@ static usb_if_t s_if[MAX_IFACES];        // written by conn_task and the HID tas
                                           // after it is filled, see dev_open()
 static QueueHandle_t s_conn_q;
 
-static volatile bool s_present = false;      // a USB mouse is streaming
+// ⛔ A COUNT, NOT A FLAG. Two receivers behind a hub are two mouse interfaces.
+// This was one bool: pulling one receiver cleared it while the other still
+// streamed, so the pointer IMAGE vanished but clicks still landed (bench1
+// 2026-11-30, operator: "when i click it the vfo changes - but the pointer is
+// not visible"). The BLE side already clears only at link_count() == 0.
+static volatile int  s_mouse_count = 0;      // USB mouse interfaces up
 static volatile int  s_kbd_count = 0;        // USB keyboard interfaces up
 
-bool usb_hid_mouse_present(void) { return s_present; }
+bool usb_hid_mouse_present(void) { return s_mouse_count > 0; }
 bool usb_hid_keyboard_present(void) { return s_kbd_count > 0; }
 
 void usb_hid_mouse_get(int *x, int *y, uint8_t *buttons)
@@ -191,8 +196,8 @@ static void kbd_report(usb_if_t *I, const uint8_t *data, size_t len)
 static void if_release(usb_if_t *I)
 {
     if (I->proto == HID_PROTOCOL_MOUSE) {
-        s_present = false;
-        hid_cursor_set_present(HID_CURSOR_SRC_USB, false);
+        if (s_mouse_count > 0) s_mouse_count--;
+        if (s_mouse_count == 0) hid_cursor_set_present(HID_CURSOR_SRC_USB, false);
     } else if (I->proto == HID_PROTOCOL_KEYBOARD && s_kbd_count > 0) {
         s_kbd_count--;
     }
@@ -295,7 +300,7 @@ static void dev_open(hid_host_device_handle_t hdl)
     }
 
     if (p.proto == HID_PROTOCOL_MOUSE) {
-        s_present = true;
+        s_mouse_count++;
         hid_cursor_set_present(HID_CURSOR_SRC_USB, true);
         ESP_LOGI(TAG, "mouse ready");
     } else {
