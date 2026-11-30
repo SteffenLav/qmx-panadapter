@@ -75,6 +75,17 @@ The Tab5 walks the radio back out through its own *Exit terminal* item — it re
 the screen to find it, so it still works however deep in the menus you were. That
 matters: simply dropping the connection is what leaves a QMX ignoring CAT.
 
+From **v2.2.0** the Tab5 backs out one menu level at a time and waits for the
+radio to finish drawing each screen before it acts. It never presses Enter on a
+menu it has not read. If an earlier session left the radio inside its menus, the
+next **Radio menus** opens by backing out to the main menu, without pressing
+Enter on whatever item was selected. Before v2.2.0 that opening Enter could walk
+the radio into a submenu *(Randy N4OPI)*.
+
+If the Tab5 cannot get the radio out of its menus, the IQ banner says **The QMX is
+still in its menus**. Open **Radio menus** and tap **Close** again, or
+power-cycle the QMX.
+
 Two things happen automatically so you cannot get stuck:
 
 - If you close the browser tab, the session is closed for you.

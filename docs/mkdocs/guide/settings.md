@@ -772,6 +772,8 @@ It does nothing at all until both your **callsign and grid** are set, and it is 
 
 > The first report goes out 5–5½ minutes after switching on, so nothing appears immediately. To check it is working, look for **QMX Panadapter** under "Software in use" at [pskreporter.info/cgi-bin/pskstats.pl](https://pskreporter.info/cgi-bin/pskstats.pl).
 
+**Band hopping (FT8/FT4)** *(v2.2.0)* — Shown on the FT8 and FT4 pages. **Choose bands...** opens the band picker: tick two or more bands and the Tab5 moves between them, with a stay time and a CQ period per stay. CQ and auto-answer go with it, so it transmits on every ticked band. See [Band hopping](ft8-tx.md#band-hopping-ft8-and-ft4-v220).
+
 **FT8 Filters** — Include/exclude stations, set auto-reply priority, enable robot mode, grey-listing (see [FT8 Receive](ft8-rx.md) for details).
 
 **Keyboard** — M5Stack Tab5 snap-on keyboard support (if connected). See
@@ -941,7 +943,7 @@ sooner.
 
 ### Taking the card out, and restarting the Tab5
 
-**The quick way: tap the battery** in the bottom bar. A window opens with two
+**The quick way: tap the battery** in the bottom bar *(v2.2.0)*. A window opens with two
 large buttons, a red **Power off** and a blue **Restart**. One tap on either acts
 at once; the window itself is the confirmation. Tap outside the window or
 **Cancel** to close it with nothing done. Power off here is the same safe

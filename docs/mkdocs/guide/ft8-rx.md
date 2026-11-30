@@ -74,6 +74,8 @@ information sits in the same place whichever screen you are on.
 
 **Stale entries** — the list is a live picture of who's on frequency now; stations not heard again within **2 minutes** drop off automatically.
 
+**After a band hop** *(v2.2.0)* — the stations heard on the previous band stay in the list, in darker grey under a line such as `20m - before the hop - 14:32 UTC`. They cannot be answered from the new band. See [Band hopping](ft8-tx.md#band-hopping-ft8-and-ft4-v220).
+
 **During your own CQ run** — stations transmitting on *your* transmit slot (which you can't hear while transmitting) are hidden from the list and return when the run ends; other stations' CQ rows are hidden during a run as before.
 
 **Nonstandard callsigns** — special-event and compound calls now resolve to the full callsign instead of showing `<...>`, once the station has been heard in full.

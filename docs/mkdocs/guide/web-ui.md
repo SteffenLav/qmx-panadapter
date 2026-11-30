@@ -103,7 +103,7 @@ device - so the two screens can never disagree about who is on the air.
 
 - **Amber** is a POTA activation, **green** an RBN (CW skimmer) spot, and **grey**
   a station you have already worked *on this band*.
-- Spots fade with age and are gone at 30 minutes, exactly as on the Tab5.
+- Spots fade with age and are gone at 10 minutes, exactly as on the Tab5.
 - **Click a callsign to tune to it** - frequency *and* mode (CW, DiGi, or USB/LSB
   by band). Bandwidth is deliberately left alone: the QMX keeps a filter per mode.
   The view centres on the station *(v2.1.1)*, the same as a spot tap on the Tab5.
@@ -655,6 +655,8 @@ The bottom bar groups its actions into four popup menus, plus a battery indicato
 - **Power off the Tab5** (from v1.20.1) — shuts the unit down from the browser. It does **not** come back on its own; somebody has to press the button, or cut and restore its power. It asks for confirmation. The radio is put back into receive first, so a transmission in progress cannot be left keyed. Measured to stay off with 5 V still present on the USB-C input. The same control is in the Tab5's own drawer, under Restart, in the Advanced section *(Randy N4OPI, whose headless QMX+ runs from 18650s the Tab5 was draining after the radio shut itself off)*
 - **Port mode** — chooses what owns PORT.A, the same connector the relay below uses: **Relay** or **Unit GPS v1.1**. It sits directly above the relay row because it decides whether that row can do anything. Switching is applied live through the same sequencer the Tab5 drawer uses, so both screens always agree; a refusal comes back as `refused: PORT.A mode not changed: a relay pulse or power cycle is running, or the Unit GPS UART failed to start`, and the row snaps back to what the device is actually in. When **Unit GPS** owns the port the whole relay row greys out with the reason in its tooltip. See [Settings ▸ Port mode](settings.md#port-mode-porta) and [Unit GPS Time Source](time-sync.md#unit-gps-time-source-porta).
 - **Power-cycle relay** — pulses one of two Tab5 GPIO pins (GPIO53 or GPIO54) for a chosen level and duration. Wire an external relay's trigger input to the pin and its contacts to your QMX's PWR_ON/GND **signals**, and this lets you power-cycle the radio remotely — the piece a remote firmware upgrade otherwise needs someone at the bench for, since the QMX always needs a manual power cycle after a Tab5 flash.
+
+    **Power-cycle QMX** runs the whole sequence: off-press, wait, on-press, then a check over CAT. The result shows beside the button. **QMX responded** means CAT dropped and came back, so the radio really went off and on. **No response from QMX** means it failed: either the radio did not come back, or CAT never dropped, which is what you see when nothing is wired to the relay or the press is too short to switch the QMX off *(v2.2.0; before it, an unwired relay also reported success)*.
 
     !!! warning "Experimenter feature — you fit the connector yourself"
         **The QMX does not have a PWR_ON/GND jack.** Those signals have to be

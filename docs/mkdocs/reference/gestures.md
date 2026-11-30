@@ -71,8 +71,8 @@ spectrum gesture.
 | **Hold ~250 ms, then drag** | Precise tune: a cyan cursor appears and snaps grid-to-grid as you move, and the radio follows when you lift. The hold is what separates it from a pan - a quick drag pans, a held drag tunes |
 | **Pinch (2 fingers)** | Zoom in/out **and pan**, together - the midpoint between your two fingers drives the pan while the spread between them drives the zoom. Move both fingers with roughly steady spacing for a near-pure pan; let the spacing change and it zooms too |
 | **Three-finger hold** | Toggle **Simulation Mode** on/off - FT8's own simulator on the Panadapter page, CW's on the CW page |
-| **Right-drag** (BLE mouse) | **Pan the window** without moving the dial — the same gesture as the browser, and the same direction: drag right to bring lower frequencies into view. The picture slides under the pointer while the button is down and the pan is applied when you let go. Left-drag is unchanged. Works on the CW page too |
-| **Wheel** (BLE mouse) | Tune in fixed steps: 10 Hz a click in CW and the digital modes, 100 Hz in SSB |
+| **Right-drag** (mouse) | **Pan the window** without moving the dial — the same gesture as the browser, and the same direction: drag right to bring lower frequencies into view. The picture slides under the pointer while the button is down and the pan is applied when you let go. Left-drag is unchanged. Works on the CW page too |
+| **Wheel** (mouse) | Tune in fixed steps: 10 Hz a click in CW and the digital modes, 100 Hz in SSB |
 | **Tap a spot callsign** | Tune to that station **and** set the mode — see [Live Spots](../guide/spots.md) |
 | **Tap an off-screen count** (`<3` / `5>`) | Jump to the nearest spot outside the window, on this band |
 | **Long-press the frequency scale, then drag** *(v2.1.1)* | Move the boundary between spectrum and waterfall. The scale lights up when the long-press is taken. The spectrum can be 100 to 400 px high, and the height is kept over a restart |

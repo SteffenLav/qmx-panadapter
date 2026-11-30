@@ -252,6 +252,11 @@ browser: tap a signal, and **Auto** follows its speed, shift and polarity; **CQ*
 **Exch** and **73** in one press, or type live. **Receive audio no longer breaks up or drifts
 in pitch on a busy band.** See [RTTY](guide/rtty.md) and [Releases](releases.md).
 
+**v2.2.0 puts a USB mouse and keyboard beside the QMX** through any USB hub on the USB-A
+port, so Bluetooth can stay off - see [USB Hub, Mouse & Keyboard](guide/usb-hub.md). FT8 and
+FT4 can hop between bands on a schedule, Radio menus never press Enter on a menu they cannot
+see, and a tap on the battery gives Power off and Restart. See [Releases](releases.md).
+
 **v2.1.2 makes WSPR receive again** after v2.1.1 ran it out of memory, and "Who has heard me"
 now keeps the whole day of PSK Reporter reports. See [Releases](releases.md).
 
@@ -462,7 +467,7 @@ given a static IP address.
 
 **Stuck, or not sure what something is called?** The Tab5 can help you itself — see [Getting Help](getting-help.md).
 
-**Want the whole guide at once?** Download the [User Guide PDF](QMX-Panadapter-UserGuide-v2.1.2.pdf) — the whole user guide as one printable document.
+**Want the whole guide at once?** Download the [User Guide PDF](QMX-Panadapter-UserGuide-v2.2.0.pdf) — the whole user guide as one printable document.
 
 **Builder?** Head to [Build from Source](build/build.md) for ESP-IDF setup and the complete module map.
 

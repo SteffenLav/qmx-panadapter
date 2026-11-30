@@ -4,7 +4,35 @@ All releases are available on [GitHub Releases](https://github.com/SteffenLav/qm
 
 ## Latest Release
 
-**v2.1.2** - 2026-11-26
+**v2.2.0** - 2026-11-30
+
+**A USB mouse and keyboard beside the QMX, FT8/FT4 band hopping, and Radio menus that never press Enter blind.**
+
+- **USB hub: the QMX, a USB mouse and a USB keyboard on one port.** Put any USB hub on the Tab5's USB-A port, powered or not. A USB receiver never sleeps and needs no pairing, so Bluetooth can stay off. The mouse wheel tunes and scrolls, right-drag pans the spectrum, and the keyboard types in every field. Use wireless devices with a USB receiver: behind a hub a low-speed device, such as many cheap wired mice, is not detected. The idea came from Steve N9SZ's KX3 build. New chapter: [USB Hub, Mouse & Keyboard](guide/usb-hub.md).
+- **FT8/FT4 band hopping** *(Mark N8MH)*. Tick two or more bands and the Tab5 moves between them on a UTC schedule, 1 to 30 minutes on each band. CQ, auto-answer and auto-work go with it, so it transmits on every ticked band. A QSO finishes before a hop. Stations heard on the previous band stay in the list under a separator. See [Band hopping](guide/ft8-tx.md#band-hopping-ft8-and-ft4-v220).
+- **Radio menus never press Enter on a menu they cannot see** *(Randy N4OPI)*. An earlier session could leave the radio in its menus, and the next open then pressed Enter on whatever was selected. Closing now backs out one level at a time, from any depth. If the radio still stays in its menus, the IQ banner says so instead of pointing at the IQ Mode setting.
+- **WSPR no longer runs out of memory with a tall waterfall split** *(Bryan N0LUF)*. The spectrum gives its memory to WSPR while the WSPR page is open.
+- **Tap the battery for Power off or Restart.** Power off puts the radio back to receive first. Use it instead of the button on the case.
+- **CQ presets follow a callsign or grid change**, also a grid from the GPS, and the Call CQ button shows the new text at once.
+- **Link-up waits for each answer from the radio**, and a slow I/Q answer is checked again before the banner goes up *(Randy N4OPI)*.
+- **Spots: one 10-minute age everywhere.** A spot not heard for 10 minutes goes, on the Tab5 and in the browser. A full spot store drops its oldest spot instead of refusing new ones.
+- **Downloading the diagnostic log no longer spoils the copies on flash and on the SD card.**
+- **The remote relay's Power-cycle QMX reports a failure when the radio never went off**, for example with no relay wired. Before, it reported success.
+- **The one-time "spectrum can hold still" window is gone.** New users no longer see it. The display itself is unchanged.
+- **The website shows its notes and warnings as boxes.** 100 of them on 21 pages were printed as raw text.
+
+**Known, not fixed**
+
+- FT8/FT4 band hopping is tested into a dummy load on two bands. A complete QSO on the air while hopping has not been seen yet.
+- After the USB hub is unplugged and plugged in again, the QMX needs a power cycle, the same as after a Tab5 restart.
+- Pulling a USB receiver out of the hub while the QMX runs dropped the QMX control link once in three tries. It came back by itself within about 6 seconds; audio was not affected.
+- The relay's success case is not tested with a relay wired to a QMX.
+
+**What can key the radio** - no new arming site. Band hopping moves the CQ, auto-answer and auto-work sites to every ticked band; the [unattended-TX inventory](https://github.com/SteffenLav/qmx-panadapter/blob/main/docs/unattended-tx-inventory.md) says so.
+
+Commits: `v2.1.2..v2.2.0`.
+
+### v2.1.2 - 2026-11-26
 
 **WSPR receives again, and "Who has heard me" keeps the whole day.**
 
@@ -1439,7 +1467,7 @@ Every goal on the original roadmap is met in v2.0.0. What remains is proof on th
 
 - **Source code:** [GitHub Repository](https://github.com/SteffenLav/qmx-panadapter)
 - **Releases:** [GitHub Releases](https://github.com/SteffenLav/qmx-panadapter/releases)
-- **User Guide:** [PDF](QMX-Panadapter-UserGuide-v2.1.2.pdf) or [Web](quick-start.md)
+- **User Guide:** [PDF](QMX-Panadapter-UserGuide-v2.2.0.pdf) or [Web](quick-start.md)
 - **Build Guide:** [Build from Source](build/build.md)
 - **Technical Details:** [CLAUDE.md](https://github.com/SteffenLav/qmx-panadapter/blob/main/CLAUDE.md)
 

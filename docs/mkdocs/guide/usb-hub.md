@@ -1,10 +1,8 @@
 # USB Mouse, Keyboard and QMX on One Port
 
-<!-- OPEN before release: replace "(new)" below with the release version, e.g. (v2.2.0). -->
-
 The Tab5 has one USB port that can take devices: the **USB-A** port, where the QMX
 normally goes. With a **USB hub** on that port, the QMX, a USB mouse and a USB
-keyboard all work at the same time *(new)*.
+keyboard all work at the same time *(v2.2.0)*.
 
 ## Why use USB instead of Bluetooth
 

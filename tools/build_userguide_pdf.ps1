@@ -179,8 +179,9 @@ $chapters = @(
     @{ Id = "settings";      Title = "Settings";       Num = 18; GuideFile = (Join-Path $guideDir "settings.md");     Desc = "every drawer control, group by group" },
     @{ Id = "wspr";          Title = "WSPR";           Num = 19; GuideFile = (Join-Path $guideDir "wspr.md");         Desc = "two-minute propagation beacon - where your signal actually goes" },
     @{ Id = "radio-menus";   Title = "Radio menus";    Num = 20; GuideFile = (Join-Path $guideDir "radio-menus.md");  Desc = "the QMX's own menu system on the Tab5 - the only way into a headless QMX+" },
-    @{ Id = "troubleshooting"; Title = "Troubleshooting"; Num = 21; GuideFile = (Join-Path $refDir "troubleshooting.md"); Desc = "symptoms, causes and what to do" },
-    @{ Id = "reference";     Title = "Reference";      Num = 22; GuideFile = $null;                                   Desc = "gestures, web API, hardware" }
+    @{ Id = "usb-hub";       Title = "USB Hub, Mouse & Keyboard"; Num = 21; GuideFile = (Join-Path $guideDir "usb-hub.md"); Desc = "the QMX, a USB mouse and a USB keyboard on one port, and the order to connect them" },
+    @{ Id = "troubleshooting"; Title = "Troubleshooting"; Num = 22; GuideFile = (Join-Path $refDir "troubleshooting.md"); Desc = "symptoms, causes and what to do" },
+    @{ Id = "reference";     Title = "Reference";      Num = 23; GuideFile = $null;                                   Desc = "gestures, web API, hardware" }
 )
 
 $appendices = @(

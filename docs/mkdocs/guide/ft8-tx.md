@@ -424,7 +424,14 @@ You can save up to 3 custom CQ messages:
 3. Type your message: callsign, modifier (optional), grid
 4. Tap **Save**
 
-Presets persist across power cycles. Common modifiers:
+Presets persist across power cycles.
+
+**When you change your callsign or grid, the presets follow** *(v2.2.0)*. The old
+callsign and the old 4-character grid are replaced in all three presets, also
+when the grid comes from the GPS. The **Call CQ** button shows the new text at
+once, also after a change made in the browser or by a config import.
+
+Common modifiers:
 
 - **DX** — calling DX only
 - **POTA** — Parks on the Air activation
@@ -512,6 +519,63 @@ To tune to a different frequency while CQ is running:
 1. Tap the **Freq** label on the top bar
 2. Enter a new frequency
 3. The CQ continues on the new frequency next slot
+
+### Band hopping (FT8 and FT4) *(v2.2.0)*
+
+The Tab5 can move between bands by itself: it listens, or calls CQ, on one band
+for a set time and then moves to the next band you ticked. It is the same idea as
+WSPR band hopping, and it uses the same band picker.
+
+**Switch it on:**
+
+1. Open the FT8 or FT4 page. The control is not shown on the JS8 page, because
+   JS8 does not hop.
+2. Open the settings drawer and find **Band hopping (FT8/FT4)** in the FT8 group.
+3. Tap **Choose bands...** and tick **two or more** bands. Ticking a second band
+   turns hopping on; leaving one band ticked switches it off. Only the bands your
+   radio has are offered.
+4. On the right side of the picker, set **Stay on each band** (1, 2, 4, 6, 10, 15
+   or 30 minutes; default 2). The hop is on a UTC multiple of this time, so two
+   Tab5s with the same setting change band together.
+5. Set the **CQ period** for a CQ run while hopping:
+    - **ANY** — the TXCQ button on the FT8 page decides, for the whole stay.
+    - **EVEN, then ODD** — the first half of each stay calls in the even slots,
+      the second half in the odd slots.
+
+The same three settings are in the web page under **Settings → FT8 filters**:
+**FT8/FT4 band hopping** (a list such as `20,40,15`), **Hop: stay on each band**
+and **Hop: CQ EVEN in the 1st half of each stay, ODD in the 2nd**.
+
+**What you see.** The Preset button shows the band and frequency, and the line
+under it counts down to the next hop: `Hop: next 40m in 1:23`, or during a CQ run
+`Next 40m in 1:23, CQ EVEN`. When a hop has to wait, the line turns amber and says
+why, for example `Hop paused: QSO in progress`.
+
+**What it does:**
+
+- The hop happens in the short gap just before a slot starts, so no slot is lost.
+- **CQ, auto-answer and auto-work go with it.** The Tab5 therefore **transmits on
+  every ticked band**. The band guard checks every band before each transmission,
+  the same as without hopping.
+- **A QSO finishes before a hop.** A hop also waits while a reply is armed, while
+  the Tab5 waits for a 73, while Hound mode is on, and while the radio is busy.
+- Before it transmits on the new band, the Tab5 waits for the radio to confirm
+  the new frequency. If the radio has not confirmed it within 1 second, that one
+  transmission is skipped.
+- The decode list keeps the stations heard on the previous band, under a line
+  such as `20m - before the hop - 14:32 UTC`, in darker grey. Tapping one of them
+  does not start a QSO; it shows `Heard on 20m - not on this band`.
+- Spots sent to PSK Reporter carry the band each station was actually heard on.
+- Hopping does not change your saved FT8 frequency. When you switch hopping off,
+  the radio stays where the last hop put it.
+- FT4 has no 160 m or 60 m frequency, so FT4 skips those two bands.
+
+!!! warning "You need an antenna for every ticked band"
+    With CQ or auto-answer running, the Tab5 keys the radio on each band in the
+    list. Tick only bands your antenna takes.
+
+    Tested so far: hops and transmissions on two bands into a dummy load. A
+    complete QSO on the air while hopping has not been seen yet.
 
 ### 11. ADIF Logging
 
