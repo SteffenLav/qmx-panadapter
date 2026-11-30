@@ -310,10 +310,11 @@ static bool key_settle(const char *k, int len, int max_ms)
 /* The MAIN menu is on screen: exactly one box title (the main menu's own) and
  * the "Exit terminal" row. Only the main menu has that row, and a stale copy
  * of it can show under a short submenu - so the title count is checked too. */
-static bool at_main_menu(void)
+/* Open boxes on screen = reverse-video titles in a border row. 1 = the main
+ * menu alone, 2+ = a submenu cascade, -1 = screen lock busy. */
+static int box_title_count(void)
 {
-    if (find_row("Exit terminal") < 0) return false;
-    if (!s_scr || xSemaphoreTake(s_scr_lock, pdMS_TO_TICKS(300)) != pdTRUE) return false;
+    if (!s_scr || xSemaphoreTake(s_scr_lock, pdMS_TO_TICKS(300)) != pdTRUE) return -1;
     int titles = 0;
     for (int r = 0; r < ANSI_ROWS; r++) {
         bool rev = false;
@@ -322,7 +323,13 @@ static bool at_main_menu(void)
         if (rev && row_is_box_border(r)) titles++;   /* reads s_scr; lock held */
     }
     xSemaphoreGive(s_scr_lock);
-    return titles == 1;
+    return titles;
+}
+
+static bool at_main_menu(void)
+{
+    if (find_row("Exit terminal") < 0) return false;
+    return box_title_count() == 1;
 }
 
 /* Back out to the main menu, one Ctrl-Q per level (measured 2026-11-30: one
@@ -333,15 +340,22 @@ static bool back_to_main_menu(void)
 {
     for (int i = 0; i < 5; i++) {
         if (at_main_menu()) return true;
-        /* The main menu's title with its items still missing is a repaint in
-         * progress, not a submenu: wait for it rather than send a key. */
-        if (find_row("Main menu") >= 0 && find_row("Configuration") < 0 &&
-            find_row("Exit terminal") < 0) {
+        /* ONE box title and no items yet is a repaint in progress: wait.
+         *
+         * ⛔ Count the titles - do not test for missing main-menu items. That
+         * was the old rule ("Main menu" shown, "Configuration" and "Exit
+         * terminal" not), and a submenu cascade matches it too: the nested
+         * boxes are drawn OVER the main menu's items, while its title on row 1
+         * stays. bench1 2026-11-30, closed from System > System config > GPS &
+         * Ser. ports: 3 titles on screen, five "still being drawn" waits, no
+         * Ctrl-Q sent, radio left in its menus. */
+        int titles = box_title_count();
+        if (titles <= 1) {
             ESP_LOGI(TAG, "menus: main menu still being drawn - waiting");
             wait_settle(esp_timer_get_time() - 1, 1000);
             continue;
         }
-        ESP_LOGI(TAG, "menus: not at the main menu - Ctrl-Q (%d)", i + 1);
+        ESP_LOGI(TAG, "menus: %d boxes open - Ctrl-Q (%d)", titles, i + 1);
         key_settle("\x11", 1, 1500);
     }
     return at_main_menu();
@@ -723,6 +737,11 @@ bool qmx_term_open(void)
         int exit_row = find_row("Exit terminal");
         if (exit_row >= 0 && find_selected_row() == exit_row)
             key_settle("\x1b[B", 3, 600);
+    } else if (live) {
+        /* The menu IS drawn - the back-out failed. "screen is blank" was logged
+         * here before, which was false (bench1 2026-11-30). */
+        ESP_LOGW(TAG, "the radio is in a submenu that could not be backed out - "
+                      "the operator gets it as it is; no Enter was sent");
     } else {
         log_rx_tail("open, no menu");
         ESP_LOGW(TAG, "the radio drew no menu - the port is open but the screen is blank");
