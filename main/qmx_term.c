@@ -111,6 +111,9 @@ static uint32_t s_rx_tail_n;           /* total bytes ever put in the tail ring 
  * screen when its own "Exit terminal" is used (measured 2026-11-30, seq +1, all
  * rows blank), so blank-after-drawn means the operator already left the menus. */
 static volatile bool s_drawn;
+/* The last close could not confirm that the radio left its menus. Cleared by
+ * the next close that does. Read by the IQ banner (ui.c) to name the cause. */
+static volatile bool s_left_in_menus;
 
 static bool screen_has_text_locked(void)
 {
@@ -166,6 +169,7 @@ static bool tx(const char *s, int len)
 }
 
 bool qmx_term_is_open(void) { return s_open; }
+bool qmx_term_left_in_menus(void) { return s_left_in_menus; }
 
 const ansi_term_t *qmx_term_lock_screen(void)
 {
@@ -353,14 +357,20 @@ static bool back_to_main_menu(void)
  * the radio IN its menus. The next session's opening CR was then a blind Enter
  * on whatever was selected - it walked the radio to System config > TCXO
  * frequency, and from "Hardware tests" the same Enter can start a transmit
- * test. This version sends nothing it has not first seen the screen for. */
-static void exit_terminal_mode(void)
+ * test. This version sends nothing it has not first seen the screen for.
+ *
+ * Returns true when the radio is known to be out of its menus. False means it
+ * may still be in them - and then it does not answer CAT, so the IQ check after
+ * the close fails and the IQ banner goes up (Randy N4OPI's capture 2026-11-30:
+ * exit gave up 07:26:46, Q9 unanswered from then on). The banner names that
+ * cause instead of the IQ Mode setting - see qmx_term_left_in_menus(). */
+static bool exit_terminal_mode(void)
 {
     if (screen_blank()) {
         if (s_drawn) {
             ESP_LOGI(TAG, "exit: the screen was cleared after the menu was shown - the "
                           "radio already left its menus (its own Exit terminal); nothing sent");
-            return;
+            return true;
         }
         /* Never drawn: the radio is in terminal mode with an empty screen, and a
          * CR is what draws the menu there (measured; Randy: "have to hit enter
@@ -371,7 +381,7 @@ static void exit_terminal_mode(void)
         if (screen_blank()) {
             log_rx_tail("exit, still blank");
             ESP_LOGW(TAG, "exit: the radio drew nothing after a CR - nothing more sent");
-            return;
+            return false;
         }
     }
     if (!back_to_main_menu()) {
@@ -379,7 +389,7 @@ static void exit_terminal_mode(void)
         log_rx_tail("exit, not at the main menu");
         ESP_LOGW(TAG, "exit: could not get back to the main menu - nothing more sent. "
                       "Leave the menus from the radio's front panel or a terminal.");
-        return;
+        return false;
     }
     for (int attempt = 0; attempt < 8; attempt++) {
         int target = find_row("Exit terminal");
@@ -389,11 +399,11 @@ static void exit_terminal_mode(void)
             if (screen_blank()) {
                 ESP_LOGI(TAG, "terminal exited cleanly - the radio cleared its screen and is "
                               "back on CAT commands");
-            } else {
-                dump_screen("exit, Enter on Exit terminal did not clear");
-                log_rx_tail("exit, Enter on Exit terminal did not clear");
+                return true;
             }
-            return;
+            dump_screen("exit, Enter on Exit terminal did not clear");
+            log_rx_tail("exit, Enter on Exit terminal did not clear");
+            return false;
         }
         ESP_LOGI(TAG, "exit walk: selected row %d, Exit terminal on row %d", sel, target);
         if (target < 0 || sel < 0) {
@@ -407,7 +417,8 @@ static void exit_terminal_mode(void)
     dump_screen("exit, gave up");
     log_rx_tail("exit, gave up");
     ESP_LOGW(TAG, "exit: could not select 'Exit terminal' - the radio may still be "
-                  "in terminal mode on port 2 (CAT on port 1 is unaffected)");
+                  "in terminal mode on port 2 (Randy N4OPI 2026-11-30: Q9 then went unanswered for hours)");
+    return false;
 }
 
 /* ---- session ---- */
@@ -444,7 +455,7 @@ static void wait_for_quiet(void)
 static void close_locked(void)
 {
     if (!s_open) return;
-    exit_terminal_mode();
+    s_left_in_menus = !exit_terminal_mode();
     wait_for_quiet();
     if (s_scr_lock && xSemaphoreTake(s_scr_lock, pdMS_TO_TICKS(500)) == pdTRUE) {
         s_open = false;                 /* under the screen lock, so a reader in

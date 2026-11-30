@@ -36,6 +36,11 @@ void qmx_term_close(void);
 
 bool qmx_term_is_open(void);
 
+/* True when the last session's close could not confirm that the radio left
+ * its menus. A radio left there need not answer CAT, so the IQ check fails and
+ * the IQ banner says so instead of blaming the IQ Mode setting. */
+bool qmx_term_left_in_menus(void);
+
 /* Send a keystroke. Names: "up", "down", "left", "right", "enter", "esc",
  * "ctrl-q", "bksp" (sends 0x7F - see below), or a single printable character.
  *

@@ -96,6 +96,7 @@ LV_FONT_DECLARE(qmx_mono_25);   /* shared with the radio-menus screen */
 #include "reader_view.h"
 #include "spot_map_view.h"
 #include "qmx_term_view.h"     // "Radio menus" - the QMX's own menu system (#147)
+#include "qmx_term.h"          // qmx_term_left_in_menus() - names the IQ banner's cause
 #include "ft8_test.h"
 #include "esp_lcd_touch.h"
 #include "esp_system.h"        // esp_restart - the drawer's "Restart now" (#270)
@@ -5292,6 +5293,18 @@ static void sim_border_keepalive_cb(lv_timer_t *t)
 // pattern as s_sim_border, for the same reason (later modals are screen
 // children and would otherwise cover it).
 static lv_obj_t *s_iq_warn_banner = NULL;
+static lv_obj_t *s_iq_warn_label = NULL;
+static bool      s_iq_warn_menus_text = false;
+
+/* Two causes, two texts. Randy N4OPI 2026-11-30: a menus exit that failed left
+ * the radio in its menus, Q9 went unanswered, and the banner sent him to the
+ * IQ Mode setting, which was never wrong. When qmx_term knows its last close
+ * did not get the radio out, the banner says that instead.
+ * Both must fit 1280 px in montserrat 22. The old single text measured 1559 px
+ * and lost both ends on screen (his screenshot); these measure 1226 and 1180 px
+ * (sim 2026-11-30). The boot log prints the widths again. */
+#define IQ_WARN_TEXT_IQ    LV_SYMBOL_WARNING " IQ mode not confirmed - spectrum may be mirrored. "                            "Power-cycle the QMX or check IQ Mode.  [tap for help]"
+#define IQ_WARN_TEXT_MENUS LV_SYMBOL_WARNING " The QMX is still in its menus - IQ mode not checked. "                            "Open and close Radio menus, or power-cycle.  [tap]"
 static bool      s_iq_warn_active = false;
 
 // Layer 3 of the context help: a warning the operator cannot act on is only half
@@ -5347,6 +5360,11 @@ static void iq_warn_banner_keepalive_cb(lv_timer_t *t)
         return;
     }
     if (hidden) lv_obj_clear_flag(s_iq_warn_banner, LV_OBJ_FLAG_HIDDEN);
+    bool menus = qmx_term_left_in_menus();
+    if (s_iq_warn_label && (hidden || menus != s_iq_warn_menus_text)) {
+        s_iq_warn_menus_text = menus;
+        lv_label_set_text(s_iq_warn_label, menus ? IQ_WARN_TEXT_MENUS : IQ_WARN_TEXT_IQ);
+    }
     if (reader_view_is_active()) return;   // don't draw over the docs Reader
     lv_obj_move_foreground(s_iq_warn_banner);
 }
@@ -9776,11 +9794,15 @@ void ui_init(lv_display_t *disp)
     lv_obj_add_flag(s_iq_warn_banner, LV_OBJ_FLAG_HIDDEN);
     {
         lv_obj_t *lbl = lv_label_create(s_iq_warn_banner);
-        lv_label_set_text(lbl, LV_SYMBOL_WARNING " QMX IQ mode not confirmed - spectrum may be "
-                           "mirrored/shifted. Power-cycle the QMX or check System Config > IQ Mode.  [tap for help]");
+        s_iq_warn_label = lbl;
+        lv_label_set_text(lbl, IQ_WARN_TEXT_IQ);
         lv_obj_set_style_text_color(lbl, lv_color_white(), 0);
         lv_obj_set_style_text_font(lbl, &lv_font_montserrat_22, 0);
         lv_obj_center(lbl);
+        lv_point_t a, b;
+        lv_text_get_size(&a, IQ_WARN_TEXT_IQ, &lv_font_montserrat_22, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_text_get_size(&b, IQ_WARN_TEXT_MENUS, &lv_font_montserrat_22, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        ESP_LOGI(TAG, "IQ banner text width: IQ %d px, menus %d px (screen 1280)", (int)a.x, (int)b.x);
     }
     lv_timer_create(iq_warn_banner_keepalive_cb, 1000, NULL);
 
