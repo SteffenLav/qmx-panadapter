@@ -64,6 +64,12 @@ hooks:
   - mkdocs_reader_export.py
 
 markdown_extensions:
+  # admonition + details: the guide uses "!!! note" / "??? tip" blocks (100 of
+  # them on 21 pages by 2026-11-30). Without these two the site printed every
+  # one as raw "!!! note" text; the on-device Reader parses them itself, which
+  # is why nobody saw it on the Tab5.
+  - admonition
+  - pymdownx.details
   - pymdownx.highlight
   - pymdownx.superfences
   - pymdownx.tabbed:
