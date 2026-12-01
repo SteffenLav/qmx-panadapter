@@ -169,7 +169,7 @@ off the list. Clicking one during that window used to answer "Busy: working X"
 and discard the choice. It is now **held** and acted on the moment the machine
 is free, reported as "Queued: X, after this exchange". The callsign is what is
 remembered, not the prepared message, so the reply is built fresh from the live
-decode when it is actually sent. **Auto Pounce** on the Tab5 itself behaves the
+decode when it is actually sent. **Work station** on the Tab5 itself behaves the
 same way.
 
 **Who is calling you.** Below the table, the **pileup** - stations answering you

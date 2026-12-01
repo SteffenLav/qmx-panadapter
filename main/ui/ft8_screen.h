@@ -35,6 +35,10 @@ typedef struct {
                            // per-slot latch, ft8_hop.h) - 0 = not known. Band
                            // hopping keeps rows across a hop; this says which
                            // band each one belongs to.
+    int64_t  fox_form_utc; // slot of the last Fox compound message from this
+                           // station ("c1 RR73; c2 <call> rpt"), 0 = never.
+                           // Only a Fox sends that form - ft8_hound.c
+                           // requires it before calling anything a Fox.
 } ft8_call_t;
 
 void ft8_screen_init(void);

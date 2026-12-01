@@ -194,7 +194,7 @@ Tap any FT8 row in the decode list to **prepare a reply**:
 
 1. A confirmation modal pops up showing your message
 2. You can review the target callsign, grid, and SNR
-3. Tap **Transmit** to send, or **Cancel** to abort
+3. Tap **Send once** to send this one message, **Work station** to run the whole QSO, or **Cancel** to abort
 
 The reply always follows FT8 protocol (correct parity, proper message sequence) — you can't accidentally send a garbled or out-of-order message.
 

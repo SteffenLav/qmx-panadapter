@@ -291,6 +291,7 @@ void ft8_screen_record_decode(const char *text,
      * sees "<to> <de> <rest>" from the Fox. The half addressed to us wins;
      * otherwise the report half. The raw text is in the log line below. */
     char norm[FT8_TEXT_MAX_LEN];
+    bool fox_form = false;
     if (strstr(text, "RR73; ")) {
         char me[16];
         settings_get_my_callsign(me, sizeof me);
@@ -298,6 +299,7 @@ void ft8_screen_record_decode(const char *text,
         if (ft8_dxped_normalise(text, me, norm, sizeof norm)) {
             ESP_LOGI(TAG, "Fox/Hound compound '%s' -> '%s'", text, norm);
             text = norm;
+            fox_form = true;
         }
     }
     if (!ft8_screen_extract_call(text, call, sizeof(call))) {
@@ -343,6 +345,7 @@ void ft8_screen_record_decode(const char *text,
     memcpy(e->last_text, text, n);
     e->last_text[n] = '\0';
     e->last_utc   = utc_sec;
+    if (fox_form) e->fox_form_utc = utc_sec;
     e->last_score = (int16_t)score;
     e->last_snr_db = (int16_t)snr_db;
     e->last_freq  = (int16_t)freq_off;

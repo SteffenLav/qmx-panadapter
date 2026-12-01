@@ -183,6 +183,18 @@ ft8_qso_state_t ft8_qso_get_state(void);
 // and ft8_qso.c's s_hound_active for the four behaviours it changes. The UI uses
 // this to say so, since it changes where the operator's signal is going.
 bool ft8_qso_is_hound_active(void);
+
+/* Stations the Tab5 will call again BY ITSELF (issue #27, Dan AD8LV): dropped
+ * as busy, inside the 5-minute window. Without this nothing on either screen
+ * said the radio might key for a station minutes after the last tap. */
+typedef struct {
+    char call[16];
+    int  secs_left;
+} ft8_qso_recall_t;
+int  ft8_qso_recall_list(ft8_qso_recall_t *out, int max);
+/* Forget a pending recall; NULL or "" forgets all. Returns how many. A stop,
+ * never interlocked (CLAUDE.md: stops are never refused). */
+int  ft8_qso_recall_cancel(const char *call);
 void            ft8_qso_get_target(char *buf, size_t len);
 
 /* A finished QSO with no received report is HELD, not logged, until the

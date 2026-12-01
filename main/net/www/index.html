@@ -1404,7 +1404,7 @@
 
   <div id="bandplan-wrap"><canvas id="bandplan" title="Whole-band plan - drag or tap to retune"></canvas></div>
 
-  <div id="ft8-notice"><div id="ft8-topline"><div id="ft8-status"><div id="ft8-tx" class="st-idle">--</div><div id="ft8-countdown" class="ft8-stat" hidden><div class="k">TX in</div><div class="v" id="ft8-countdown-v">--</div></div><div id="ft8-stats"></div><div id="ft8-webr"></div></div></div><div id="ft8-body"><div id="ft8-slotrow"><canvas id="ft8-eo" width="1000" height="72"></canvas><div id="ft8-slot"><div id="slot-sec"><b id="slot-n">--</b><i>sec</i></div><div id="slot-meter"><div id="slot-track"><div id="slot-fill"></div></div></div></div></div><div id="ft8-controls"><div id="ft8-actions"><button id="cq-restart" title="Start a fresh CQ run on the Tab5">Call CQ</button><button id="cq-parity" title="Which 15-second slot your CQ goes out in. ANY uses whichever comes first; EVEN and ODD lock it.">TXCQ ANY</button><select id="ft8-preset" title="Conventional FT8/FT4 calling frequencies - the same list the Tab5 offers"><option value="">Band…</option></select><button id="tone-btn" title="Choose the audio tone you transmit on, against the live occupancy of the band">TX tone</button><button id="ft8opts-btn" title="FT8-specific settings: filters, robot, pileup, Field Day - the same panel the Tab5's own Options button opens">Options<span id="ft8opts-badge" class="badge-count"></span></button></div><div id="ft8-override" style="visibility:hidden;"><span class="ovr-label">Mid-QSO:</span><button id="ovr-resend" title="Send the current message again">Re-send</button><button id="ovr-rr73" title="Jump straight to RR73">RR73</button><button id="ovr-73" title="Jump straight to 73">73</button><button id="ovr-pause" title="Skip the next transmission without ending the exchange - use the listening slot to check the frequency">Pause</button><button id="ovr-skip" title="Give up on this station and go back to answering CQs - auto-answer stays ON, and this station will not be called again until you clear it">Skip</button><button id="ovr-cancel" class="btn-danger" title="Stop transmitting and end this exchange">Cancel</button></div></div></div>
+  <div id="ft8-notice"><div id="ft8-topline"><div id="ft8-status"><div id="ft8-tx" class="st-idle">--</div><div id="ft8-countdown" class="ft8-stat" hidden><div class="k">TX in</div><div class="v" id="ft8-countdown-v">--</div></div><div id="ft8-stats"></div><div id="ft8-webr"></div></div></div><div id="ft8-body"><div id="ft8-slotrow"><canvas id="ft8-eo" width="1000" height="72"></canvas><div id="ft8-slot"><div id="slot-sec"><b id="slot-n">--</b><i>sec</i></div><div id="slot-meter"><div id="slot-track"><div id="slot-fill"></div></div></div></div></div><div id="ft8-controls"><div id="ft8-actions"><button id="cq-restart" title="Start a fresh CQ run on the Tab5">Call CQ</button><button id="cq-parity" title="Which 15-second slot your CQ goes out in. ANY uses whichever comes first; EVEN and ODD lock it.">TXCQ ANY</button><select id="ft8-preset" title="Conventional FT8/FT4 calling frequencies - the same list the Tab5 offers"><option value="">Band…</option></select><button id="tone-btn" title="Choose the audio tone you transmit on, against the live occupancy of the band">TX tone</button><button id="ft8opts-btn" title="FT8-specific settings: filters, robot, pileup, Field Day - the same panel the Tab5's own Options button opens">Options<span id="ft8opts-badge" class="badge-count"></span></button></div><div id="ft8-override" style="visibility:hidden;"><span class="ovr-label">Mid-QSO:</span><button id="ovr-resend" title="Send the current message again">Re-send</button><button id="ovr-rr73" title="Jump straight to RR73">RR73</button><button id="ovr-73" title="Jump straight to 73">73</button><button id="ovr-pause" title="Skip the next transmission without ending the exchange - use the listening slot to check the frequency">Pause</button><button id="ovr-skip" title="Give up on this station and go back to answering CQs - auto-answer stays ON, and this station will not be called again until you clear it">Skip</button><button id="ovr-cancel" class="btn-danger" title="Stop transmitting and end this exchange">Cancel</button></div><div id="ft8-recall" hidden title="Stations dropped because they were busy. The Tab5 calls each one again by itself if it signs off, calls CQ or starts working somebody new within 5 minutes. Cancel to stop that."></div></div></div>
     <div id="ft8-decodes" style="width:100%; max-width:1000px; margin:14px auto 0; text-align:left;">
       <div style="display:flex; align-items:baseline; gap:10px; margin-bottom:4px;">
         <strong id="dec-title" style="color:#ffa040">Decode list</strong>
@@ -5254,6 +5254,8 @@ const SET_FIELDS = [
    "While Auto-answer CQ (robot) is running, pass over a CQ that was clearly meant for someone else: CQ DX from a station in your own country, and a US state call when you are not in the USA. Continent calls (CQ EU, CQ NA) and contest or activity calls are always answered - deciding those needs data the Tab5 does not carry, and a wrong skip costs you a contact. Needs your callsign set"],
   ["FT8 filters", "filters.tap_auto_work",      "bool", "Tap to Auto-work (Tab5 screen)",
    "A tap on a decode row on the Tab5 starts the automatic QSO at once, as a long press does, instead of opening the Confirm window. A click on this page already works that way"],
+  ["FT8 filters", "filters.keep_calling_busy",  "bool", "Keep calling while the station is busy",
+   "Your own pounces only. Off: when the station you call is working somebody else, the Tab5 stops and calls again by itself if that station signs off or calls CQ within 5 minutes. On: it keeps calling every cycle, as WSJT-X does, until the normal timeout. Auto-answer and Auto-work pileup always move on"],
   ["FT8 filters", "filters.excl_plain_cq",      "bool", "Hide plain CQ calls", ""],
   ["FT8 filters", "filters.incl_cq_only",       "bool", "Show only CQ calls", ""],
   ["FT8 filters", "filters.cq_show_others",     "bool", "Show other CQs while I call CQ",
@@ -9590,6 +9592,39 @@ async function tick() {
           if (rs) {
             const want = (!live && fw && fw.extra) ? ("Re-send " + fw.extra) : "Re-send";
             if (rs.textContent !== want) rs.textContent = want;
+          }
+        }
+      }
+      /* Pending automatic re-calls (issue #27, Dan AD8LV). The radio can key
+         for these minutes after the last tap, with nobody touching anything,
+         so they are shown with the time left and a Cancel each. */
+      {
+        const rcEl = document.getElementById("ft8-recall");
+        const rc = (s.ft8 && Array.isArray(s.ft8.recall)) ? s.ft8.recall : [];
+        if (rcEl) {
+          const key = rc.map(r => r.call + ":" + Math.floor(r.secs / 5)).join(",");
+          if (rcEl.dataset.key !== key) {
+            rcEl.dataset.key = key;
+            rcEl.textContent = "";
+            if (rc.length) {
+              const lab = document.createElement("span");
+              lab.className = "ovr-label";
+              lab.textContent = "Will call again if free:";
+              rcEl.appendChild(lab);
+              rc.forEach(r => {
+                const m = Math.floor(r.secs / 60), sec = r.secs % 60;
+                const b = document.createElement("button");
+                b.textContent = r.call + " " + m + ":" + String(sec).padStart(2, "0") + "  \u2715";
+                b.title = "Do not call " + r.call + " again by itself";
+                b.addEventListener("click", async (e) => {
+                  e.preventDefault();
+                  b.disabled = true;
+                  await sendCmd({ action: "recall_cancel", call: r.call });
+                });
+                rcEl.appendChild(b);
+              });
+            }
+            rcEl.hidden = rc.length === 0;
           }
         }
       }

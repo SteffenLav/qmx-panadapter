@@ -617,6 +617,22 @@ static void add_ft8_tx_status(cJSON *root)
         }
     }
     if (tx_st == FT8_TX_ARMED) cJSON_AddNumberToObject(f, "armed_secs", secs_until);
+    /* Pending automatic re-calls (issue #27): the radio can key for these
+     * with no tap from anyone, so the page must be able to show them. */
+    {
+        ft8_qso_recall_t rc[4];
+        int nrc = ft8_qso_recall_list(rc, 4);
+        if (nrc > 0) {
+            cJSON *arr = cJSON_AddArrayToObject(f, "recall");
+            for (int i = 0; arr && i < nrc; i++) {
+                cJSON *o = cJSON_CreateObject();
+                if (!o) break;
+                cJSON_AddStringToObject(o, "call", rc[i].call);
+                cJSON_AddNumberToObject(o, "secs", rc[i].secs_left);
+                cJSON_AddItemToArray(arr, o);
+            }
+        }
+    }
 
     // Power and SWR from the last burst (Randy N4OPI, top of his list for
     // operating FT8 from another room: "Ability to see Power out and SWR. As it
@@ -2996,6 +3012,11 @@ static esp_err_t cmd_handler(httpd_req_t *req)
             httpd_resp_sendstr(req, out);
         }
         return ESP_OK;
+    } else if (action && strcmp(action, "recall_cancel") == 0) {
+        // Forget pending automatic re-calls (issue #27). A stop: no interlock.
+        const char *c = cJSON_GetStringValue(cJSON_GetObjectItem(root, "call"));
+        // Falls through to the shared tail, which frees root and answers ok.
+        (void)ft8_qso_recall_cancel(c);
     } else if (action && strcmp(action, "qso_override") == 0) {
         // Mid-QSO override from the browser (#205, Randy N4OPI). Same deferral as
         // "reply": the QSO machine belongs to the LVGL task, and the outcome comes
@@ -7303,6 +7324,7 @@ static esp_err_t settings_get_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(f, "hide_worked_before", c.ft8_filters.hide_worked_before);
     cJSON_AddBoolToObject(f, "robot_skip_directed_cq", c.ft8_filters.robot_skip_directed_cq);
     cJSON_AddBoolToObject(f, "tap_auto_work",      c.ft8_filters.tap_auto_work);
+    cJSON_AddBoolToObject(f, "keep_calling_busy",  c.ft8_filters.keep_calling_busy);
     cJSON_AddBoolToObject(f, "skip_tx1",           c.ft8_filters.skip_tx1);
     cJSON_AddBoolToObject(f, "auto_pileup",        c.ft8_filters.auto_pileup);
     cJSON_AddBoolToObject(f, "cq_manual_pick",     c.ft8_filters.cq_manual_pick);
@@ -8212,6 +8234,7 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
         BOOLF("hide_worked_before", hide_worked_before);
         BOOLF("robot_skip_directed_cq", robot_skip_directed_cq);
         BOOLF("tap_auto_work",      tap_auto_work);
+        BOOLF("keep_calling_busy",  keep_calling_busy);
         BOOLF("skip_tx1",           skip_tx1);
         BOOLF("auto_pileup",        auto_pileup);
         BOOLF("cq_manual_pick",     cq_manual_pick);

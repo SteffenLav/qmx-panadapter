@@ -798,7 +798,14 @@ static void row_activate_ex(int idx, bool direct)
     // could hand us a tone inside the Fox's own region, which is the one place a
     // hound must never call from - the Fox is listening there for the hound it
     // already answered, not for new callers. See ft8_hound.h.
-    if (ft8_hound_enabled(ft8_hound_mode()) && ft8_hound_looks_like_fox(match)) {
+    /* The TAP rule, not the detector: with Fox/Hound enabled a tap below the
+     * Fox limit runs the Fox/Hound exchange (ft8_qso_start() and the confirm
+     * dialog decide by tone alone - enabling the mode is the operator's
+     * declaration). The detector became stricter for issue #26.3 (it needs the
+     * Fox's compound message); using it here would call from an ordinary tone
+     * inside the Fox region while ft8_qso_start() ran the hound flow. */
+    if (ft8_hound_enabled(ft8_hound_mode()) &&
+        match->last_freq > 0 && match->last_freq < FT8_HOUND_FOX_MAX_HZ) {
         reply_freq_hz = ft8_hound_pick_tx_tone();
         ESP_LOGI(TAG, "row activate: %s is a Fox - calling from the hound region (%d Hz)",
                  match->call, reply_freq_hz);
@@ -2027,7 +2034,11 @@ static void web_reply_drain(void)
      * back, it is an "auto": false field on the reply command, not a rework. */
     if (req.kind != FT8_TX_KIND_73) {
         if (ft8_qso_start(&req, err, sizeof(err))) {
-            web_result_set("Working %s (auto QSO)", call);
+            /* Say Hound when it is one (#29 item 9, Dan AD8LV): the browser
+             * has no confirm dialog to announce it, and the Fox/Hound rules
+             * change where the R-report goes and drop the 73. */
+            web_result_set("Working %s (auto QSO%s)", call,
+                           ft8_qso_is_hound_active() ? ", as Hound" : "");
             ESP_LOGI(TAG, "web reply: auto QSO with %s (%s)", call,
                      is_fresh_grid ? "answered their CQ" : "they called us");
         } else {

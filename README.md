@@ -627,7 +627,7 @@ Open the page picker (swipe in from the **left edge**, or tap the left grip) and
 1. Tap the **Preset** button and pick your band's conventional FT8 dial frequency (e.g. 14.074 MHz for 20 m).
 2. Watch the decode list fill. CQ stations appear at the top sorted by SNR; exchanges and replies below.
 3. To reply to a station: **tap their row**. A confirmation window shows the exact message before anything is armed. Hold for 250 ms instead and you can slide the highlight across rows before you lift. Hold for 700 ms on a CQ row to pounce with no confirmation.
-4. Tap **Auto Pounce** to hand the full QSO to the auto-engine (works through report → RR73 → 73 with patient retry), or **Transmit** for a single manual message.
+4. Tap **Work station** to hand the full QSO to the auto-engine (works through report → RR73 → 73 with patient retry), or **Send once** for a single manual message.
 5. To call CQ: tap **Call CQ**. The engine picks a clear audio slot, fires CQ, automatically answers the first caller, runs the full exchange, logs the QSO, and resumes calling CQ.
 
 Every completed QSO is written to an ADIF log downloadable from the web UI. See [FT8 Transmit](#ft8-transmit) for the full picture, including ARRL Field Day exchange mode and a no-radio-keyed practice/simulation mode.

@@ -76,6 +76,7 @@ static bool text_is_working_someone(const char *t)
 #define FOX_ADDR_MAX        3    // distinct addressees remembered per candidate
 #define FOX_QUEUE_MIN_ADDR  2    // ...and how many make it a queue
 #define FOX_WINDOW_SEC      240  // forget everything older than this
+#define FOX_FORM_WINDOW_SEC 600  // a compound message this recent proves a Fox
 
 typedef struct {
     char    call[FT8_CALL_MAX_LEN];
@@ -189,7 +190,17 @@ bool ft8_hound_looks_like_fox(const ft8_call_t *c)
     if (c->heard_count < 2) return false;
     // And the test that actually means something: is it working a QUEUE? See
     // fox_note_working() for why nothing weaker will do.
-    return fox_has_queue(c->call, (int64_t)time(NULL));
+    const int64_t now = (int64_t)time(NULL);
+    if (!fox_has_queue(c->call, now)) return false;
+    /* ⛔ AND HAS IT SENT THE FOX'S OWN MESSAGE? A queue below 1000 Hz was not
+     * enough: on 7.074 it flagged AB4KK and NP3RK, ordinary stations running a
+     * pile, and Automatic would have chased them over a real Fox (issue #26.3,
+     * Dan AD8LV, 2026-12-01). TO9W, the DX he worked that night, also passed it
+     * and was not running Fox/Hound. Only a WSJT-X Fox sends the compound
+     * "c1 RR73; c2 <fox> rpt", and it sends it whenever two or more hounds are
+     * queued - i.e. whenever there is a pileup to join. Ten minutes covers a
+     * Fox whose queue drops to one for a while. */
+    return c->fox_form_utc > 0 && now - c->fox_form_utc <= FOX_FORM_WINDOW_SEC;
 }
 
 const ft8_call_t *ft8_hound_find_fox(const ft8_call_t *list, int n, int64_t slot_sec)

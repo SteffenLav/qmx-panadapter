@@ -274,6 +274,43 @@ ftx_message_rc_t ftx_message_encode_std(ftx_message_t* msg, ftx_callsign_hash_in
     return FTX_MESSAGE_RC_OK;
 }
 
+// Write the low `nbits` of `v` at bit position *pos (MSB first).
+static void put_bits(uint8_t* p, int* pos, uint32_t v, int nbits)
+{
+    for (int i = nbits - 1; i >= 0; i--, (*pos)++)
+        if ((v >> i) & 1u)
+            p[*pos / 8] |= (uint8_t)(0x80u >> (*pos % 8));
+}
+
+ftx_message_rc_t ftx_message_encode_dxped(ftx_message_t* msg, ftx_callsign_hash_interface_t* hash_if, const char* call1, const char* call2, const char* call_fox, int report_db)
+{
+    // Layout (packjt77 i3=0 n3=1): n28a(28) n28b(28) n10(10) n5(5) n3(3) i3(3),
+    // the same one ft8_wsjtx.c unpack_dxped() reads back.
+    uint8_t ipa, ipb;
+    int32_t n28a = pack28(call1, hash_if, &ipa);
+    int32_t n28b = pack28(call2, hash_if, &ipb);
+    if (n28a < 0)
+        return FTX_MESSAGE_RC_ERROR_CALLSIGN1;
+    if (n28b < 0)
+        return FTX_MESSAGE_RC_ERROR_CALLSIGN2;
+    uint16_t n10;
+    if (!save_callsign(hash_if, call_fox, NULL, NULL, &n10))
+        return FTX_MESSAGE_RC_ERROR_CALLSIGN2;
+    if (report_db < -30 || report_db > 32 || (report_db & 1))
+        return FTX_MESSAGE_RC_ERROR_GRID;
+    uint32_t n5 = (uint32_t)((report_db + 30) / 2);
+
+    memset(msg->payload, 0, FTX_PAYLOAD_LENGTH_BYTES);
+    int pos = 0;
+    put_bits(msg->payload, &pos, (uint32_t)n28a, 28);
+    put_bits(msg->payload, &pos, (uint32_t)n28b, 28);
+    put_bits(msg->payload, &pos, n10, 10);
+    put_bits(msg->payload, &pos, n5, 5);
+    put_bits(msg->payload, &pos, 1, 3); // n3 = 1: DXpedition
+    put_bits(msg->payload, &pos, 0, 3); // i3 = 0
+    return FTX_MESSAGE_RC_OK;
+}
+
 ftx_message_rc_t ftx_message_encode_nonstd(ftx_message_t* msg, ftx_callsign_hash_interface_t* hash_if, const char* call_to, const char* call_de, const char* extra)
 {
     uint8_t i3 = 4;

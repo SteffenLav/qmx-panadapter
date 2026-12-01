@@ -33,6 +33,7 @@ static volatile bool s_robot_down_pending;
 #include "ft8/message.h"
 
 #include <string.h>
+#include <stdlib.h>     // atoi - the Fox compound report
 #include <sys/time.h>   // sim_now_ms - the slot grid is in ms
 #include "esp_random.h"   // per-phantom fading
 #include <stdio.h>
@@ -207,12 +208,19 @@ static ft8_sim_phantom_t s_phantoms[N_PHANTOMS] = {
 // queued message, which pushed an exchange reply past its slot boundary and
 // out of ft8_qso_advance()'s scan (hardware-observed: R-09 landing at
 // boundary +1.5 s, missed every cycle, QSO never advanced).
+// dx_c2 non-NULL: send the Fox's compound form "call_to RR73; dx_c2 <call_de>
+// extra" instead (extra = an even report). A WSJT-X Fox sends that whenever two
+// or more hounds are in its queue, and it is the form issue #31 found nothing
+// parsed - so the phantom Fox must send it, or the bench never exercises it.
 static bool build_message(const char *call_to, const char *call_de, const char *extra,
                           bool use_fd, float tone_hz, int level_db,
-                          char *text_out, size_t text_cap, int *snr_out, int *score_out)
+                          char *text_out, size_t text_cap, int *snr_out, int *score_out,
+                          const char *dx_c2)
 {
     ftx_message_t msg;
-    ftx_message_rc_t rc = use_fd
+    ftx_message_rc_t rc = dx_c2
+        ? ftx_message_encode_dxped(&msg, NULL, call_to, dx_c2, call_de, atoi(extra))
+        : use_fd
         ? ftx_message_encode_arrl_fd(&msg, NULL, call_to, call_de, extra)
         : ftx_message_encode_std(&msg, NULL, call_to, call_de, extra);
     if (rc != FTX_MESSAGE_RC_OK) {
@@ -243,7 +251,7 @@ static void build_and_inject(const char *call_to, const char *call_de, const cha
     char text[FTX_MAX_MESSAGE_LENGTH];
     int snr_db, score;
     if (!build_message(call_to, call_de, extra, use_fd, tone_hz, level_db,
-                       text, sizeof(text), &snr_db, &score)) return;
+                       text, sizeof(text), &snr_db, &score, NULL)) return;
     ft8_screen_record_decode(text, score, snr_db, (int)tone_hz, slot_sec, 0);  // phantom = on-beat (dt 0)
     ESP_LOGI(TAG, "injected '%s' (snr=%d score=%d slot=%lld)", text, snr_db, score, (long long)slot_sec);
 }
@@ -323,9 +331,21 @@ static int reply_visibility_delay_sec(void)
 // `to_call` is who the phantom is addressing - us for every ordinary reply, but a
 // Fox working its queue addresses somebody else entirely, which is the whole point
 // of the busy-frequency test (see s_fox_queue).
+static void set_pending_dx(ft8_sim_phantom_t *ph, const char *to_call,
+                           const char *extra, bool use_fd,
+                           bool early, int64_t first_slot, int repeats,
+                           const char *dx_c2);
 static void set_pending(ft8_sim_phantom_t *ph, const char *to_call,
                         const char *extra, bool use_fd,
                         bool early, int64_t first_slot, int repeats)
+{
+    set_pending_dx(ph, to_call, extra, use_fd, early, first_slot, repeats, NULL);
+}
+
+static void set_pending_dx(ft8_sim_phantom_t *ph, const char *to_call,
+                           const char *extra, bool use_fd,
+                           bool early, int64_t first_slot, int repeats,
+                           const char *dx_c2)
 {
     char text[FTX_MAX_MESSAGE_LENGTH];
     int snr, score;
@@ -335,7 +355,7 @@ static void set_pending(ft8_sim_phantom_t *ph, const char *to_call,
     // exercised on the bench.
     level_drift(ph);
     if (!build_message(to_call, ph->call, extra, use_fd, ph->tone_hz, ph->level_db,
-                       text, sizeof(text), &snr, &score)) {
+                       text, sizeof(text), &snr, &score, dx_c2)) {
         ph->pend_active = false;
         return;
     }
@@ -597,6 +617,25 @@ static void schedule_phantom_reply(ft8_sim_phantom_t *ph, const char *my_call,
         fmt_report(-9, extra, sizeof(extra));
     }
 
+    /* A real Fox with two or more hounds queued answers in the compound form:
+     * the report to us rides in the c2 half ("other RR73; US <FOX> -10"), and
+     * our RR73 in the c1 half ("US RR73; next <FOX> -12"). This is the exact
+     * shape of issue #31 (Dan AD8LV and K6VHF/HR9). */
+    if (ph->is_fox && !use_fd) {
+        static int fq = 0;
+        const int nq = (int)(sizeof(s_fox_queue) / sizeof(s_fox_queue[0]));
+        const char *other = s_fox_queue[fq++ % nq];
+        if (extra[0] == '+' || extra[0] == '-') {          // their report to us
+            set_pending_dx(ph, other, "-10", false, false, sim_next_slot(our_slot),
+                           repeats, my_call);
+            return;
+        }
+        if (strcmp(extra, "RR73") == 0) {
+            set_pending_dx(ph, my_call, "-12", false, false, sim_next_slot(our_slot),
+                           repeats, other);
+            return;
+        }
+    }
     set_pending(ph, my_call, extra, use_fd, false, sim_next_slot(our_slot), repeats);
 }
 
@@ -835,9 +874,17 @@ static void ft8_sim_task(void *arg)
                 const char *victim = s_fox_queue[qn++ % nq];
                 // Alternate report / RR73 so the queue looks like real traffic
                 // rather than one message repeated at different callsigns.
-                const char *extra = (qn % 2) ? "-11" : "RR73";
-                set_pending(fx, victim, extra, false, true,
-                            sim_next_slot(sim_cur_slot()), 1);
+                // Every other one in the compound form, as a real Fox with a
+                // queue sends - the only shape ft8_hound_looks_like_fox() now
+                // accepts as proof of a Fox (issue #26.3).
+                if (qn % 2) {
+                    set_pending(fx, victim, "-11", false, true,
+                                sim_next_slot(sim_cur_slot()), 1);
+                } else {
+                    const char *prev = s_fox_queue[(qn + nq - 2) % nq];
+                    set_pending_dx(fx, prev, "-12", false, true,
+                                   sim_next_slot(sim_cur_slot()), 1, victim);
+                }
                 fx->engaged = false;   // it owes US nothing; keep it CQ-able too
                 break;                 // one per iteration - synth is not free
             }

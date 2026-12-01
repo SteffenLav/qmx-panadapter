@@ -271,6 +271,7 @@ char *config_io_export(size_t *out_len)
     APP("hide_worked_before    = %s\n", yn(c.ft8_filters.hide_worked_before));
     APP("robot_skip_directed_cq = %s\n", yn(c.ft8_filters.robot_skip_directed_cq));
     APP("tap_auto_work         = %s\n", yn(c.ft8_filters.tap_auto_work));
+    APP("keep_calling_busy     = %s\n", yn(c.ft8_filters.keep_calling_busy));
 
     /* ⭐ THE POWER CALIBRATION - the reason this whole audit happened.
      *
@@ -695,6 +696,7 @@ int config_io_import(char *text)
             else if (!strcasecmp(key, "hide_worked_before"))    { filt.hide_worked_before = b; filt_touched = true; }
             else if (!strcasecmp(key, "robot_skip_directed_cq")) { filt.robot_skip_directed_cq = b; filt_touched = true; }
             else if (!strcasecmp(key, "tap_auto_work"))         { filt.tap_auto_work = b; filt_touched = true; }
+            else if (!strcasecmp(key, "keep_calling_busy"))     { filt.keep_calling_busy = b; filt_touched = true; }
             else if (!strcasecmp(key, "include1")) { strncpy(filt.incl_text[0], val, FT8_FILTER_TEXT_LEN - 1); filt.incl_text[0][FT8_FILTER_TEXT_LEN-1]='\0'; filt_touched = true; }
             else if (!strcasecmp(key, "include2")) { strncpy(filt.incl_text[1], val, FT8_FILTER_TEXT_LEN - 1); filt.incl_text[1][FT8_FILTER_TEXT_LEN-1]='\0'; filt_touched = true; }
             else if (!strcasecmp(key, "exclude1")) { strncpy(filt.excl_text[0], val, FT8_FILTER_TEXT_LEN - 1); filt.excl_text[0][FT8_FILTER_TEXT_LEN-1]='\0'; filt_touched = true; }

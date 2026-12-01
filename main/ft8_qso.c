@@ -1494,6 +1494,12 @@ typedef struct {
      * fired on a Fox that is busy by definition. */
     bool             hound_active;
     int              hound_tone_hz;
+    /* Who the partner was busy with when we dropped it (recall records only).
+     * A message from the partner to ANYONE ELSE means that QSO has ended, even
+     * if its RR73 was never decoded - and a DX station's RR73 goes out once, so
+     * it is the most-missed message of all (issue #27.2, Dan AD8LV: TO9W's
+     * RR73s were routinely absent, so the recall never fired). */
+    char             busy_with[FT8_CALL_MAX_LEN];
 } resume_rec_t;
 static EXT_RAM_BSS_ATTR resume_rec_t s_resume[QSO_RESUME_MAX];
 
@@ -1547,6 +1553,7 @@ static int resume_record_save_locked(void)
     r->recall     = false;              // only the busy-abandon path sets it
     r->hound_active  = s_hound_active;
     r->hound_tone_hz = s_hound_tone_hz;
+    r->busy_with[0]  = '\0';            // only the busy-abandon path sets it
     return k;
 }
 
@@ -1560,6 +1567,46 @@ static int resume_record_find(const char *call)
         return (now - s_resume[i].at <= QSO_RESUME_WINDOW_SEC) ? i : -1;
     }
     return -1;
+}
+
+int ft8_qso_recall_list(ft8_qso_recall_t *out, int max)
+{
+    if (!out || max <= 0) return 0;
+    const int64_t now = (int64_t)time(NULL);
+    int n = 0;
+    lock();
+    for (int i = 0; i < QSO_RESUME_MAX && n < max; i++) {
+        const resume_rec_t *r = &s_resume[i];
+        if (!r->call[0] || !r->recall) continue;
+        int left = (int)(QSO_RESUME_WINDOW_SEC - (now - r->at));
+        if (left <= 0) continue;
+        /* Bounded copy, not snprintf: GCC on the P4 build flags "%s" of a
+         * PSRAM struct member as a -Werror=format-truncation. */
+        size_t L = strnlen(r->call, sizeof r->call);
+        if (L >= sizeof out[n].call) L = sizeof out[n].call - 1;
+        memcpy(out[n].call, r->call, L);
+        out[n].call[L] = '\0';
+        out[n].secs_left = left;
+        n++;
+    }
+    unlock();
+    return n;
+}
+
+int ft8_qso_recall_cancel(const char *call)
+{
+    int n = 0;
+    lock();
+    for (int i = 0; i < QSO_RESUME_MAX; i++) {
+        resume_rec_t *r = &s_resume[i];
+        if (!r->call[0] || !r->recall) continue;
+        if (call && call[0] && strcasecmp(r->call, call) != 0) continue;
+        ESP_LOGI(TAG, "resume: recall of %s cancelled by the operator", r->call);
+        r->call[0] = '\0';
+        n++;
+    }
+    unlock();
+    return n;
 }
 
 // Forget `call`'s record, if any. Caller holds lock().
@@ -1644,6 +1691,13 @@ static int resume_target_free_heard(int64_t slot_sec)
         if (strcmp(t2, snap[i].call) != 0) continue;
         if (strcmp(rest, "73") == 0 || strcmp(rest, "RR73") == 0 ||
             strcmp(rest, "RRR") == 0) return k;
+        // Now working somebody NEW: the QSO we were dropped for has ended,
+        // whether or not its sign-off was decoded (#27.2).
+        if (s_resume[k].busy_with[0] && strcmp(t1, s_resume[k].busy_with) != 0) {
+            ESP_LOGI(TAG, "resume: %s moved on from %s to %s - their QSO is over",
+                     snap[i].call, s_resume[k].busy_with, t1);
+            return k;
+        }
     }
     return -1;
 }
@@ -3971,7 +4025,18 @@ static void ft8_qso_advance_body(int64_t slot_sec)
     // in every single slot - that is what a Fox IS - so this would fire
     // immediately on every pounce. Being ignored while it works its queue is
     // the normal hound experience, and the ordinary miss/timeout path handles it.
-    if (!found && !from_cq && target[0] && !s_hound_active &&
+    /* "Keep calling while busy" (issue #30): for the operator's OWN pounce,
+     * skip the abandon and let the ordinary miss/timeout path run, as WSJT-X
+     * keeps calling while Enable TX is lit. The robot and Auto-work-pileup
+     * picked the target off a list, so they always move on. */
+    bool keep_calling = false;
+    {
+        lock();
+        bool picked_by_list = s_robot_started || s_pileup_active;
+        unlock();
+        keep_calling = !picked_by_list && settings_get_ft8_keep_calling_busy();
+    }
+    if (!found && !from_cq && target[0] && !s_hound_active && !keep_calling &&
         (st == FT8_QSO_WAIT_RPT || st == FT8_QSO_WAIT_ROGER || st == FT8_QSO_WAIT_RR73)) {
         char with[FT8_CALL_MAX_LEN] = {0};
         if (partner_busy_with(target, with, sizeof with)) {
@@ -3994,7 +4059,10 @@ static void ft8_qso_advance_body(int64_t slot_sec)
              * later, and nothing answered. The timeout and abort paths have
              * always saved; this one was added later without it. */
             int rk = resume_record_save_locked();
-            if (rk >= 0) s_resume[rk].recall = true;
+            if (rk >= 0) {
+                s_resume[rk].recall = true;
+                snprintf(s_resume[rk].busy_with, sizeof s_resume[rk].busy_with, "%s", with);
+            }
             s_state         = FT8_QSO_IDLE;
             s_target[0]     = '\0';
             s_have_cur      = false;

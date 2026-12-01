@@ -63,21 +63,23 @@ row: K9ZZ EN52   -07   2138 Hz
 row: W1AW FN31   -12   1406 Hz   <- the row you picked
 row: SV1ENG JN37 -09   1869 Hz
 row: TX1: W1AW OZ1LAV JO45
-buttons: Cancel!, Auto Pounce, Transmit+
+buttons: Cancel!, Work station, Send once+
 note: dim | drag up or down the list to move the highlight before you lift your finger
-note: amber | Transmit sends this message once; Auto Pounce runs the whole exchange for you
+note: amber | Send once sends this message once; Work station runs the whole exchange for you
 ```
 
-- **Transmit** (green) — send this one message on the next correct slot
-- **Auto Pounce** (blue) — handle the entire exchange automatically (TX1 -> wait for report -> TX2 -> wait for RR73 -> TX3 73)
+- **Send once** (green) — send this one message on the next correct slot
+- **Work station** (blue) — handle the entire exchange automatically (TX1 -> wait for report -> TX2 -> wait for RR73 -> TX3 73)
+
+Up to v2.2.0 the buttons were called **Transmit** and **Auto Pounce** *(renamed for Dan AD8LV)*. The line under the message says which audio tone and which time window the message goes out in. **Next slot in ~N s** is the time until that window, if you press now.
 - **▲ / ▼ Nudge** — move the target to the row above or below, without closing the modal and redoing the selection gesture
 - **Cancel** — abort
 
-**Transmit is intelligent (v1.3.0)** — it builds the correct *next* message from what that station last sent, exactly like a WSJT-X double-click: their CQ -> your grid (or your report, with Skip TX1 on), their grid -> your report, their report -> `R`+your report, their `R`-report -> `RR73`, their `RR73`/`73` -> `73`. You can run a whole QSO one Transmit tap at a time — and sending the closing `RR73`/`73` **logs the QSO to ADIF** just like an automatic contact. Auto Pounce is offered on every message except the closing `RR73`/`73` — so you can take over a half-finished exchange and hand the rest to the sequencer, not only start one from scratch. On a closing row there is nothing left to sequence, so it offers Transmit only (and sending it still logs the QSO).
+**Send once is intelligent (v1.3.0)** — it builds the correct *next* message from what that station last sent, exactly like a WSJT-X double-click: their CQ -> your grid (or your report, with Skip TX1 on), their grid -> your report, their report -> `R`+your report, their `R`-report -> `RR73`, their `RR73`/`73` -> `73`. You can run a whole QSO one Send once tap at a time — and sending the closing `RR73`/`73` **logs the QSO to ADIF** just like an automatic contact. Work station is offered on every message except the closing `RR73`/`73` — so you can take over a half-finished exchange and hand the rest to the sequencer, not only start one from scratch. On a closing row there is nothing left to sequence, so it offers Send once only (and sending it still logs the QSO).
 
 **A quick tap is enough** — you do not need to hold a row before releasing. Hold-and-drag still works for selecting across rows in a busy list.
 
-**Tap to Auto-work (skip the confirm window).** With **Tap to Auto-work** ticked in the Options modal, a tap on a decode starts Auto Pounce at once — no Confirm FT8 Transmission window. Use it when you want to answer a station in the very next slot. A closing `RR73`/`73` row still opens the window. Off by default.
+**Tap to Auto-work (skip the confirm window).** With **Tap to Auto-work** ticked in the Options modal, a tap on a decode starts Work station at once — no Confirm FT8 Transmission window. Use it when you want to answer a station in the very next slot. A closing `RR73`/`73` row still opens the window. Off by default.
 
 The reply follows **correct FT8/FT4 parity** — if you're replying to an even slot, you transmit on the odd slot, and vice versa. For FT4 the countdown timer correctly counts down in 7.5-second slot increments, not 15-second FT8 ones.
 
@@ -231,7 +233,7 @@ countdown behaviour was caught by Gyula HA3HZ.*
 your CQ with a **report** instead of a grid — common from operators who already know
 they have you — the reply acknowledges it with `R` plus your report and waits for
 `RR73`, rather than sending another bare report and losing a cycle. Reported by
-Gyula HA3HZ, who saw it twice. Tapping **Transmit** by hand always did the right
+Gyula HA3HZ, who saw it twice. Tapping **Send once** by hand always did the right
 thing here; it was only the automatic run that was a rung behind.
 
 **A busy pick is abandoned, not waited for** (Roy KI0ER, Gyula HA3HZ): when the station the robot picked engages a third station, the robot **moves on to a different CQ caller** instead of idling through someone else's QSO. A pounce of your own is treated the same way. No grey-list strike: busy is not unresponsive.
@@ -281,7 +283,7 @@ Each of these says on screen why it stood down.
 
 ⚠️ **For practice only** — no real stations involved, radio never keys up. Since v1.3.0 the simulator needs **no QMX connected at all** — no radio, no antenna, zero RF.
 
-Enable **FT8 Simulation Mode** in the settings drawer to practice everything: manual step-by-step Transmit, Auto Pounce, CQ-runs, pileups, and Field Day exchanges. Useful for:
+Enable **FT8 Simulation Mode** in the settings drawer to practice everything: manual step-by-step Send once, Work station, CQ-runs, pileups, and Field Day exchanges. Useful for:
 
 - Learning the full FT8 exchange sequence
 - Testing your setup without risking interference
@@ -347,10 +349,17 @@ on the band during a DXpedition and a courtesy `73` there is just clutter. The
 contact is complete, and logged, on the Fox's `RR73`.
 
 **How a Fox is recognised — and where it trusts you instead.** For anything it does
-*by itself*, the Tab5 is strict: not frequency alone (plenty of ordinary stations
-work below 1000 Hz) but a station down there visibly working a **queue** — several
-different callsigns inside a few minutes, a pattern nothing else on the band
-produces. Until it has seen that, automatic mode will not call anything a Fox.
+*by itself* (the Guided hint, Automatic mode, and the robot's choice of whom not
+to answer), the Tab5 is strict. A station counts as a Fox only when it is below
+1000 Hz, is working a **queue** of different callsigns, **and** has sent the Fox's
+own two-in-one message, `K1AA RR73; K2BB <FOX> -12`, in the last 10 minutes. Only
+a WSJT-X Fox sends that message, and it sends it whenever two or more hounds wait.
+A busy ordinary station low in the passband no longer counts *(Dan AD8LV: on
+7.074 MHz the queue test alone flagged two ordinary stations)*.
+
+When a Fox answers you inside that two-in-one message, the Tab5 reads the part
+addressed to you. Before, the message was shown as coming from a station called
+`RR73;`, and the report to you was not recognised *(Dan AD8LV)*.
 
 **A tap from you needs no such evidence.** While Fox/Hound is enabled, tapping any
 station in the Fox region runs the Fox/Hound exchange, because enabling the mode is
@@ -360,7 +369,7 @@ tick works. The machine is deliberately more cautious than you are.
 The catch is leaving the mode on after the DXpedition has finished: a tap at an
 ordinary station low in the passband would then QSY onto their frequency and skip
 your `73`. So the transmit-confirmation window **tells you before you commit** —
-it adds a line reading *"as HOUND — will QSY onto 500 Hz, no 73 sent"* whenever
+it adds a line reading *"Fox/Hound: your R-report moves to 500 Hz, no 73 sent"* whenever
 Fox/Hound rules are about to apply. If you see that on a station you did not think
 was a DXpedition, set Fox/Hound back to **Off**.
 
@@ -504,12 +513,20 @@ On a crowded band several stations answer the same CQ and the caller works one o
 **The station is remembered for 5 minutes.** Up to four dropped stations are kept at a time; the oldest is given up first. While the Tab5 is idle or calling CQ:
 
 - if the station answers **you**, the QSO continues where it stopped;
-- if the station sends `73`, `RR73` or `RRR` to the other station, or calls CQ, the Tab5 **transmits** your last message to it again, once per drop.
+- if the station sends `73`, `RR73` or `RRR` to the other station, calls CQ, or starts working a **different** station, the Tab5 **transmits** your last message to it again, once per drop. The last one matters because a sign-off is often not decoded: the DX sends `RR73` once *(Dan AD8LV)*.
 
 !!! warning "The Tab5 can transmit up to 5 minutes after your last tap"
-    A remembered station is called again without a new tap from you.
-    Nothing on the screen shows that a station is remembered, and there is
-    no control to cancel a remembered station.
+    A remembered station is called again without a new tap from you. In the
+    browser, the FT8 page lists remembered stations under the override row as
+    `Will call again if free: TO9W 4:10 ✕`; click a station to cancel its
+    re-call. The Tab5 screen does not show them.
+
+**Keep calling while the station is busy** (Options, off by default). With it on,
+your own pounce does not stop when the station works somebody else: it keeps
+calling every cycle, as WSJT-X does while Enable TX is on, until the normal
+timeout. In a pile-up that is how a weak station gets through, because the DX
+picks from whoever is calling when the last QSO ends. Auto-answer and Auto-work
+pileup always move on, because they chose the station from a list *(Dan AD8LV)*.
 
 If you tap the same station again inside the 5 minutes, the exchange continues from where it stopped instead of starting from your grid. With Fox/Hound enabled, if the station's Fox/Hound status has changed since the drop, the exchange starts afresh.
 

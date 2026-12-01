@@ -144,6 +144,13 @@ ftx_message_rc_t ftx_message_encode_nonstd(ftx_message_t* msg, ftx_callsign_hash
 /// Section must match one of the 86 standard ARRL/RAC section abbreviations.
 ftx_message_rc_t ftx_message_encode_arrl_fd(ftx_message_t* msg, ftx_callsign_hash_interface_t* hash_if, const char* call_to, const char* call_de, const char* extra);
 
+/// Pack Type 0.1 (DXpedition / Fox) message "c1 RR73; c2 <c3> rpt": RR73 to
+/// hound c1 and report \a report_db (even, -30..+32) to hound c2, from Fox c3
+/// (sent as a 10-bit hash). Not reachable from ftx_message_encode(): the Tab5
+/// is a hound only and never transmits this. Used by the bench phantom Fox so
+/// the Fox form crosses the real decoder (issue #31).
+ftx_message_rc_t ftx_message_encode_dxped(ftx_message_t* msg, ftx_callsign_hash_interface_t* hash_if, const char* call1, const char* call2, const char* call_fox, int report_db);
+
 /// Pack plain text, up to 13 characters
 ftx_message_rc_t ftx_message_encode_free(ftx_message_t* msg, const char* text);
 ftx_message_rc_t ftx_message_encode_telemetry(ftx_message_t* msg, const uint8_t* telemetry);

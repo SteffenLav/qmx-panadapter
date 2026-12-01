@@ -35,6 +35,7 @@ static lv_obj_t *s_cb_cq_show_others = NULL;
 static lv_obj_t *s_cb_hide_worked   = NULL;  // hide worked-before rows outright (Randy N4OPI)
 static lv_obj_t *s_cb_skip_directed = NULL;  // robot: pass over a CQ aimed elsewhere (Randy N4OPI)
 static lv_obj_t *s_cb_tap_auto     = NULL;  // a row tap starts the auto QSO, no Confirm window
+static lv_obj_t *s_cb_keep_calling = NULL;  // own pounce keeps calling a busy station (#30)
 static lv_obj_t *s_cb_skip_tx1      = NULL;  // pounce: skip grid, send report first
 static lv_obj_t *s_cb_robot         = NULL;  // auto-answer enable
 static lv_obj_t *s_dd_robot_pri     = NULL;  // priority dropdown
@@ -132,6 +133,7 @@ static void save_btn_cb(lv_event_t *e)
     f.hide_worked_before = lv_obj_has_state(s_cb_hide_worked, LV_STATE_CHECKED);
     f.robot_skip_directed_cq = lv_obj_has_state(s_cb_skip_directed, LV_STATE_CHECKED);
     f.tap_auto_work      = lv_obj_has_state(s_cb_tap_auto, LV_STATE_CHECKED);
+    f.keep_calling_busy  = lv_obj_has_state(s_cb_keep_calling, LV_STATE_CHECKED);
     f.skip_tx1           = lv_obj_has_state(s_cb_skip_tx1, LV_STATE_CHECKED);
     f.robot_en           = lv_obj_has_state(s_cb_robot, LV_STATE_CHECKED);
     f.robot_priority     = (uint8_t)lv_dropdown_get_selected(s_dd_robot_pri);
@@ -673,6 +675,19 @@ static void modal_build(void)
     lv_obj_set_style_text_color(s_dd_hound, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
     lv_obj_add_event_cb(s_dd_hound, robot_pri_dropdown_open_cb, LV_EVENT_CLICKED, NULL);
 
+    /* "Keep calling if busy" (issue #30, Dan AD8LV). Every row of both
+     * columns is taken, so it shares the Fox/Hound row: the label and its
+     * 200 px dropdown end near x=350, and the right column starts at
+     * RIGHT_COL_X. Same row pitch (654) as "Tap to Auto-work" opposite. */
+    {
+        lv_obj_t *lbl_keep;
+        s_cb_keep_calling = make_labeled_checkbox(panel, "Keep calling if busy", 380, 654, &lbl_keep);
+        lv_obj_set_style_text_color(lbl_keep, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
+        lv_obj_update_layout(panel);
+        ESP_LOGI("ft8_filt", "keep-calling label x=%d w=%d (right column at %d)",
+                 (int)lv_obj_get_x(lbl_keep), (int)lv_obj_get_width(lbl_keep), RIGHT_COL_X);
+    }
+
 
     // --- Save / Cancel / Sync Time on the right edge, stacked at the top.
     // Same placement as the Waveshare P4 port: Save lines up with the first
@@ -776,6 +791,7 @@ void ft8_filter_modal_show(void)
     apply_checkbox_state(s_cb_hide_worked, f->hide_worked_before);
     apply_checkbox_state(s_cb_skip_directed, f->robot_skip_directed_cq);
     apply_checkbox_state(s_cb_tap_auto, f->tap_auto_work);
+    apply_checkbox_state(s_cb_keep_calling, f->keep_calling_busy);
     apply_checkbox_state(s_cb_skip_tx1, f->skip_tx1);
     apply_checkbox_state(s_cb_robot, f->robot_en);
     lv_dropdown_set_selected(s_dd_robot_pri,

@@ -294,6 +294,15 @@ typedef struct {
      * second tap and can lose the slot. The closing 73 still opens the
      * window: there is no exchange left to automate. */
     bool    tap_auto_work;
+    /* --- Keep calling a station that is busy with someone else (issue #30,
+     * Dan AD8LV, 2026-12-01), for the operator's OWN pounces. Off = today's
+     * busy-abandon + 5-minute recall. On = keep calling every cycle as WSJT-X
+     * does while Enable TX is lit, until the ordinary timeout; in a pile that
+     * is the only thing that gets a weak station through, because the DX
+     * picks from whoever is calling when they finish. The robot and
+     * Auto-work-pileup keep moving on: they chose the target off a list.
+     * Appended - an old NVS blob reads back 0 (off). */
+    bool    keep_calling_busy;
 } ft8_filters_t;
 
 // Power calibration ("Calibrate Power" WSPR-drawer button, main/ui/
@@ -1207,6 +1216,7 @@ void settings_set_onboarded(bool v);
 void settings_set_ft8_filters(const ft8_filters_t *f);
 /* Narrow accessor for the row-tap path (taskLVGL) - see settings_get_ft8_skip_tx1(). */
 bool settings_get_ft8_tap_auto_work(void);
+bool settings_get_ft8_keep_calling_busy(void);   // narrow, issue #30
 bool settings_get_ft8_skip_tx1(void);     // narrow: ft8_filters.skip_tx1, read on taskLVGL
 /* FT8/FT4 BAND HOPPING (T220) kill switch. It was 0 for v2.1.2 (operator,
  * 2026-11-26: release everything "except the band hopping"). Back to 1 on
