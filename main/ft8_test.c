@@ -5956,8 +5956,13 @@ bool ft8_synth_and_decode_at(const ftx_message_t *msg, float tone_hz,
         ftx_message_t dec_msg;
         ftx_decode_status_t st;
         if (!ftx_decode_candidate(&mon->wf, &cands[i], FT8_LDPC_MAX_ITERS, &dec_msg, &st)) continue;
-        ftx_message_offsets_t off;
-        if (ftx_message_decode(&dec_msg, ft8_hash_if(), out_text, &off) != FTX_MESSAGE_RC_OK) continue;
+        /* The live receive path's unpack rules (ft8_wsjtx.c), not ft8_lib's
+         * alone: ftx_message_decode() has no Fox/Hound compound unpacker, so
+         * the phantom Fox's "c1 RR73; c2 <fox> rpt" failed here (bench1,
+         * 2026-12-01, "synth/decode failed for 'JA3ABC' 'K0FOX' '-12'"). */
+        char unpacked[64];
+        if (!wsx_unpack_payload(dec_msg.payload, ft8_hash_if(), unpacked)) continue;
+        snprintf(out_text, out_len, "%s", unpacked);
 
         if (out_score) *out_score = cands[i].score;
         if (out_snr_db) {

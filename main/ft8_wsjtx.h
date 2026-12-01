@@ -55,6 +55,14 @@ void wsx_decode_late(const int16_t* iwave, const wsx_params_t* p,
 /* -DWSX_PROF builds only: per-stage times to stderr. */
 void wsx_prof_print(void);
 
+/* Unpack a 77-bit payload to text with the SAME rules as wsx_decode_slot():
+ * i3=5, the Fox/Hound compound form (i3=0 n3=1) and everything ft8_lib
+ * knows. ft8_lib's ftx_message_decode() alone has no Fox-form unpacker, so
+ * the FT8 simulation's synth+decode check could not carry it (issue #31).
+ * text must hold 64 bytes. Returns 1 on success. Stores calls in the hash
+ * table by the same rule as the live path (unpack77_save). */
+int wsx_unpack_payload(const uint8_t* payload, ftx_callsign_hash_interface_t* hash_if, char* text);
+
 /* Single pieces, for measurement on another decoder's candidates (see the
  * pieces section in ft8_wsjtx.c). xdt is WSJT-X's DT (signal start - 0.5 s);
  * npasses limits ft8b's metric passes (1..5, 0 = all), maxosd -1 = BP only. */
