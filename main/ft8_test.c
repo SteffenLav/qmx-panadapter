@@ -1139,65 +1139,16 @@ static bool build_monitor_pool(ftx_protocol_t proto)
                      (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
             return false;
         }
-        /* Relocate the STFT window (~15 KB) to PSRAM. monitor_init malloc()s it,
-         * and at <16 KB it lands in scarce INTERNAL RAM (the 16 KB PSRAM-spill
-         * threshold) - across the pool that starves internal heap (main runs at
-         * ~39 KB free in FT8; without this we drop to ~7 KB). The window is
-         * read-only in monitor_process, so PSRAM costs nothing on the hot path.
-         *
-         * ⛔⛔ last_frame MOVES TOO, AND THE LINE THAT USED TO BE HERE WAS
-         * WRONG. It said "last_frame stays internal since it's written every
-         * block" - the reasoning is sound and the outcome was the opposite,
-         * because "internal" on this part is not one kind of memory.
-         *
-         * MEASURED on bench1 2026-10-30 (T133), read off the board rather than
-         * inferred - the slot line carries the pool index and the pool prints
-         * where each buffer landed:
-         *
+        /* The STFT window and last_frame are allocated in PSRAM by
+         * monitor_init() itself since 2026-12-01 (components/ft8_lib/common/
+         * monitor.c, stft_alloc) - this block used to move them afterwards.
+         * The measurement that decided PSRAM (T133, bench1 2026-10-30):
          *     mon 0  last_frame 0x5010c0ac INTERNAL   stft p50 2154 ms
          *     mon 1  last_frame 0x492a79dc PSRAM      stft p50  873 ms
-         *
-         * No overlap at all between the two populations over 11 slots, and
-         * nothing else differs: both windows and both waterfalls are in PSRAM
-         * and timedata/freqdata/fft_work are the same shared pointers on both.
-         *
-         * ⭐ THE ADDRESS IS THE ANSWER. 0x5010c0ac is inside SOC_RTC_DRAM_LOW
-         * 0x50108000 .. 0x50110000 (soc.h) - that is the 32 KB LP/RTC SRAM,
-         * NOT the main L2 DRAM at 0x4ff00000. esp_ptr_internal() calls it
-         * internal and the generic heap hands it out, but reached from the HP
-         * core it is far slower than cached PSRAM - and monitor_process()
-         * memmoves the whole of last_frame twice per block, 93 x 2 x 15360 B
-         * a slot, which is the most memory-bound loop in the decoder.
-         *
-         * So the monitor that WON the internal-RAM lottery was the loser. The
-         * s_shared_fft_work note above records the opposite case (a PSRAM
-         * spill costing 10x) and that is still true of the FFT work area; it
-         * does not generalise to every buffer, and this is the counter-example.
-         *
-         * ⚠ PSRAM, not "L2 DRAM explicitly". L2 might be faster still, but
-         * this board runs at ~30 KB internal free (#65, the .bss audit) and
-         * 873 ms of a 15 s slot needs no help. Same decision the FFT work
-         * area's own comment already argues. Measure before reconsidering.
-         *
-         * ⭐ It also GIVES BACK 15 KB of internal RAM per monitor. Faster and
-         * cheaper in the scarce pool, which is why there is no trade here. */
-        {
-            monitor_t *m = s_mon_pool[i];
-            float *lf = heap_caps_malloc((size_t)m->nfft * sizeof(float),
-                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-            if (lf) {
-                memcpy(lf, m->last_frame, (size_t)m->nfft * sizeof(float));
-                heap_caps_free(m->last_frame);
-                m->last_frame = lf;
-            }
-            float *w = heap_caps_malloc((size_t)m->nfft * sizeof(float),
-                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-            if (w) {
-                memcpy(w, m->window, (size_t)m->nfft * sizeof(float));
-                heap_caps_free(m->window);
-                m->window = w;
-            }
-        }
+         * 0x5010c0ac is the 32 KB LP/RTC SRAM (SOC_RTC_DRAM_LOW), which the
+         * generic heap calls internal but is far slower from the HP core than
+         * cached PSRAM; monitor_process() memmoves last_frame twice per block.
+         * The FFT work area is the opposite case and stays internal (below). */
     }
 
     // Build ONE shared kiss-FFT config in internal SRAM and repoint every
@@ -1278,14 +1229,17 @@ static bool build_monitor_pool(ftx_protocol_t proto)
      * most of what the 2026-10-09 .bss audit recovered, to speed up an FFT that
      * already meets its deadline with 72% of the budget unused. Measure the
      * decode time before ever reconsidering - see project_internal_ram_bss_audit. */
-    size_t int_lblk = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (int_lblk >= fft_work_size) {
-        s_shared_fft_work = heap_caps_malloc(fft_work_size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    }
-    s_shared_fft_internal = (s_shared_fft_work != NULL);
-    if (!s_shared_fft_work) {
-        s_shared_fft_work = heap_caps_malloc(fft_work_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    }
+    /* ⛔⛔ AND NOW NOT EVEN TRIED (2026-12-01). The one time the internal
+     * attempt SUCCEEDS is the worst time for it: FT8 starting early in boot
+     * (simulation mode does not wait for the QMX, so the pool builds at ~9.6 s,
+     * before dsp_init, WiFi and httpd have allocated). Measured on bench1:
+     * "shared FFT scratch: 38676 B in INTERNAL" at 9.6 s, internal free 16.5 KB
+     * at app_main exit, 3.7 KB at httpd start, then an mdns load fault - a
+     * crash loop. The steady state was already PSRAM on ~110 boots, so this
+     * makes every boot what nearly every boot already was. */
+    size_t int_lblk = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);  /* log only */
+    s_shared_fft_work = heap_caps_malloc(fft_work_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_shared_fft_internal = false;
     if (!s_shared_fft_work) {
         ESP_LOGE(TAG, "shared FFT scratch alloc (%u B) failed", (unsigned)fft_work_size);
         return false;
@@ -1507,31 +1461,17 @@ static bool build_alt_monitor(int ai, ftx_protocol_t proto, int primary_samples)
         return false;
     }
 
-    /* ⛔ EVERYTHING monitor_init() MALLOC'D GOES TO PSRAM. Each of these is
-     * under the 16 KB PSRAM-spill threshold at Fast's nfft of 2400, so
-     * left alone they all land in scarce INTERNAL RAM - about 50 KB of it,
-     * on a board that runs at ~30 KB free (#65, and the .bss audit). The
-     * primary pool relocates its window for exactly this reason and shares
-     * the rest; the alternate can share nothing, so it moves all of them.
+    /* The STFT buffers (window, last_frame, timedata, freqdata) come from
+     * PSRAM already - monitor_init() allocates them there (monitor.c,
+     * stft_alloc). Only the FFT work area is moved here: at Fast's nfft of
+     * 2400 it is under the 16 KB PSRAM-spill threshold, so malloc() put it in
+     * scarce internal RAM, and this monitor cannot share the pool's.
      *
      * ⚠ fft_work is REBUILT, not copied: kiss_fftr_alloc() constructs the
      * cfg inside the buffer it is given, and a memcpy of that buffer to a new
      * address is not something kiss_fft promises to survive. */
     {
         monitor_t *m = s_alt_pool[ai];
-        struct { void **p; size_t sz; } mv[] = {
-            { (void **)&m->window,    (size_t)m->nfft * sizeof(float) },
-            { (void **)&m->last_frame,(size_t)m->nfft * sizeof(float) },
-            { (void **)&m->timedata,  (size_t)m->nfft * sizeof(kiss_fft_scalar) },
-            { (void **)&m->freqdata,  ((size_t)m->nfft / 2 + 1) * sizeof(kiss_fft_cpx) },
-        };
-        for (size_t i = 0; i < sizeof(mv) / sizeof(mv[0]); i++) {
-            void *n = heap_caps_malloc(mv[i].sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-            if (!n) continue;           /* leave it where it is - correct, just internal */
-            memcpy(n, *mv[i].p, mv[i].sz);
-            free(*mv[i].p);
-            *mv[i].p = n;
-        }
         size_t ws = 0;
         kiss_fftr_alloc(m->nfft, 0, NULL, &ws);
         void *w = heap_caps_malloc(ws, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

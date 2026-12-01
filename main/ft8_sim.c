@@ -266,12 +266,23 @@ static void build_and_inject(const char *call_to, const char *call_de, const cha
 // every other burst went undetected, so the phantom never answered it).
 // Returns true if it injected (caller then comes back next iteration for the
 // rest of the pool; TX detection runs in between).
+/* When the phantom Fox last scheduled a queue message (time(NULL)). */
+static int64_t s_fox_last_work = 0;
+
 static bool inject_next_idle_cq(int *idx)
 {
     int64_t slot_sec = sim_cur_slot();
     while (*idx < N_PHANTOMS) {
         int i = (*idx)++;
         if (s_phantoms[i].engaged) continue;
+        /* ⛔ ONE MESSAGE PER SLOT. The Fox's queue message lands at a slot
+         * start and this idle CQ ~10 s later, before the next end-of-slot
+         * tick - so the decode table only ever showed the CQ and the Fox
+         * detector never saw the queue (bench1, 2026-12-01: compound messages
+         * decoded, no "Fox seen" in 200 s; an earlier boot's timing happened
+         * to work). A real station cannot send twice in one slot, and a Fox
+         * working its queue does not CQ. */
+        if (s_phantoms[i].is_fox && time(NULL) - s_fox_last_work < 30) continue;
         level_drift(&s_phantoms[i]);
         build_and_inject("CQ", s_phantoms[i].call, s_phantoms[i].grid, false,
                          s_phantoms[i].tone_hz, s_phantoms[i].level_db, slot_sec);
@@ -861,14 +872,13 @@ static void ft8_sim_task(void *arg)
         // called it - so detection could never fire first, and the one station that
         // DID get identified as a Fox was a phantom at 700 Hz that simply calls CQ.
         {
-            static int64_t last_fox_work = 0;
             int64_t nowq = time(NULL);
             for (int i = 0; i < N_PHANTOMS; i++) {
                 ft8_sim_phantom_t *fx = &s_phantoms[i];
                 if (!fx->is_fox || fx->engaged || fx->pend_active) continue;
                 // Every other slot (30 s), which is the Fox's own parity.
-                if (nowq - last_fox_work < 30) continue;
-                last_fox_work = nowq;
+                if (nowq - s_fox_last_work < 30) continue;
+                s_fox_last_work = nowq;
                 static int qn = 0;
                 const int nq = (int)(sizeof(s_fox_queue) / sizeof(s_fox_queue[0]));
                 const char *victim = s_fox_queue[qn++ % nq];

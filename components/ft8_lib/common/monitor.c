@@ -5,6 +5,43 @@
 #include <ft8/debug.h>
 
 #include <stdlib.h>
+#include <string.h>
+
+/* ⛔ THE STFT BUFFERS ARE ALLOCATED IN PSRAM ON THE TAB5, NOT RELOCATED AFTER.
+ *
+ * window, last_frame, timedata and freqdata are nfft floats each - 15 KB at
+ * FT8's nfft of 3840 - which is under CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL
+ * (16 KB), so plain malloc() put all four in scarce INTERNAL RAM: ~60 KB per
+ * monitor. The decode pool and the alternate monitor moved them to PSRAM
+ * afterwards, but monitor_init() still took the 60 KB first, and two monitors
+ * never moved theirs at all: the FD end-to-end self-test at boot and
+ * ft8_synth_and_decode_at() (every FT8-simulation phantom message).
+ *
+ * Measured on bench1, 2026-12-01: with one of those alive while WiFi came up,
+ * internal free at "httpd + ws start" fell from ~44 KB to ~3 KB, sys_evt and
+ * mdns allocations failed, and the board crash-looped (abort in
+ * lock_init_generic in `spots`, a load fault in `mdns`). Every boot into the
+ * FT8 page with simulation on did it; ~1 in 10 Panadapter boots did it when
+ * the boot self-test overlapped got-IP.
+ *
+ * PSRAM is not a speed cost here: last_frame measured FASTER in PSRAM than in
+ * the RTC DRAM the generic heap can hand out (873 vs 2154 ms STFT p50, bench1
+ * 2026-10-30, T133 - see build_monitor_pool() in main/ft8_test.c), and window
+ * is read-only. The FFT work area is NOT moved here: the pool builds a shared
+ * internal one on purpose (a PSRAM FFT work area costs ~10x), and at nfft 3840
+ * it is over 16 KB, so malloc() already placed it as before.
+ *
+ * Falls back to malloc() if PSRAM is short, so a failure is never new. */
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+static void* stft_alloc(size_t n)
+{
+    void* p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : malloc(n);
+}
+#else
+#define stft_alloc(n) malloc(n)
+#endif
 
 static float hann_i(int i, int N)
 {
@@ -69,7 +106,7 @@ void monitor_init(monitor_t* me, const monitor_config_t* cfg)
     me->fft_norm = 2.0f / me->nfft;
     // const int len_window = 1.8f * me->block_size; // hand-picked and optimized
 
-    me->window = (float*)malloc(me->nfft * sizeof(me->window[0]));
+    me->window = (float*)stft_alloc(me->nfft * sizeof(me->window[0]));
     /* Every allocation here can fail on the Tab5 (PSRAM can be nearly full
      * while another page still holds its buffers), so nothing may be written
      * through a NULL. The caller checks the pointers - see
@@ -82,10 +119,12 @@ void monitor_init(monitor_t* me, const monitor_config_t* cfg)
         // me->window[i] = hamming_i(i, me->nfft);
         // me->window[i] = (i < len_window) ? hann_i(i, len_window) : 0;
     }
-    me->last_frame = (float*)calloc(me->nfft, sizeof(me->last_frame[0]));
+    me->last_frame = (float*)stft_alloc((size_t)me->nfft * sizeof(me->last_frame[0]));
+    if (me->last_frame)
+        memset(me->last_frame, 0, (size_t)me->nfft * sizeof(me->last_frame[0]));
     /* Off the stack - see the note in monitor.h. */
-    me->timedata = (kiss_fft_scalar*)malloc((size_t)me->nfft * sizeof(me->timedata[0]));
-    me->freqdata = (kiss_fft_cpx*)malloc(((size_t)me->nfft / 2 + 1) * sizeof(me->freqdata[0]));
+    me->timedata = (kiss_fft_scalar*)stft_alloc((size_t)me->nfft * sizeof(me->timedata[0]));
+    me->freqdata = (kiss_fft_cpx*)stft_alloc(((size_t)me->nfft / 2 + 1) * sizeof(me->freqdata[0]));
 
     LOG(LOG_INFO, "Block size = %d\n", me->block_size);
     LOG(LOG_INFO, "Subblock size = %d\n", me->subblock_size);
