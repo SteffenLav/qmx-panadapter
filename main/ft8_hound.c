@@ -144,6 +144,16 @@ static bool msg_to_de(const char *t, char *to, size_t to_sz, char *de, size_t de
     if (l1 == 0 || l1 >= to_sz || l2 == 0 || l2 >= de_sz) return false;
     memcpy(to, t, l1); to[l1] = '\0';
     memcpy(de, sp1 + 1, l2); de[l2] = '\0';
+    /* A hashed call arrives as "<TO9W>"; the row is keyed on the bare call
+     * (ft8_screen_extract_call strips the brackets). Without this the
+     * sender check below never matched a hashed sender - and a Fox's
+     * compound message, stored as "K2BB <TO9W> +03", is always hashed
+     * (issue #31). */
+    size_t l = strlen(de);
+    if (l >= 2 && de[0] == '<' && de[l - 1] == '>') {
+        memmove(de, de + 1, l - 2);
+        de[l - 2] = '\0';
+    }
     return true;
 }
 

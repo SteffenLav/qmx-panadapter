@@ -31,6 +31,7 @@
 #include "ft8_robot.h"   // ft8_band_change_stand_down also stands the robot down
 #include "ft8_pileup.h"
 #include "ft8_greylist.h"
+#include "ft8_hash.h"   // ft8_hash_seed() - the target's hash, issue #31
 #include "ft8_hound.h"  // Fox/Hound (DXpedition) rules - see the s_hound_active notes
 #include "ft8_tx.h"
 #include "ft8_test.h"   // ft8_op_mode_get()/ft8_op_mode_protocol() - sub-mode, for ADIF MODE
@@ -1487,6 +1488,12 @@ typedef struct {
      * leaves it false: a station that never answered is not re-called just
      * because it went on to work others. */
     bool             recall;
+    /* Fox/Hound state (issue #26, Dan AD8LV, 2026-12-01). Not saved before,
+     * so every restored session ran as an ordinary pounce: calls from the
+     * ordinary tone, and the busy-abandon (guarded only by !s_hound_active)
+     * fired on a Fox that is busy by definition. */
+    bool             hound_active;
+    int              hound_tone_hz;
 } resume_rec_t;
 static EXT_RAM_BSS_ATTR resume_rec_t s_resume[QSO_RESUME_MAX];
 
@@ -1538,6 +1545,8 @@ static int resume_record_save_locked(void)
     r->partner_hz = s_partner_freq_hz;
     r->at         = now;
     r->recall     = false;              // only the busy-abandon path sets it
+    r->hound_active  = s_hound_active;
+    r->hound_tone_hz = s_hound_tone_hz;
     return k;
 }
 
@@ -1582,6 +1591,8 @@ static void resume_restore(int k)
     s_from_cq      = r->from_cq;
     s_freq_hz      = r->freq_hz;
     s_partner_freq_hz = r->partner_hz;
+    s_hound_active  = r->hound_active;
+    s_hound_tone_hz = r->hound_tone_hz;
     s_missed_slots = 0;
     s_min_scan_utc = 0;             // partner is audible NOW - scan immediately
     r->call[0]     = '\0';
@@ -1817,12 +1828,44 @@ bool ft8_qso_start(const ft8_tx_request_t *tx1_req, char *err, size_t err_len)
 
     if (!load_my_call(err, err_len)) return false;
 
+    /* Store the target's callsign hash. A Fox sends its own call ONLY as a
+     * 10-bit hash in the compound "c1 RR73; c2 <c3> rpt" form, so if we never
+     * decoded its full call the answer to us read "<...>" and could not be
+     * matched to the station we are calling (issue #31). We know the call:
+     * we are calling it. */
+    ft8_hash_seed(tx1_req->target_call);
+
     // RESUME: re-pouncing a partner we abandoned within the last few minutes
     // continues the exchange where it stopped (re-arms the last message we
     // were sending; their next R-report/RR73/73 advances normally) instead of
     // restarting from TX1 - "just finish QSOs if they get broken up"
     // (operator request 2026-07-16).
     int rk = resume_record_find(tx1_req->target_call);
+    /* ⛔ THE RECORD MUST AGREE WITH THE HOUND DECISION THIS TAP MAKES. This
+     * branch returned before the hound decision below, so a tap that the
+     * confirm dialog announced "as HOUND" restored whatever the record held -
+     * for TO9W an ordinary pounce, which the busy-abandon dropped at once and
+     * saved again: tap, "busy - moving on", idle (issue #26.2, Dan AD8LV,
+     * 2026-12-01). The F/H exchange and the ordinary ladder are different
+     * state machines, so a record of the other kind cannot be continued -
+     * forget it and start the exchange fresh. Same rule as the dialog
+     * (ft8_tx_modal) and the fresh start: hound enabled, tone below the Fox
+     * limit. */
+    if (rk >= 0) {
+        int  hz_now    = partner_tone_hz(tx1_req->target_call);
+        bool hound_now = ft8_hound_enabled(ft8_hound_mode()) &&
+                         hz_now > 0 && hz_now < FT8_HOUND_FOX_MAX_HZ;
+        if (hound_now != s_resume[rk].hound_active) {
+            ESP_LOGI(TAG, "resume (manual): %s record is %s, this start is %s - "
+                          "starting afresh", tx1_req->target_call,
+                     s_resume[rk].hound_active ? "hound" : "ordinary",
+                     hound_now ? "hound" : "ordinary");
+            lock();
+            resume_record_drop_locked(tx1_req->target_call);
+            unlock();
+            rk = -1;
+        }
+    }
     if (rk >= 0) {
         char who[FT8_CALL_MAX_LEN];
         strncpy(who, s_resume[rk].call, sizeof(who) - 1);

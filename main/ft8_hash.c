@@ -142,7 +142,7 @@ void ft8_hash_seed(const char *callsign)
         return;
     }
     hash_save(callsign, n22);
-    ESP_LOGI(TAG, "seeded own call '%s' (n22=%lu)", callsign, (unsigned long)n22);
+    ESP_LOGI(TAG, "seeded call '%s' (n22=%lu)", callsign, (unsigned long)n22);
 }
 
 // ---------------------------------------------------------------------------

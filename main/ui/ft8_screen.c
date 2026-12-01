@@ -17,6 +17,7 @@
 #include "ft8_hop.h"     // ft8_slot_dial() - the band a decode was heard on
 #include "cat/cat.h"     // cat_get_frequency() - the current band
 #include "adif/adif_log.h" // adif_log_band_for_freq()
+#include "ft8_dxped.h"     // Fox/Hound "c1 RR73; c2 <c3> rpt" - issue #31
 
 static const char *TAG = "ft8_screen";
 
@@ -116,6 +117,22 @@ static bool token_has_digit(const char *t, size_t len)
 
 bool ft8_screen_extract_call(const char *msg, char *out_call, size_t cap)
 {
+    // Fox/Hound compound "c1 RR73; c2 <c3> rpt": the sender is c3, the fourth
+    // token. Taking the second made a station called "RR73;" (issue #31).
+    // An unresolved "<...>" becomes "...", the same as in an ordinary message.
+    {
+        char c3[FT8_CALL_MAX_LEN + 2];
+        if (ft8_dxped_split(msg, NULL, 0, NULL, 0, c3, sizeof c3, NULL, 0)) {
+            size_t l = strlen(c3);
+            if (l >= 2 && c3[0] == '<' && c3[l - 1] == '>') {
+                memmove(c3, c3 + 1, l - 2);
+                c3[l - 2] = '\0';
+            }
+            if (!c3[0]) return false;
+            snprintf(out_call, cap, "%s", c3);
+            return true;
+        }
+    }
     // Locate token starts/lengths for up to 3 tokens.
     const char *t[3] = {NULL, NULL, NULL};
     size_t      len[3] = {0, 0, 0};
@@ -267,6 +284,21 @@ void ft8_screen_record_decode(const char *text,
     if (!ft8_screen_slot_is_current(utc_sec)) {
         ESP_LOGI(TAG, "late decode from before the band/mode change dropped: '%s'", text);
         return;
+    }
+    /* Fox/Hound compound "c1 RR73; c2 <c3> rpt" (issue #31): store it as the
+     * ONE ordinary message that matters to us, so every reader of last_text
+     * (the QSO scan, the fox detector, the "calling me" flag, the web list)
+     * sees "<to> <de> <rest>" from the Fox. The half addressed to us wins;
+     * otherwise the report half. The raw text is in the log line below. */
+    char norm[FT8_TEXT_MAX_LEN];
+    if (strstr(text, "RR73; ")) {
+        char me[16];
+        settings_get_my_callsign(me, sizeof me);
+        for (char *q = me; *q; q++) if (*q >= 'a' && *q <= 'z') *q -= 32;
+        if (ft8_dxped_normalise(text, me, norm, sizeof norm)) {
+            ESP_LOGI(TAG, "Fox/Hound compound '%s' -> '%s'", text, norm);
+            text = norm;
+        }
     }
     if (!ft8_screen_extract_call(text, call, sizeof(call))) {
         return;

@@ -5733,7 +5733,7 @@ void ft8_screen_view_init(lv_obj_t *parent)
     lv_obj_add_style(hdr, &s_style_header, 0);
     lv_obj_clear_flag(hdr, LV_OBJ_FLAG_SCROLLABLE);
 
-    struct { const char *t; int x; int w; lv_text_align_t a; } cols[10] = {
+    struct { const char *t; int x; int w; lv_text_align_t a; } cols[] = {
         { "SL",      COL_SLOT_X,    COL_SLOT_W,    LV_TEXT_ALIGN_LEFT  },
         { "CALL",    COL_CALL_X,    COL_CALL_W,    LV_TEXT_ALIGN_LEFT  },
         { "MESSAGE", COL_TEXT_X,    COL_MSG_W,     LV_TEXT_ALIGN_LEFT  },
@@ -5744,7 +5744,7 @@ void ft8_screen_view_init(lv_obj_t *parent)
         { "KM",      COL_KM_X,      COL_KM_W,      LV_TEXT_ALIGN_RIGHT },
         { "AGE",     COL_AGE_X,     COL_AGE_W,     LV_TEXT_ALIGN_RIGHT },
     };
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < (int)(sizeof cols / sizeof cols[0]); i++) {  // was 10 for 9 columns: a NULL-text label
         lv_obj_t *lbl = lv_label_create(hdr);
         lv_obj_add_style(lbl, &s_style_header_label, 0);
         lv_label_set_text(lbl, cols[i].t);

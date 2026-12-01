@@ -83,7 +83,7 @@ The reply follows **correct FT8/FT4 parity** — if you're replying to an even s
 
 **Skip TX1 (faster pounce).** With **Skip TX1** enabled in the Options modal, pouncing a station opens with your signal report straight away instead of the grid exchange — saving one round trip. If the station has already dropped out of the decode list, it falls back to the normal grid exchange automatically.
 
-**If your target is working someone else**, the panadapter holds instead of keying up over their exchange — the status shows "working *call* - waiting" with a **TAP TO CANCEL** line. Waiting costs nothing (a hold doesn't count toward the timeout), but if you'd rather move on, tap the status to cancel the pounce and pick a different station; the abandoned exchange stays resumable for a few minutes via the resume prompt.
+**If your target is working someone else**, the Tab5 stops calling and goes idle. The status line shows `<call> busy with <other> - moving on`, and the next decode count replaces it. The station is remembered for 5 minutes: if it answers you, signs off with the other station, or calls CQ, the Tab5 calls it again by itself. See [Waiting for a busy station](#waiting-for-a-busy-station).
 
 #### Working a pile-up
 
@@ -159,7 +159,7 @@ colour is the quickest read; the text says which station and which tone.
 | **Red** | `TRANSMITTING: <message>` | A burst is going out, with your audio tone on its own line. Tap to abort. |
 | **Amber** | `TX armed: <message>` then `nnnn Hz -> EVEN/ODD, ~Ns` | Waiting for the slot. Tap to cancel. |
 | **Red-orange** | `FREQ BUSY` | Your tone is occupied (+/-50 Hz guard), and the warning names the frequency. During a CQ run this self-heals - the next cycle hops to the nearest clear tone. Mid-exchange, move it yourself with the TX tone control. |
-| **Amber** | `working <call> - waiting` + `TAP TO CANCEL` | The station you are calling is mid-exchange with somebody else. Nothing transmits until they sign off or call CQ again. |
+| — | `<call> busy with <other> - moving on` | The station you called is working somebody else. The pounce is dropped and nothing is armed, but the station is remembered for 5 minutes and can be called again automatically (see [Waiting for a busy station](#waiting-for-a-busy-station)). |
 | **Green** | QSO complete | |
 | **Orange** | QSO timed out | Tap to clear. |
 | **Dim white** | capturing / decoding / symbol count | The engine's own status, passed through. Nothing is armed. |
@@ -234,7 +234,7 @@ they have you — the reply acknowledges it with `R` plus your report and waits 
 Gyula HA3HZ, who saw it twice. Tapping **Transmit** by hand always did the right
 thing here; it was only the automatic run that was a rung behind.
 
-**A busy pick is abandoned, not waited for** (Roy KI0ER's reasoning adopted verbatim): when *you* pounce on a station that turns out to be mid-QSO with someone else, the Tab5 politely holds — a deliberate pounce means you want *that* station. But the robot picked its target off a list, so when its pick engages a third station the robot **moves on to a different CQ caller** instead of idling through someone else's QSO. No grey-list strike: busy is not unresponsive.
+**A busy pick is abandoned, not waited for** (Roy KI0ER, Gyula HA3HZ): when the station the robot picked engages a third station, the robot **moves on to a different CQ caller** instead of idling through someone else's QSO. A pounce of your own is treated the same way. No grey-list strike: busy is not unresponsive.
 
 **A station dropped as busy is not forgotten** *(v2.1.1)*. If it answers you within 5 minutes, the QSO resumes where it stopped. If it signs off with the other station (73, RR73 or RRR) or calls CQ inside those 5 minutes, while you are idle or calling CQ, the Tab5 sends your last message to it again - once per drop. Up to four dropped stations are remembered at a time. A station dropped because it did not answer at all is not called again.
 
@@ -499,20 +499,21 @@ Slot parity is untouched, so moving your tone mid-QSO does not disturb the excha
 
 ### Waiting for a busy station
 
-On a crowded band several stations answer the same CQ and the caller works one of them. If that is not you, the Tab5 no longer keeps calling: while their last decoded message is addressed to somebody else, **nothing is transmitted**, and the status line shows `working <call> - waiting`. As soon as they send `73` or `RR73`, or call CQ again, it picks up where it left off.
+On a crowded band several stations answer the same CQ and the caller works one of them. If that is not you, the Tab5 does not keep calling over their exchange. When the last decoded message from your target is addressed to somebody else, the Tab5 drops the pounce at once, disarms, and goes idle. The status line shows `<call> busy with <other> - moving on`. Earlier versions held and waited instead; that was changed because a hold could take minutes *(Gyula HA3HZ)*.
 
-**You are not committed to the wait** (Roy KI0ER's report). The status line carries a **TAP TO CANCEL** line while the hold is on; tapping it drops the pounce so you are free to work somebody else. The abandoned exchange stays resumable for a few minutes, in case the station frees up and you want back in.
+**The station is remembered for 5 minutes.** Up to four dropped stations are kept at a time; the oldest is given up first. While the Tab5 is idle or calling CQ:
 
-This also protects the grey-list. Giving up on a station used to count against it, so a popular station could end up permanently skipped by the robot and Auto-work-pileup for no reason other than being busy. A wait is not a failed attempt. The wait is capped at about six minutes so a station that vanishes mid-exchange still times out normally.
+- if the station answers **you**, the QSO continues where it stopped;
+- if the station sends `73`, `RR73` or `RRR` to the other station, or calls CQ, the Tab5 **transmits** your last message to it again, once per drop.
 
-!!! warning "Fixed in v1.16.4 — the six-minute cap did not work"
+!!! warning "The Tab5 can transmit up to 5 minutes after your last tap"
+    A remembered station is called again without a new tap from you.
+    Nothing on the screen shows that a station is remembered, and there is
+    no control to cancel a remembered station.
 
-    Before v1.16.4 that cap never actually took effect: the counter reset
-    itself instead of stopping, so the Tab5 could wait **more than half an
-    hour** for a station working somebody else. Worse, each held slot cancelled
-    the call it had just queued, so it never got back to calling them either —
-    which is why it could look like the radio had simply given up and gone
-    quiet *(Gyula HA3HZ)*. Both are the same fault, and both are fixed.
+If you tap the same station again inside the 5 minutes, the exchange continues from where it stopped instead of starting from your grid. With Fox/Hound enabled, if the station's Fox/Hound status has changed since the drop, the exchange starts afresh.
+
+This also protects the grey-list. Being busy is not counted as a failed attempt, so a popular station is not skipped by the robot and Auto-work-pileup only because it was busy.
 
 To tune to a different frequency while CQ is running:
 

@@ -48,6 +48,8 @@ ftx_callsign_hash_interface_t *ft8_hash_if(void);
 // hash as ft8_lib's save_callsign). Used to seed OUR OWN call at FT8 entry:
 // it never appears in anything we decode, but nonstandard-call answers carry
 // it as a 12-bit hash that must resolve for the reply to be recognised.
+// Also seeds the call we are about to work (ft8_qso_start): a Fox sends its
+// own call only as a 10-bit hash (issue #31).
 void ft8_hash_seed(const char *callsign);
 
 // Boot self-test (call from the FT8 self-test task): seeds a call, round-trips

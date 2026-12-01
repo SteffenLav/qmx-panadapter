@@ -7,6 +7,7 @@
 #include <errno.h>
 
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
@@ -131,6 +132,35 @@ static const char DUMP_STATE[] =
     "targetable_vfo=0x0\n"
     "done\n";
 
+/* ⛔ A POLLING CLIENT MUST NOT FLUSH THE DIAG LOG (issue #28, Dan AD8LV,
+ * 2026-12-01). WaveLogGate opens a new connection for every poll and asks for
+ * levels we do not implement, so each poll wrote three lines: connect, "unknown
+ * cmd 'l RFPOWER'", disconnect. 1,500 of 2,327 lines in his log were rigctld,
+ * and the ring buffer held under three minutes - the Fox/Hound line his other
+ * report needed had already scrolled out.
+ *
+ * So: an unknown command is logged once per distinct command text (the first
+ * time is the useful one), and connects are summarised at most once a minute. */
+#define RIG_UNKNOWN_SEEN_MAX  8
+#define RIG_UNKNOWN_SEEN_LEN  24
+static char s_unknown_seen[RIG_UNKNOWN_SEEN_MAX][RIG_UNKNOWN_SEEN_LEN];
+
+static bool unknown_first_time(const char *line)
+{
+    for (int i = 0; i < RIG_UNKNOWN_SEEN_MAX; i++) {
+        if (!s_unknown_seen[i][0]) {
+            snprintf(s_unknown_seen[i], RIG_UNKNOWN_SEEN_LEN, "%s", line);
+            return true;
+        }
+        if (strncmp(s_unknown_seen[i], line, RIG_UNKNOWN_SEEN_LEN - 1) == 0) return false;
+    }
+    return false;   // table full: a client sending many kinds is logged already
+}
+
+#define RIG_CONN_LOG_US  (60LL * 1000 * 1000)
+static int64_t  s_conn_log_us;     // last INFO connect line
+static unsigned s_conn_since_log;  // connections since then
+
 static void handle_line(int fd, char *line)
 {
     char resp[RIGCTLD_RESP_BUF];
@@ -235,6 +265,14 @@ static void handle_line(int fd, char *line)
         case 't':    /* get_ptt */
             rlen = snprintf(resp, sizeof(resp), "0\n");
             break;
+        case 'l':    /* get_level - RFPOWER, STRENGTH, ... */
+            /* Not implemented, and an invented value would be logged as the
+             * real power by a logging client. Say so, without a warning per
+             * poll: a logger asks this on every cycle (issue #28). */
+            rlen = snprintf(resp, sizeof(resp), "RPRT %d\n", RPRT_E_RIG);
+            if (unknown_first_time(line))
+                ESP_LOGI(TAG, "fd=%d '%s' not implemented (logged once)", fd, line);
+            break;
         case 'q':    /* quit */
             /* Caller breaks the loop on -1 from recv after close */
             shutdown(fd, SHUT_RDWR);
@@ -247,7 +285,8 @@ static void handle_line(int fd, char *line)
             } else {
                 rlen = snprintf(resp, sizeof(resp), "RPRT %d\n", RPRT_E_PROTO);
             }
-            ESP_LOGW(TAG, "fd=%d unknown cmd '%s'", fd, line);
+            if (unknown_first_time(line))
+                ESP_LOGW(TAG, "fd=%d unknown cmd '%s' (logged once)", fd, line);
             break;
     }
     if (rlen > 0) sock_send_all(fd, resp, (size_t)rlen);
@@ -258,7 +297,16 @@ static void handle_line(int fd, char *line)
 static void client_task(void *arg)
 {
     int fd = (int)(intptr_t)arg;
-    ESP_LOGI(TAG, "fd=%d client connected (count=%d)", fd, s_client_count);
+    s_conn_since_log++;
+    int64_t now_us = esp_timer_get_time();
+    if (s_conn_log_us == 0 || now_us - s_conn_log_us >= RIG_CONN_LOG_US) {
+        ESP_LOGI(TAG, "fd=%d client connected (count=%d, %u connection(s) since last line)",
+                 fd, s_client_count, s_conn_since_log);
+        s_conn_log_us    = now_us;
+        s_conn_since_log = 0;
+    } else {
+        ESP_LOGD(TAG, "fd=%d client connected (count=%d)", fd, s_client_count);
+    }
 
     char line[RIGCTLD_LINE_BUF];
     for (;;) {
@@ -270,7 +318,7 @@ static void client_task(void *arg)
 
     close(fd);
     s_client_count--;
-    ESP_LOGI(TAG, "fd=%d client disconnected (count=%d)", fd, s_client_count);
+    ESP_LOGD(TAG, "fd=%d client disconnected (count=%d)", fd, s_client_count);
     // ⛔ park, never vTaskDelete: this task's stack and TCB are OURS (static
     // allocation inside psram_task_create_reapable), so a plain delete leaks
     // the whole 8 KB stack on every disconnect - that is #279's bug exactly.

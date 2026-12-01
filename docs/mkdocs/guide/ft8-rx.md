@@ -1,6 +1,6 @@
 # FT8/FT4 Receive & Decode List
 
-The panadapter includes **on-device FT8 and FT4 decoders** with real-time spectrum waterfall and a live list of heard stations.
+The panadapter includes **on-device FT8 and FT4 decoders** and a live list of heard stations.
 
 
 ### 1. FT8 & FT4 View
@@ -16,8 +16,8 @@ Swipe → from the left edge to open the **page picker**, then tap **MODE: FT8**
 
 You'll see:
 
-- **Decode list** (left pane) — every station heard, ordered so the ones that matter to you are at the top (see [Decode List](#2-decode-list) below)
-- **Waterfall** (right pane) — same real-time spectrum as panadapter mode
+- **Decode list** (right pane) — every station heard, ordered so the ones that matter to you are at the top (see [Decode List](#2-decode-list) below)
+- **Slot countdown, TX status line and occupancy strip** (left pane) — the strip shows which audio tones the decoded stations use, in each time window. The FT8 page has **no waterfall** (see [No waterfall](#5-no-waterfall-on-the-ft8-page)). The browser shows the same strip.
 - **Call CQ button** — start a CQ (requires QMX on the air)
 - **Options button** — include/exclude stations, prioritise by SNR/distance, show only CQ callers
 
@@ -50,14 +50,15 @@ consensus, so the shared latency cancels and an on-time station reads about zero
 | **MESSAGE** | The full decoded message text |
 | **COUNTRY** | Country, spelled out where it fits and shortened where it does not - never a 3-letter code (v1.15.0) |
 | **SNR** | Signal-to-noise estimate, colour-banded by strength |
-| **TONE** | The station's audio tone within the FT8 passband (v1.3.1) |
+| **TONE** | The station's audio tone within the FT8 passband (v1.3.1). Called **HZ** in the browser |
 | **DT** | Slot-timing offset in seconds, corrected against the band consensus — an on-time station reads ~0.0. This is the WSJT-X-style number. It reads `--` until at least **two separate stations** have been heard, because with one station the correction is that station's own offset minus itself, which is zero by construction and not a measurement (v1.3.1, corrected in v1.17.0) |
 | **DTR** | *Browser only.* The **raw** slot-boundary-relative offset, uncorrected. It includes about 0.5 s of one-way receive audio latency (the QMX SDR plus USB buffering), so it is **not** comparable with WSJT-X's DT — but it is the number that moves when a transmitter's timing moves, which is what you want when you are checking your own TX. Both columns sort on the raw value (v1.17.0) |
 | **KM / MI** | Great-circle distance from your grid. A `~` means the station never sent a grid, so the distance is worked out from its country and is approximate (v1.14.4) |
-| **HRD** | Times decoded since last appearance |
+| **BRG** | *Browser only.* Bearing from your grid. Removed from the Tab5 list in v1.14.4 to make room for spelled-out country names |
+| **AGE** | Seconds since the station was last decoded |
 
-The **BRG** column was removed in v1.14.4 to make room for spelled-out country
-names; a bearing is derivable from the distance and the map.
+The Tab5 shows `SL CALL MESSAGE COUNTRY SNR TONE DT KM AGE`. The browser shows
+`SL CALL MESSAGE COUNTRY SNR DT DTR HZ KM BRG AGE`.
 
 All three lists — this one, the SelfSpotter LIST tab and WSPR — use the same
 column order and capitalised headings since v1.15.1, so the same kind of
@@ -179,15 +180,13 @@ instead of most of the way through it.
 
 The panadapter prioritises **receive latency** (decode every 15 s, not accumulate) over volume.
 
-### 5. Real-Time Waterfall
+### 5. No Waterfall on the FT8 Page
 
-Unlike WSJT-X (which buffers a whole 15-second capture), the Tab5 **builds the waterfall on-the-fly** as audio arrives. You see CW and other traffic in real time, and FT8 stations appear instantly as their symbol blocks are decoded.
-
-The waterfall also shows **non-FT8 activity**:
-- CW (carrier lines)
-- SSB (broader vertical smears)
-- RTTY (FSK sidebands)
-- Interference (wideband noise)
+The FT8 and FT4 pages do not draw a waterfall, on the Tab5 or in the browser.
+FT8 has the tightest slot-timing budget in the firmware, so the spectrum is not
+drawn there, and the browser's spectrum stream is paused while the page is open.
+The occupancy strip in the left pane shows where decoded stations are. To see
+other traffic (CW, SSB, interference), use the Panadapter page.
 
 ### 6. Tap to Reply
 
