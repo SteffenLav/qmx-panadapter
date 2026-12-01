@@ -272,6 +272,7 @@ static lv_obj_t *s_lbl_tx_tone  = NULL;
 static lv_obj_t *s_lbl_tx       = NULL;  // TX state indicator: armed/active, tap to cancel/abort
 static lv_obj_t *s_lbl_tx_pswr  = NULL;  // cyan live PWR/SWR line, shown only while ACTIVE (LVGL v9 has no in-label recolor)
 static lv_obj_t *s_btn_override_resend = NULL;  // manual QSO override: re-send current msg
+static lv_obj_t *s_lbl_recall          = NULL;  // pending automatic re-calls (#27.1), tap = cancel all
 static lv_obj_t *s_lbl_resend          = NULL;  // label inside s_btn_override_resend (updated per-state)
 static lv_obj_t *s_btn_override_rr73   = NULL;  // manual QSO override: force RR73
 static lv_obj_t *s_btn_override_73     = NULL;  // manual QSO override: force 73
@@ -1125,6 +1126,16 @@ static void update_row(int i, const ft8_call_t *src)
      * entities dxcc.c has never known, so Monaco, Malta, Andorra and the rest
      * stop printing nothing. */
     const char *country = country_display(src->call, COL_COUNTRY_CHARS);
+    /* FOX badge (issue #27.3, Dan AD8LV): the Guided hint lives in the shared
+     * status line, which the decoder overwrites every slot, so it flickered
+     * and was gone half the time. The row itself is the persistent place.
+     * Same test as the hint and Automatic mode (ft8_hound_looks_like_fox). */
+    const bool is_fox = ft8_hound_enabled(ft8_hound_mode()) && ft8_hound_looks_like_fox(src);
+    char fox_country[48];
+    if (is_fox) {
+        snprintf(fox_country, sizeof fox_country, "FOX %s", country);
+        country = fox_country;
+    }
     if (!country) country = "--";
 
     int snr = (int)src->last_snr_db;
@@ -1243,6 +1254,8 @@ static void update_row(int i, const ft8_call_t *src)
             col = 4; /* the one station we're mid-exchange with -> amber (highest priority) */
         } else if (s_my_call[0] && strstr(src->last_text, s_my_call)) {
             col = 2; /* own call in message -> red */
+        } else if (is_fox) {
+            col = 7; /* a Fox (Fox/Hound enabled) -> cyan, with "FOX" in COUNTRY */
         } else if (ft8_greylist_skipped_by_hand(src->call) ||
                    (s_greylist_en && ft8_greylist_contains(src->call))) {
             /* violet. The hand-skip arm is ungated on purpose: with
@@ -1273,6 +1286,7 @@ static void update_row(int i, const ft8_call_t *src)
                          : (col == 3) ? lv_color_hex(0x808080)      /* worked: dim grey */
                          : (col == 6) ? lv_color_hex(0x5A5A5A)      /* other band: darker grey */
                          : (col == 5) ? lv_color_hex(0x9070C8)      /* grey-listed: violet */
+                         : (col == 7) ? lv_palette_main(LV_PALETTE_CYAN) /* Fox */
                          : (col == 1) ? lv_palette_main(LV_PALETTE_GREEN)
                          :              lv_color_white();
             lv_obj_set_style_text_color(r->l_call, c, 0);
@@ -2066,9 +2080,43 @@ static void web_reply_drain(void)
 static uint32_t s_respawn_next_ms = 0;
 static int      s_respawn_tries   = 0;
 
+/* Pending automatic re-calls (issue #27.1, Dan AD8LV). The radio can key for
+ * these minutes after the last tap, so the glass must say so. Shown in the
+ * override row's place: that row is only up during an exchange, and a
+ * re-call only fires while the machine is idle or calling CQ. */
+static void recall_cancel_tap_cb(lv_event_t *e)
+{
+    (void)e;
+    int n = ft8_qso_recall_cancel(NULL);
+    ESP_LOGI(TAG, "recall line tapped: %d pending re-call(s) cancelled", n);
+    if (s_lbl_recall) lv_obj_add_flag(s_lbl_recall, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void recall_line_sync(void)
+{
+    if (!s_lbl_recall) return;
+    ft8_qso_recall_t rc[4];
+    int n = ft8_qso_recall_list(rc, 4);
+    bool ovr_up = s_btn_override_resend &&
+                  !lv_obj_has_flag(s_btn_override_resend, LV_OBJ_FLAG_HIDDEN);
+    if (n <= 0 || ovr_up) {
+        if (!lv_obj_has_flag(s_lbl_recall, LV_OBJ_FLAG_HIDDEN))
+            lv_obj_add_flag(s_lbl_recall, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    char b[160];
+    int w = snprintf(b, sizeof b, "Re-call if free - tap to cancel\n");
+    for (int i = 0; i < n && w > 0 && w < (int)sizeof b; i++)
+        w += snprintf(b + w, sizeof b - (size_t)w, "%s%s %d:%02d", i ? "  " : "",
+                      rc[i].call, rc[i].secs_left / 60, rc[i].secs_left % 60);
+    if (strcmp(lv_label_get_text(s_lbl_recall), b) != 0) lv_label_set_text(s_lbl_recall, b);
+    lv_obj_clear_flag(s_lbl_recall, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void t_clock_cb(lv_timer_t *t)
 {
     (void)t;
+    recall_line_sync();
 
     /* The conversation ages every second (the AGE column) and gains a row
      * every slot, so 1 Hz is the right cadence - the 500 ms list refresh is
@@ -5679,6 +5727,24 @@ void ft8_screen_view_init(lv_obj_t *parent)
         // that is too wide wraps inside its own button instead of centring
         // itself over the edge of the screen - which is what made this visible
         // only on the leftmost button.
+        /* Recall line (#27.1): same place as this row, shown only while the
+         * row is hidden. 288 x 52 at font 20 - two lines; "Re-call if free -
+         * tap to cancel" is 282 px (tools/measure_label.py), and LONG_DOT ends
+         * the call list with "..." rather than spilling past the pane.
+         * x = 16, the left pane's padding: at x = 0 (where the buttons sit,
+         * which have their own inner padding) the first letter was cut by the
+         * edge of the glass - seen in a bench1 screenshot, 2026-12-01. */
+        s_lbl_recall = lv_label_create(s_container);
+        lv_obj_set_size(s_lbl_recall, 288, 52);
+        lv_obj_set_pos(s_lbl_recall, 16, 552);
+        lv_label_set_long_mode(s_lbl_recall, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_font(s_lbl_recall, &lv_font_montserrat_20, 0);
+        lv_obj_set_style_text_color(s_lbl_recall, lv_color_hex(0xFFA040), 0);
+        lv_label_set_text(s_lbl_recall, "");
+        lv_obj_add_flag(s_lbl_recall, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(s_lbl_recall, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_event_cb(s_lbl_recall, recall_cancel_tap_cb, LV_EVENT_CLICKED, NULL);
+
         const int bh = 64, gap = 4, bw = 76, by = 548;
         int x = 0;
         struct { const char *lbl; uint32_t col; lv_event_cb_t cb; lv_obj_t **ptr; } btns[] = {

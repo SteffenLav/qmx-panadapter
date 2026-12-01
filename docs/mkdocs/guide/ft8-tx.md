@@ -335,7 +335,9 @@ Set **Fox/Hound (DXpedition)** in the Options window to one of three positions:
 
 - **Off** — normal FT8. Nothing changes.
 - **Guided** — the Tab5 tells you when it can see a Fox, and you tap it to call.
-  Every transmission stays your decision.
+  Every transmission stays your decision. A Fox's row in the decode list is
+  **cyan** and its country reads **FOX** (for example `FOX USA`), so it stays
+  marked while the status line shows other things *(Dan AD8LV)*.
 - **Automatic** — the Tab5 calls a Fox it recognises and runs the whole exchange.
 
 Whichever you choose, the awkward part is handled for you: your first call goes out
@@ -519,7 +521,9 @@ On a crowded band several stations answer the same CQ and the caller works one o
     A remembered station is called again without a new tap from you. In the
     browser, the FT8 page lists remembered stations under the override row as
     `Will call again if free: TO9W 4:10 ✕`; click a station to cancel its
-    re-call. The Tab5 screen does not show them.
+    re-call. On the Tab5, the left pane shows **Re-call if free - tap to
+    cancel** with each station and its time left, in the place of the
+    Again / RR73 / 73 / Pause row. A tap cancels all of them.
 
 **Keep calling while the station is busy** (Options, off by default). With it on,
 your own pounce does not stop when the station works somebody else: it keeps
