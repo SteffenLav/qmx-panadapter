@@ -931,12 +931,15 @@ static void slotcap_take(const float *src, uint32_t n, int64_t slot_sec,
 // monitor_process is called only from the capture task, one monitor at a time,
 // strictly sequentially (captures never overlap; decode works on the pre-built
 // waterfall and never touches the FFT), so a single shared config is race-free.
-// Sharing exists to force the hot FFT buffer into fast INTERNAL SRAM: with the
-// per-monitor buffers monitor_init allocates, only the first won the scarce-
-// internal-RAM lottery and the second spilled to PSRAM, making its STFT ~10x
-// slower (measured) and collapsing decode on every slot that landed on it -
-// especially in FT4, whose tight 7.5 s slot can't absorb a 4.9 s STFT. One
-// shared buffer also halves the pool's internal-RAM footprint.
+// Sharing was first made to force the hot FFT buffer into INTERNAL SRAM: with
+// per-monitor buffers, only the first won the internal-RAM lottery and the
+// second spilled to PSRAM, making its STFT ~10x slower (measured) on the
+// monitor that spilled. ⚠ That reason no longer holds: since 7da2bd8e the
+// shared buffer is ALWAYS PSRAM (an internal one crash-looped the boot - see
+// build_monitor_pool()). The steady state was PSRAM on ~110 boots before that,
+// STFT p50 ~1140 ms over 8328 slots on v2.1.2, inside the deadline. What the
+// sharing still buys: every monitor gets the SAME memory, so no slot pays a
+// different STFT cost, and one buffer instead of one per monitor.
 static void         *s_shared_fft_work = NULL;
 static kiss_fftr_cfg s_shared_fft_cfg  = NULL;
 static bool          s_shared_fft_internal = false;  // diag: did it land internal?

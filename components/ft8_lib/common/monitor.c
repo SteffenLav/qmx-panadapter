@@ -27,9 +27,13 @@
  * PSRAM is not a speed cost here: last_frame measured FASTER in PSRAM than in
  * the RTC DRAM the generic heap can hand out (873 vs 2154 ms STFT p50, bench1
  * 2026-10-30, T133 - see build_monitor_pool() in main/ft8_test.c), and window
- * is read-only. The FFT work area is NOT moved here: the pool builds a shared
- * internal one on purpose (a PSRAM FFT work area costs ~10x), and at nfft 3840
- * it is over 16 KB, so malloc() already placed it as before.
+ * is read-only. The FFT work area is NOT moved here: at nfft 3840 it is over
+ * 16 KB, so malloc() already puts it in PSRAM, and the pool replaces it with
+ * one shared work area that is ALSO always PSRAM since 7da2bd8e (see
+ * build_monitor_pool()). The old "PSRAM FFT costs ~10x" note is history: it
+ * was one monitor's scratch spilling while the other stayed internal. With
+ * every buffer in PSRAM, STFT p50 was ~1140 ms over 8328 slots (v2.1.2,
+ * bench1) and bench1's monplace lines on 7da2bd8e show the same placement.
  *
  * Falls back to malloc() if PSRAM is short, so a failure is never new. */
 #ifdef ESP_PLATFORM
