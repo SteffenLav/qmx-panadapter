@@ -315,7 +315,10 @@ static void modal_build(void)
     lv_obj_align(swatch_tx, LV_ALIGN_TOP_LEFT, 0, 234);
 
     lv_obj_t *lbl_tx_legend = lv_label_create(s_panel);
-    lv_label_set_text(lbl_tx_legend, "Sends this message once, right now.");
+    /* Not "right now": it goes out in the next slot of the right parity,
+     * which the detail line above names - the two lines contradicted each
+     * other (QRP test bench screenshot, 2026-12-01). */
+    lv_label_set_text(lbl_tx_legend, "Sends this message once.");
     lv_obj_set_style_text_color(lbl_tx_legend, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
     lv_obj_set_style_text_font(lbl_tx_legend, &lv_font_montserrat_28, 0);
     lv_obj_align(lbl_tx_legend, LV_ALIGN_TOP_LEFT, 34, 230);
