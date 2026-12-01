@@ -2251,8 +2251,8 @@ static void qsk_read(void)
     if (cat_tx(qm, strlen(qm), 200) == ESP_OK && mm_answer_wait(30)) {
         /* s_mm_resp keeps the terminator: the radio's answer arrives as
          * "MMOFF;", so compare only up to the ';'. A plain strcmp() against
-         * "OFF" never matched, from T144 (155f97d6, v1.24.2) until the Tab5
-         * simulator's log showed "answered 'OFF;'" - the mode read back as
+         * "OFF" never matched, from T144 (155f97d6, v1.24.2) until a CAT log
+         * showed "answered 'OFF;'" - the mode read back as
          * "(unknown)" and every write reported "only PARTLY applied". */
         const char *v = s_mm_resp + 2;
         size_t vlen = strcspn(v, ";");

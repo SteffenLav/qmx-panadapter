@@ -591,8 +591,8 @@ size_t cw_decode_line(char *out, size_t out_sz)
      * cell (`disp[g] ? disp[g] : ' '`), so an empty string left the rest of an
      * uninitialised stack buffer on screen: "0 &", "Ad !j", "<{k" - characters
      * the radio never sends (0 of 113082 TB frames in capture-bench1 had '{',
-     * '&' or lower case). Seen on the Tab5 briefly at boot, and in the Tab5
-     * simulator for as long as boot stalled (2026-11-15). */
+     * '&' or lower case). Seen on the Tab5 briefly at boot, and for as long
+     * as boot stalled (2026-11-15). */
     if (!s_ring) {
         size_t n = out_sz - 1 < CW_GRID_CELLS ? out_sz - 1 : CW_GRID_CELLS;
         memset(out, ' ', n);

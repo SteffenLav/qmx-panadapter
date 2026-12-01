@@ -550,7 +550,7 @@ void app_main(void)
     iq_balance_set_enabled(cfg->iq_enabled);
     /* ⛔ Under display_lock, like ui_apply_saved_mode_view() above: it sets
      * labels and widget state from app_main while taskLVGL is rendering. Found
-     * 2026-11-15 by the Tab5 simulator, where LVGL's "invalidate area is not
+     * 2026-11-15 with LVGL's asserts on, where LVGL's "invalidate area is not
      * allowed during rendering" assert fired here (update_db_scale ->
      * lv_label_set_text) on a boot straight into the CW page and killed
      * app_main before cw_decode_init(). Same for the three calls further down

@@ -999,10 +999,10 @@ void webradio_resume(void)
     /* ⛔ COPY FIRST - THIS WAS PASSING s_url TO A FUNCTION THAT WRITES s_url.
      * webradio_play() does snprintf(s_url, sizeof s_url, "%s", url), and here
      * url IS s_url. Both arguments are `restrict`, so a self-copy is
-     * undefined, and it is not theoretical: in the simulator (musl) it left
+     * undefined, and it is not theoretical: with another C library it left
      * s_url EMPTY, the request went out with no address, and the player said
-     * "Station did not answer" on every resume. Found 2026-11-16 in the
-     * browser; whether the Tab5's newlib survives it is luck, not design. */
+     * "Station did not answer" on every resume. Found 2026-11-16; whether the
+     * Tab5's newlib survives it is luck, not design. */
     char url[sizeof s_url], name[sizeof s_name];
     snprintf(url, sizeof url, "%s", s_url);
     snprintf(name, sizeof name, "%s", s_name);

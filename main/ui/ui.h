@@ -21,8 +21,8 @@
  * screen (left, bottom, right) and the spot map's own copy. 4 px was drawn for
  * a fingertip, which does not need to SEE the line to hit the 30 px gesture
  * strip behind it. A mouse pointer does: the operator aims at the line itself.
- * Doubled to 8 px on 2026-11-16 at his ask, after driving the simulator with a
- * PC mouse. The grips stay non-clickable and the gesture zones are unchanged,
+ * Doubled to 8 px on 2026-11-16 at his ask, after driving the Tab5 UI with a
+ * mouse. The grips stay non-clickable and the gesture zones are unchanged,
  * so this costs a finger nothing.
  * ⛔ Every closed-state grip must use these - spot_map_view.c's copy was
  * written "byte-for-byte" from ui.c's and would otherwise drift again. */

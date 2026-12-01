@@ -8803,7 +8803,7 @@ static bool grip_touch_tap(lv_event_t *e, lv_obj_t *grip, int start_x)
  * since the UTC field became a tap target: clock_field_hit() tests an X RANGE
  * AND NO Y, the clock is centred, the grip is centred, and the clock is
  * tested first - so every click on the handle opened the GPS page's check
- * instead and the memories never came. Measured in the simulator 2026-11-16:
+ * instead and the memories never came. Measured 2026-11-16:
  * a click at (640,714) logs "UTC field tapped". Adding the finger and leaving
  * the pointer's own branch where it was fixed half of it; the operator found
  * the other half in one minute. ONE test now serves both devices, and the old

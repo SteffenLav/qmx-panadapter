@@ -287,7 +287,7 @@ static void ota_task(void *arg)
      * ota_1 at 0x6D0000 (7,143,424 B), and an OTA writes the slot it is not
      * running from - so 7,143,424 is the real ceiling. The guard below reads
      * slot->size, so no device was ever affected; what the wrong figure cost
-     * was a reader who believed it (the simulator's own copy refused the
+     * was a reader who believed it (a copy of this check refused the
      * published v2.0.1 asset, which every user has installed).
      *
      * For scale, since the point of the guard is the margin: v2.0.1 is
