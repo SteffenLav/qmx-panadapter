@@ -56,7 +56,7 @@
 #include "ui/reader_view.h"   // reader_view_open_help - the /api/cmd "help" action
 #include "ui/spot_map_view.h" // the /api/cmd "spotmap" dev action
 #include "screenshot/screenshot.h"  // screenshot_capture_rgb565
-#include "diag_log.h"         // diag_log_size / diag_log_snapshot
+#include "diag_log.h"         // diag_log_size / diag_log_dl_begin / diag_log_read_from
 #include "ui/activation_modal.h" // activation_stop - ONE stop for Tab5 and web
 #include "ui/power_cal_modal.h"  // power_cal_list_watts - the SAME calibrated
                                  // ladder the Tab5 slider walks (out_power)
@@ -5183,18 +5183,35 @@ static esp_err_t log_handler(httpd_req_t *req)
         // anything new is logged).
         err = httpd_resp_sendstr(req, "(diagnostic log empty — reload after activity)\n");
     } else {
-        char *buf = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
-        if (!buf) buf = malloc(n);
+        /* Streamed in 16 KB pieces straight from the ring. It copied the whole
+         * download (up to 5 MB) into one buffer first, which the WSPR page's
+         * PSRAM cannot give - see diag_log_dl_begin(). */
+        enum { LOG_CHUNK = 16 * 1024 };
+        char *buf = heap_caps_malloc(LOG_CHUNK, MALLOC_CAP_SPIRAM);
         if (!buf) {
+            ESP_LOGE(TAG, "/api/log: no %d B buffer - download refused", LOG_CHUNK);
             err = httpd_resp_send_500(req);
         } else {
-            size_t got = diag_log_snapshot(buf, n);
-            err = httpd_resp_send(req, buf, got);
+            uint64_t end, pos = diag_log_dl_begin(&end);
+            size_t sent = 0;
+            err = ESP_OK;
+            while (pos < end && err == ESP_OK) {
+                uint64_t left = end - pos, next = pos;
+                size_t got = diag_log_read_from(pos, buf,
+                                 left > LOG_CHUNK ? LOG_CHUNK : (size_t)left, &next);
+                if (got == 0) break;
+                err = httpd_resp_send_chunk(req, buf, got);
+                sent += got;
+                pos = next;
+            }
+            if (err == ESP_OK) err = httpd_resp_send_chunk(req, NULL, 0);
             heap_caps_free(buf);
-            // Reset the ring once it's been handed off successfully so each
-            // download is fresh since the last. The SD mirror keeps the full
-            // history regardless (its cursor survives a clear).
+            // Mark it sent only once it all went, so the next download is
+            // fresh since this one. The ring and the SD/flash copies are not
+            // touched (see diag_log_clear()).
             if (err == ESP_OK) diag_log_clear();
+            else ESP_LOGE(TAG, "/api/log: send failed after %u of %u B (err 0x%x)",
+                          (unsigned)sent, (unsigned)n, err);
         }
     }
 

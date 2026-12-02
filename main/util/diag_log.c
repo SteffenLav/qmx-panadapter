@@ -244,35 +244,31 @@ size_t diag_log_size(void)
     return n;
 }
 
-size_t diag_log_snapshot(char *dst, size_t cap)
+/* Where the next web download starts and ends, as diag_log_read_from()
+ * cursors. The caller streams [from, end) in small pieces.
+ *
+ * ⛔ Replaced diag_log_snapshot(), which copied the whole download into ONE
+ * buffer first. The ring is 5 MB, so a full ring needed a 5 MB contiguous
+ * PSRAM block - and the WSPR page leaves 0.4-3.3 MB free (measured, bench1
+ * and Bryan N0LUF's unit, 2026-11-27). Every /api/log on the WSPR page then
+ * failed with a bare 500 and nothing logged, while the same download on the
+ * Panadapter worked (Mark N8MH, 2026-12-02: "WSPR to Panadapter fixed it",
+ * reproducible). A download right after a reboot worked on WSPR too: the
+ * ring was still small. */
+uint64_t diag_log_dl_begin(uint64_t *out_end)
 {
-    if (!s_ring || !dst || cap == 0) return 0;
-
-    // Grab the head/count under the lock, then copy without it: a 128 KB
-    // memcpy is far too long to hold a spinlock (interrupts off). Worst case,
-    // heavy concurrent logging overwrites a few of the oldest bytes mid-copy
-    // — acceptable garble for the earliest lines of a diagnostic dump.
     portENTER_CRITICAL(&s_mux);
-    size_t head  = s_head;
-    size_t count = dl_count_locked();     // only what is new since the last download
-    s_snap_total = s_total;
+    uint64_t end  = s_total;
+    uint64_t from = end - (uint64_t)dl_count_locked();
+    s_snap_total  = end;                  /* what diag_log_clear() marks as sent */
     portEXIT_CRITICAL(&s_mux);
-
-    /* The NEWEST n bytes: they end at head, so a cap smaller than count drops
-     * the oldest (unchanged behaviour). */
-    size_t n = (count > cap) ? cap : count;
-    count = n;
-    size_t start = (head + s_cap - count) % s_cap;
-    size_t first = s_cap - start;
-    if (first > n) first = n;
-    memcpy(dst, s_ring + start, first);
-    if (n > first) memcpy(dst + first, s_ring, n - first);
-    return n;
+    if (out_end) *out_end = end;
+    return from;
 }
 
 void diag_log_clear(void)
 {
-    /* Mark the end of what the last snapshot sent - not s_total now, so lines
+    /* Mark the end of what the last download sent - not s_total now, so lines
      * logged while the download was on the wire are in the NEXT one. The ring
      * itself is untouched: see the note above dl_count_locked(). */
     portENTER_CRITICAL(&s_mux);

@@ -68,11 +68,13 @@ bool diag_log_booted_after_brownout(void);
 // Bytes held in the ring that are newer than the last web download.
 size_t diag_log_size(void);
 
-// Copy those bytes, oldest..newest, into dst (up to cap; a smaller cap keeps
-// the newest). Returns the number of bytes written. Thread-safe.
-size_t diag_log_snapshot(char *dst, size_t cap);
+// Start a web download: returns the diag_log_read_from() cursor of its first
+// byte and sets *out_end to the cursor after its last. Read [from, end) in
+// small pieces - never into one buffer the size of the ring (5 MB; see
+// diag_log.c). Thread-safe.
+uint64_t diag_log_dl_begin(uint64_t *out_end);
 
-// Mark everything up to the last snapshot as downloaded, so the next download
+// Mark everything up to the last diag_log_dl_begin() end as downloaded, so the next download
 // hands back only what is new. The ring, its write position and the flash/SD
 // writers' cursors are NOT touched - resetting them is what wrote zeros into
 // both log files until reboot (fixed 2026-11-29, see diag_log.c). Thread-safe.
