@@ -305,6 +305,11 @@
     margin-top: 0.3rem; image-rendering: pixelated;
   }
   #spec-wrap, #wf-wrap { position: relative; min-height: 0; display: flex; }
+  /* Shown while no spectrum frame has arrived for a while (Mark N8MH, 2026-12-02:
+     a blank spectrum gave no hint that it was only slow). */
+  #spec-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+               color: #ddd; font-size: 16px; background: rgba(0,0,0,0.35); pointer-events: none; }
+  #spec-wait[hidden] { display: none; }
   .tune-overlay {
     position: absolute; inset: 0; cursor: crosshair;
     pointer-events: all;
@@ -1385,7 +1390,7 @@
 
   <div id="mode-banner" style="display:none"></div>
 
-  <div id="spec-wrap"><canvas id="spec" width="1024" height="200"></canvas><div class="tune-overlay" id="spec-overlay"></div></div>
+  <div id="spec-wrap"><canvas id="spec" width="1024" height="200"></canvas><div class="tune-overlay" id="spec-overlay"></div><div id="spec-wait" hidden>Waiting for the spectrum from the Tab5&hellip;</div></div>
 
   <div id="freqaxis">
     <canvas id="fa-ticks"></canvas>
@@ -12019,6 +12024,20 @@ const AUDIO_HDR_LEN = 6;
 let wsDisplaced = false;
 /* When the current socket opened, and the last few close codes - see ws.onclose. */
 let wsOpenedAt = 0;
+/* The last spectrum frame drawn, for the "waiting for the spectrum" note.
+   0 = none since this page loaded. */
+let lastSpecFrameAt = 0;
+const SPEC_WAIT_MS = 2000;   /* a live stream sends several frames a second */
+setInterval(() => {
+  const el = document.getElementById("spec-wait");
+  if (!el) return;
+  /* Only when nothing has come for a while: a short gap is not worth a flash
+     of text, and a displaced view already says so in the fps label. */
+  /* Not while the radio is released to its own menus (pausedNow) or the page
+     closed the socket itself for a download (wsSuppressReconnect). */
+  el.hidden = wsDisplaced || pausedNow || wsSuppressReconnect ||
+              (Date.now() - lastSpecFrameAt) < SPEC_WAIT_MS;
+}, 500);
 const wsCloseLog = [];
 /* Must equal WS_HEADER_LEN in webserver_ws.c. It grew from 2 to 24 when the
    frame was made self-describing (#298 phase 5) - the viewport and the dial the
@@ -15674,6 +15693,7 @@ function connectWs() {
     if (buf.length && (buf[0]===FRAME_TYPE_AUDIO || buf[0]===FRAME_TYPE_AUDIO_ST)) { audioFrame(buf); return; }
     if (buf.length<HEADER_LEN+SPEC_W) return;
     if (buf[0]!==FRAME_TYPE_SPECTRUM) return;
+    lastSpecFrameAt = Date.now();
     // byte[1] = zoom-FFT decimation factor (1 = base spectrum, 2/4/8/16 = zoom-FFT active)
     const d = buf[1]; lastZoomDecim = (d >= 1 && d <= 16) ? d : 1;
 
