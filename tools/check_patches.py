@@ -60,6 +60,14 @@ PATCHES = [
      "redraw and starves USB-CDC, audio and the UAC driver - CAT timeouts and "
      "lost audio whenever the manual or an overlay opens"),
 
+    ("apply_lvgl_port_task_sem_binary.ps1", "repo",
+     "managed_components/espressif__esp_lvgl_port/src/lvgl9/esp_lvgl_port.c",
+     "PATCHED (qmx-panadapter, 2026-12-03) task sem binary",
+     "taskLVGL holds task_init_mux (a mutex) for life, so FreeRTOS never "
+     "drops a priority it inherits on the display lock: one wait by a "
+     "priority-18/23 task leaves taskLVGL there until reboot, starving USB "
+     "audio/CDC on core 0 (WSPR bursts over USB audio cut, 2026-11-30)"),
+
     ("apply_lv_event_chain_guard.ps1", "repo",
      "managed_components/lvgl__lvgl/src/misc/lv_event.c",
      "qmx_lv_event_chain_bad",

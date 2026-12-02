@@ -76,6 +76,31 @@ static void cpu_stats_task(void *arg)
                          (unsigned)(fs.draw_mean_us / 1000),
                          (unsigned)(fs.draw_max_us / 1000));
 
+                /* taskLVGL's EFFECTIVE priority (2026-12-03). esp_lvgl_port held
+                 * task_init_mux (a mutex) for the task's life, so a priority it
+                 * inherited on the display lock was never dropped: a field log ran
+                 * taskLVGL at 18/23 (base 4) for hours and every WSPR burst sent
+                 * over USB audio after that got gaps. apply_lvgl_port_task_sem_binary.ps1
+                 * fixes it; with it a boost lasts one frame, so a 10 s sample
+                 * should almost never see one. Two in a row = the latch is back.
+                 * xTaskGetHandle walks the task names once; the read is O(1). */
+                static TaskHandle_t s_lvgl;
+                static UBaseType_t  s_lvgl_min = 99, s_lvgl_max;
+                static unsigned     s_lvgl_hi_run;
+                if (!s_lvgl) s_lvgl = xTaskGetHandle("taskLVGL");
+                if (s_lvgl) {
+                    UBaseType_t lp = uxTaskPriorityGet(s_lvgl);
+                    if (lp < s_lvgl_min) s_lvgl_min = lp;
+                    if (lp > s_lvgl_max) s_lvgl_max = lp;
+                    s_lvgl_hi_run = lp > s_lvgl_min ? s_lvgl_hi_run + 1 : 0;
+                    if (s_lvgl_hi_run)
+                        ESP_LOGW(TAG, "taskLVGL at priority %u (base %u, max since boot %u, "
+                                      "%u sample(s) in a row)%s",
+                                 (unsigned)lp, (unsigned)s_lvgl_min, (unsigned)s_lvgl_max,
+                                 s_lvgl_hi_run,
+                                 s_lvgl_hi_run >= 2 ? " - inherited priority NOT dropped" : "");
+                }
+
                 /* Second line, same window: WHERE those pixels were asked for.
                  * The total on the line above swings 6-20 Mpx/s on an
                  * unchanged screen, and the two big canvases cannot account
