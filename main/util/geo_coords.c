@@ -5,6 +5,7 @@
 //
 // 18365 prefixes, 340 entities. Coordinates are hundredths of a degree.
 #include "geo_coords.h"
+#include "dxcc.h"
 
 #include <string.h>
 #include <strings.h>   // strncasecmp
@@ -18781,6 +18782,15 @@ static const bucket_t BUCKETS[] = {
 static const prefix_coord_t *lookup(const char *call)
 {
     if (!call || !call[0]) return NULL;
+    /* Issue #32: this matched the raw string, so "WE9G/VP2V" landed in the
+     * USA and "G0XYZ/W3" in England. Reduce a slashed call to its location
+     * part with the SAME rule dxcc_lookup() uses. */
+    char loc[16];
+    if (strchr(call, '/')) {
+        dxcc_location_part(call, loc, sizeof loc);
+        if (!loc[0]) return NULL;
+        call = loc;
+    }
     char c = call[0];
     if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
 

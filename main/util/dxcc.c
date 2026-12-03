@@ -8,6 +8,8 @@
 #include "dxcc.h"
 #include <string.h>
 #include <ctype.h>
+#include <stdbool.h>
+#include <strings.h>   // strncasecmp
 
 typedef struct { const char *p; const char *name; } dxcc_row_t;
 
@@ -361,48 +363,81 @@ static const dxcc_row_t TBL[] = {
 };
 static const int TBL_N = (int)(sizeof(TBL) / sizeof(TBL[0]));
 
-// Extract the lookup head from a callsign:
-//   - If "PREFIX/CALL" form, use the part before the slash if it is
-//     short (1-3 chars - DXCC convention for portable prefix) else
-//     use the part after.
-//   - Otherwise use the full call.
-//   - Strip trailing /P /M /MM /AM (portable indicators don't change DXCC).
-static void normalise_call(const char *in, char *out, size_t cap)
+// Pick the part of a slashed callsign that says WHERE the station is.
+// Issue #32 (Dan AD8LV): "VP2V/WE9G" showed USA. The old rule used the part
+// before the slash only when it was 1-3 chars, so the 4-char VP2V lost to
+// WE9G. It also took any part after the slash of 1-2 chars as a portable
+// suffix, so "G0XYZ/W3" resolved to England although the comment said W3.
+// Length alone cannot decide it: both halves of VP2V/WE9G are 4 chars.
+//
+// Rule, applied to the parts left after dropping suffixes:
+//   1. A part AFTER the first slash that is P, M, MM, AM, QRP, QRPP, RMT, A, R, B
+//      or a lone digit is an operating suffix, not a place. Position matters:
+//      "M/OZ1LAV" is England (reciprocal prefix), "OZ1LAV/M" is mobile.
+//   2. If exactly one part is, in its entirety, a row of the prefix table,
+//      that part is the location ("VP2V" is a row; "WE9G" only matches "W").
+//   3. Otherwise the shorter part is the location ("K6VHF/HR9", "W3/G0XYZ").
+//   4. Equal length: the first part (prefix-first convention).
+// A lone digit after the slash is a call-area change inside the same
+// country, so the home call is kept ("AD8LV/4" is USA).
+static bool is_suffix(const char *s, size_t n)
 {
+    static const char *const SUF[] = { "P", "M", "MM", "AM", "QRP", "QRPP",
+                                       "RMT", "A", "R", "B" };
+    if (n == 1 && s[0] >= '0' && s[0] <= '9') return true;
+    for (size_t i = 0; i < sizeof SUF / sizeof SUF[0]; i++) {
+        if (strlen(SUF[i]) == n && strncasecmp(s, SUF[i], n) == 0) return true;
+    }
+    return false;
+}
+
+static bool is_table_row(const char *s, size_t n)
+{
+    for (int i = 0; i < TBL_N; i++) {
+        if (strlen(TBL[i].p) == n && strncasecmp(s, TBL[i].p, n) == 0) return true;
+    }
+    return false;
+}
+
+void dxcc_location_part(const char *in, char *out, size_t cap)
+{
+    if (!out || cap == 0) return;
     out[0] = '\0';
     if (!in) return;
-    // Find slash positions
-    const char *slash = strchr(in, '/');
-    const char *head = in;
-    size_t head_len = (slash ? (size_t)(slash - in) : strlen(in));
-    if (slash) {
-        const char *tail = slash + 1;
-        size_t tail_len = strlen(tail);
-        // Strip trailing portable suffix on tail (P/M/MM/AM)
-        if (tail_len <= 2) {
-            // It's a portable suffix - keep head
-        } else if (head_len <= 3) {
-            // Head is a DXCC prefix ("W3/G0XYZ") - use head
-            // out = head only
-            size_t n = head_len;
-            if (n >= cap) n = cap - 1;
-            memcpy(out, head, n);
-            out[n] = '\0';
-            return;
-        } else {
-            // Head is a call ("G0XYZ/W3") - use tail
-            size_t n = tail_len;
-            if (n >= cap) n = cap - 1;
-            memcpy(out, tail, n);
-            out[n] = '\0';
-            return;
+
+    // Split into at most 3 parts; drop suffixes (never the first part).
+    const char *part[3];
+    size_t plen[3];
+    int np = 0;
+    const char *s = in;
+    for (int idx = 0; np < 3; idx++) {
+        const char *slash = strchr(s, '/');
+        size_t n = slash ? (size_t)(slash - s) : strlen(s);
+        if (n > 0 && !(idx > 0 && is_suffix(s, n))) {
+            part[np] = s; plen[np] = n; np++;
         }
+        if (!slash) break;
+        s = slash + 1;
     }
-    // No slash, or slash was a portable suffix - use head
-    size_t n = head_len;
-    if (n >= cap) n = cap - 1;
-    memcpy(out, head, n);
-    out[n] = '\0';
+
+    const char *pick = NULL;
+    size_t pick_n = 0;
+    if (np == 1) {
+        pick = part[0]; pick_n = plen[0];
+    } else if (np >= 2) {
+        // Three real parts (rare: "VP2V/WE9G/QRV") - judge the first two.
+        bool r0 = is_table_row(part[0], plen[0]);
+        bool r1 = is_table_row(part[1], plen[1]);
+        int k;
+        if (r0 != r1)                 k = r0 ? 0 : 1;          // rule 2
+        else if (plen[0] != plen[1])  k = plen[0] < plen[1] ? 0 : 1; // rule 3
+        else                          k = 0;                   // rule 4
+        pick = part[k]; pick_n = plen[k];
+    }
+    if (!pick) return;
+    if (pick_n >= cap) pick_n = cap - 1;
+    memcpy(out, pick, pick_n);
+    out[pick_n] = '\0';
 }
 
 // Entity name -> 3-letter code for the decode list's compact CTY column
@@ -508,7 +543,7 @@ const char *dxcc_lookup(const char *callsign)
 {
     if (!callsign) return NULL;
     char head[16];
-    normalise_call(callsign, head, sizeof(head));
+    dxcc_location_part(callsign, head, sizeof(head));
     // Uppercase
     for (char *p = head; *p; p++) {
         if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);

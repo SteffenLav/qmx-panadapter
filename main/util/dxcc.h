@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -12,12 +14,16 @@ extern "C" {
 // Limitations:
 //   - Built-in table covers ~190 of the ~340 DXCC entities, focused on
 //     active HF prefixes. Rare entities will miss and return NULL.
-//   - Portable suffixes (/P, /M, /MM, /AM) are stripped from the head
-//     of the callsign before lookup. A leading-prefix slash
-//     ("OZ1LAV/W3") is honoured: the part after the slash is used
-//     for lookup.
+//   - Slashed calls are reduced by dxcc_location_part() first.
 //   - No date-range exceptions (e.g. former entities).
 const char *dxcc_lookup(const char *callsign);
+
+// Copy into out the part of a slashed callsign that names the station's
+// location: "VP2V/WE9G" -> "VP2V", "G0XYZ/W3" -> "W3", "AD8LV/P" -> "AD8LV".
+// An unslashed call is copied whole. The rule is written at the function
+// (issue #32). geo_coords.c uses it too, so the country name, the map
+// position and the CQ DX check can never pick different halves.
+void dxcc_location_part(const char *callsign, char *out, size_t cap);
 
 // Same lookup, returning a compact 3-letter code (ISO 3166-1 alpha-3 where
 // the entity has one, a recognizable 3-letter tag otherwise) for the decode
