@@ -3031,6 +3031,26 @@ void ft8_qso_final_watch_clear(void)
     s_final_hold_call[0] = '\0';
 }
 
+/* ⛔ CANCEL MUST ALSO EMPTY THE RE-CALL LIST (Randy N4OPI, 2026-12-03).
+ * He pressed Cancel, saw Auto-answer go off, and both windows transmitted
+ * again 33 s and 102 s later: "resume (re-call): KG4OJT finished with the
+ * other station - calling again". Cancel stood the robot down and aborted the
+ * exchange, but the resume records of stations he had called earlier stayed,
+ * and the re-call and comeback paths in ft8_qso_advance() arm from those
+ * records on their own. ft8_qso_abort() SAVES a record (a timeout or an
+ * aborted pounce is meant to be resumable), so this runs after it. Only the
+ * operator's Cancel calls it - not the timeout, the band change or Skip. */
+void ft8_qso_resume_forget_all(void)
+{
+    lock();
+    for (int i = 0; i < QSO_RESUME_MAX; i++) {
+        if (!s_resume[i].call[0]) continue;
+        ESP_LOGI(TAG, "resume record for %s dropped: the operator cancelled", s_resume[i].call);
+        s_resume[i].call[0] = ' ';
+    }
+    unlock();
+}
+
 bool ft8_qso_final_resend_now(char *err, size_t err_len)
 {
     char call[FT8_CALL_MAX_LEN];

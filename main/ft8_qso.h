@@ -340,6 +340,10 @@ bool ft8_qso_final_watch(char *call, size_t len, int *resends, int *max);
 void ft8_qso_final_extra(char *buf, size_t len);
 bool ft8_qso_final_resend_now(char *err, size_t err_len);
 void ft8_qso_final_watch_clear(void);
+/* The operator's Cancel: drop every resume record, so neither the re-call
+ * ("finished with the other station - calling again") nor the comeback
+ * resume can key the radio after a cancel. Call after ft8_qso_abort(). */
+void ft8_qso_resume_forget_all(void);
 
 // Note the station the operator is working MANUALLY (called on every manual
 // Transmit arm). Keeps the partner out of the pileup capture and lets the

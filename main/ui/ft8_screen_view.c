@@ -2410,6 +2410,7 @@ static void t_clock_cb(lv_timer_t *t)
             // this, Cancel would clear the QSO and the row would stay up on
             // the watch that Cancel is supposed to have ended.
             ft8_qso_final_watch_clear();
+            ft8_qso_resume_forget_all();    // or a re-call keys again (Randy, 12-03)
             // No confirmation text - operator, 2026-09-05: "do not show
             // anything - just go back to the initial view". Every other
             // override outcome is worth reading (Armed/Busy/refused); Cancel
@@ -3579,11 +3580,13 @@ static void tx_indicator_tap_cb(lv_event_t *e)
         ESP_LOGI(TAG, "TX indicator tapped ACTIVE — requesting abort");
         ft8_robot_stand_down("you cancelled a transmission");
         ft8_qso_abort();          // also aborts the auto-pounce QSO if one is running
+        ft8_qso_resume_forget_all();
         ft8_tx_request_abort();
     } else if (tx_st == FT8_TX_ARMED) {
         ESP_LOGI(TAG, "TX indicator tapped ARMED — disarming");
         ft8_robot_stand_down("you cancelled a transmission");
         ft8_qso_abort();
+        ft8_qso_resume_forget_all();
         ft8_tx_disarm();
     } else if (qso_st == FT8_QSO_TIMEOUT) {
         ESP_LOGI(TAG, "QSO timeout indicator tapped — clearing");
