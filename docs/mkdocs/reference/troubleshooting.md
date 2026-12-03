@@ -475,9 +475,9 @@ If you're stuck, capture a **diagnostic log**:
 The diagnostic log is **always on** — nothing to enable.
 
 1. Reproduce the issue (let it sit for 30 seconds)
-2. In the web UI bottom bar, open the **Files** menu and click **Diagnostic download ↓** — it downloads both the live session log and the copy persisted from before the last reboot (useful if the device crashed or was power-cycled)
+2. In the web UI bottom bar, open the **Files** menu and click **Diagnostic download ↓** — it downloads both the live session log and the copy persisted from before the last reboot (useful if the device crashed or was power-cycled), in one `.zip` file. Chrome may say "Insecure download blocked", because the Tab5 page is plain http: choose **Keep**
 3. Alternatively, if a microSD card is inserted, pull `/qmx-panadapter/qmx-log.txt` from the card. With WiFi on it is written every 30 seconds, and those writes wait while a browser is watching the spectrum (never longer than three minutes) — so the card copy can lag by a few minutes. The web download above is always the complete one
-4. Post the `.txt` file on [GitHub Issues](https://github.com/SteffenLav/qmx-panadapter/issues) or the [QRPLabs Groups.io thread](https://groups.io/g/QRPLabs/topic/119565643)
+4. Post the `.zip` file on [GitHub Issues](https://github.com/SteffenLav/qmx-panadapter/issues) or the [QRPLabs Groups.io thread](https://groups.io/g/QRPLabs/topic/119565643)
 
 ### From Serial Console (Offline)
 
