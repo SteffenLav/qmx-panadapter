@@ -109,10 +109,10 @@ static SemaphoreHandle_t         s_work_mtx;
  * counted: wspr_spots_mark_sent() and this counter move together, one line
  * apart, deliberately.
  *
- * ⚠ It is NOT the same quantity as "N of M publishable" on the line below,
- * and the two will not agree. That one counts the callsigns currently in the
- * spot table that are eligible; this one counts every report accepted since
- * the unit booted, including calls long since aged out of the table. */
+ * ⚠ It is NOT the same quantity as "N calls heard" on the line below, and
+ * the two will not agree. That one counts the callsigns currently in the spot
+ * table; this one counts every report accepted since the unit booted,
+ * including calls long since aged out of the table. */
 static uint32_t s_sent_total;
 
 uint32_t wsprnet_sent_total(void) { return s_sent_total; }

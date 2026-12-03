@@ -83,11 +83,9 @@ typedef struct {
     uint32_t dial_hz;
     int32_t  km;            /* -1 when the grid gives no answer */
     int16_t  bearing_deg;   /* -1 when unknown */
-    /* Set once this spot has been accepted by wsprnet. Lives in the ring
-     * rather than in the uploader because eligibility is a property of the
-     * RING: a spot becomes publishable when its callsign is heard a SECOND
-     * time, which can happen cycles after the spot itself arrived. A simple
-     * "everything newer than X" cursor cannot express that. */
+    /* Set once this spot has been accepted by wsprnet. Lives in the ring so a
+     * failed upload is retried and Flush drops unsent spots with the list.
+     * (It was also needed for the heard-twice gate, removed 2026-12-03.) */
     uint8_t  sent;
 } wspr_spot_t;
 
@@ -124,23 +122,31 @@ int wspr_spots_unique_calls(void);
  * and returns one struct. Same reasoning as wspr_spots_unique_calls(). */
 int wspr_spots_best_dx(wspr_spot_t *out);
 
-/* Distinct callsigns heard MORE THAN ONCE. A real station transmits again and a
- * false decode does not, so this is the population that is safe to publish -
- * see the repeat-test argument in docs/wspr-phase3-sensitivity.md and the
- * wsprnet rule that no upload ships without it. */
+/* Distinct callsigns heard MORE THAN ONCE. Until 2026-12-03 this was the
+ * wsprnet publication gate; it is now a statistic only, kept because /api/wspr
+ * reports it as net.confirmed and forks read that field. */
 int wspr_spots_repeat_calls(void);
 
 void wspr_spots_clear(void);
 
 /* ---- wsprnet upload support ------------------------------------------
  *
- * Spots that are PUBLISHABLE and not yet sent, newest first. The rule, agreed
- * before any of this was written: a callsign must have been heard MORE THAN
- * ONCE. A real station transmits again; a false decode does not. WSPR has no
- * CRC, so repetition is the only confirmation available that needs neither a
- * second decoder nor the internet - and wsprnet is a scientific dataset that
- * other people draw propagation conclusions from, so publishing an unconfirmed
- * decode is not a private mistake.
+ * Spots not yet sent, newest first. EVERY decode is published, as WSJT-X does.
+ *
+ * Until 2026-12-03 a callsign had to be heard MORE THAN ONCE first, on the
+ * argument that WSPR has no CRC and a false decode does not repeat. That cost
+ * real reports - with band hopping about 75 % of them (Bryan N0LUF) - and the
+ * argument applies to wsprd just as much, which publishes every decode.
+ * MEASURED 2026-12-03 before the gate was removed: every one of 5568 on-air
+ * decodes in bench1's capture (v1.12.4..v1.26.3, 340 call+grid pairs, 80 of
+ * them heard only once) is a station wspr.live shows transmitting with that
+ * call AND grid - 0 fabrications. The audit was mutation-tested (740UIU,
+ * C28K and a real call with a wrong grid were all flagged). On host, under
+ * 0-20 dB of added noise, wsprd and this decoder both produced 0 decodes
+ * outside the clean-file truth; the one 'fabrication' on record, 5B4AHZ in
+ * 260824_1914, is a real station (KM65 23 dBm, ~100 spotters per cycle).
+ * The decoder's own guards (callsign shape, power <= 43 dBm, unmeasured SNR
+ * or drift) still stand; those are what keep a fabrication off wsprnet now.
  *
  * Does NOT mark anything: a spot is only marked once the server has accepted
  * it, so a failed upload is retried rather than silently dropped. */

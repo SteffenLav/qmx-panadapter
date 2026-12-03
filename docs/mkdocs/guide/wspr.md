@@ -63,8 +63,8 @@ The left pane is a log, not a live list of who is on frequency. Spots stay where
 Below the list:
 
 - **DX** — the furthest station of the session, which is usually the number you actually want.
-- **WSPRNET** — whether spots are being published, and how many can be. **"N of M publishable"** is the publication gate: a station is only sent to wsprnet once it has been heard **more than once**, so N is how many of the M calls heard so far are eligible. This is also why a site like wspr.rocks can show fewer unique calls than this page reports hearing — it only ever received the publishable ones. The **sent** count beside it is the total accepted by wsprnet since the Tab5 started *(v2.0.0)*, so after a night it shows the whole night, not the last two-minute pass. It starts again from zero after a restart. In `/api/wspr` it is `net.sent_total`.
-- **Flush** — empties the decode list. It asks first, because the list is also the upload queue: anything not yet sent to wsprnet goes with it, and the publishable count resets.
+- **WSPRNET** — whether spots are being published. **"N calls heard"** is the number of different callsigns in the decode list. Every decode is sent to wsprnet, the same as WSJT-X does. Up to v2.2.0 a station was only sent after it had been heard twice, which with band hopping left most single sightings unreported. The **sent** count beside it is the total accepted by wsprnet since the Tab5 started *(v2.0.0)*, so after a night it shows the whole night, not the last two-minute pass. It starts again from zero after a restart. In `/api/wspr` it is `net.sent_total`.
+- **Flush** — empties the decode list. It asks first, because the list is also the upload queue: anything not yet sent to wsprnet goes with it.
 
 !!! tip "With a mouse, point at a trace to see whose it is"
 
@@ -223,7 +223,7 @@ Hopping changes band **between** cycles, never during one, and the waterfall's n
 
 On by default. The stations you hear are uploaded to **wsprnet.org**, where they join the public database. This is how WSPR is useful to anyone other than you: your receiver becomes one of the reporting stations that lets other operators see where *their* signals went.
 
-It needs WiFi and your callsign and grid. Without them nothing is sent and the status line reads `no call/grid`. A callsign is only uploaded once it has been heard more than once, so a single stray decode is never published.
+It needs WiFi and your callsign and grid. Without them nothing is sent and the status line reads `no call/grid`. Every decode is uploaded, the same as WSJT-X does.
 
 Untick it if you would rather not publish. That choice is stored, and it stays off through upgrades.
 

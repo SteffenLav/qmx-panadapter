@@ -362,8 +362,9 @@ void wspr_screen_view_freq_style_changed(void)
  * The space it freed is spent on AIR, not on more content. Packed by measured
  * line height (montserrat_18 is 21 px a line, montserrat_22 is 26):
  *   BEST DX  : heading 258..279, value  280..306
- *   WSPRNET  : 330..408 - THREE lines, because "N of M publishable" wraps at
- *              the 150 px the Clear button leaves it
+ *   WSPRNET  : 330..408 - THREE lines, because the old "N of M publishable"
+ *              wrapped at the 150 px the Clear button leaves it; "N calls
+ *              heard" is shorter, the space is kept
  *   TONE     : 430..456
  *   PA       : 494..520, measured W/SWR 520..546   (anchored to the button)
  *   TX       : 552..608
@@ -374,7 +375,7 @@ void wspr_screen_view_freq_style_changed(void)
 #define EX_TX_Y   (MID_H - 72)
 /* ⚠ BAND HOP SITS AT THE BOTTOM, and the gap above it is not slack.
  * The wsprnet line above wraps to TWO lines once the counts reach two digits
- * ("wsprnet: off - 12 of 25 calls confirmed"), and at 506 the second line
+ * ("wsprnet: off - 12 of 25 calls confirmed", old wording), and at 506 the second line
  * printed straight through the BAND HOP heading. Anchored to the panel's
  * bottom instead of stacked below its neighbour, so a line that grows can
  * never reach it. */
@@ -1042,16 +1043,15 @@ static void build_left_extras(void)
     lv_obj_add_event_cb(s_lbl_tone, tone_label_cb, LV_EVENT_CLICKED, NULL);
     tx_tone_label_refresh();
 
-    /* ---- Clear, beside the confirmed line ----
+    /* ---- Clear, beside the wsprnet line ----
      *
      * Samuel W7STF asked for it exactly here: "a button, perhaps below the
      * stations per cycle and to the right of xx/yy confirmed, for clearing the
      * decodes".
      *
      * ⛔ IT CLEARS THE RING, WHICH IS ALSO THE UPLOAD QUEUE. Anything not yet
-     * published to wsprnet goes with it, and the heard-more-than-once gate is
-     * computed from the same ring - so clearing resets which stations are
-     * confirmed, not just what is on screen. That is why it asks first: a
+     * published to wsprnet goes with it, not just what is on screen. That is
+     * why it asks first: a
      * mis-tap should not silently discard spots the operator was waiting to
      * publish. Same two-tap arming the ADIF delete-all uses. */
     s_btn_clr = lv_btn_create(s_container);
@@ -1260,9 +1260,8 @@ static void refresh_left_extras(void)
      * missing from /api/settings, and this) - a status line must READ state,
      * never restate what someone believed when they typed it.
      *
-     * The confirmed count stays, because it is the part the operator cannot
-     * get anywhere else: how many of the calls heard are eligible under the
-     * heard-more-than-once rule that gates publication. */
+     * The calls-heard count stays below it (it was "N of M publishable" until
+     * the heard-twice gate was removed 2026-12-03). */
     /* The KM/MI heading follows the setting, which can change from the web
        while this page is open. Cheap: it returns at once unless the unit
        actually moved. */
@@ -1278,7 +1277,6 @@ static void refresh_left_extras(void)
 
     if (s_lbl_net) {
         char t[96];
-        const int rpt = wspr_spots_repeat_calls();
         const int all = wspr_spots_unique_calls();
         /* ⚠ TWO LINES, AND THE WIDTH IS PART OF THE CONTRACT. The panel is
          * 340 px at 22 pt - about 28 characters - and this label sits directly
@@ -1288,16 +1286,12 @@ static void refresh_left_extras(void)
          * line already caused once when its counts reached double figures.
          * Both halves are kept short at the source rather than trimmed here:
          * see the note beside s_status in wsprnet.c. */
-        /* ⭐ "confirmed" ALONE MEANT NOTHING - Samuel W7STF had to ask what it
-         * was ("what is the meaning of the display for xx/yy confirmed?").
-         * It is the publication gate: a call is only sent to wsprnet once it
-         * has been heard more than once, so this is how many of the calls
-         * heard are eligible. "publishable" names the consequence rather than
-         * the internal state - and it also answers his OTHER question, why
-         * wspr.rocks shows fewer unique calls than this screen says we heard.
-         * The two numbers are the two ends of this one line. */
-        snprintf(t, sizeof(t), "wsprnet: %s\n%d of %d publishable",
-                 wsprnet_status(), rpt, all);
+        /* "N of M publishable" (Samuel W7STF asked what "confirmed" meant)
+         * described the heard-twice gate. The gate is gone (2026-12-03, see
+         * wspr_spots.h): every decode is published, so the line is just the
+         * number of distinct calls heard. */
+        snprintf(t, sizeof(t), "wsprnet: %s\n%d calls heard",
+                 wsprnet_status(), all);
         lv_label_set_text(s_lbl_net, t);
     }
 }

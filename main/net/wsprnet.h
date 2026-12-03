@@ -12,10 +12,9 @@
  *   - it is ON by default since 2026-11-19 (settings wspr_net_en), because
  *     reporting is what a WSPR receiver is for; an operator who switches it
  *     off has that stored and a later default change cannot undo it;
- *   - a spot is published only once its callsign has been heard MORE THAN
- *     ONCE. WSPR has no CRC, so repetition is the only confirmation available
- *     that needs neither a second decoder nor the internet. A real station
- *     transmits again; a false decode does not;
+ *   - every decode is published, as WSJT-X does. Until 2026-12-03 a call had
+ *     to be heard twice first; that gate was removed on measurement - see
+ *     wspr_spots_pending_upload() in wspr_spots.h;
  *   - nothing is marked sent until the server has accepted it, so a failed
  *     upload is retried rather than silently dropped;
  *   - it refuses to send at all without a callsign and grid, because a report
@@ -41,7 +40,7 @@ bool wsprnet_dry_run(void);
  * at s_sent_total in wsprnet.c. */
 const char *wsprnet_status(void);
 
-/* Reports wsprnet has ACCEPTED since boot. Not the same as the "N of M
- * publishable" count on the page: that is the eligible callsigns in the
- * current spot table, this is every accepted report, aged-out calls included. */
+/* Reports wsprnet has ACCEPTED since boot. Not the same as the "N calls
+ * heard" count on the page: that is the callsigns in the current spot table,
+ * this is every accepted report, aged-out calls included. */
 uint32_t wsprnet_sent_total(void);

@@ -1708,7 +1708,7 @@
           <h4>WSPRNET</h4>
           <div id="wspr-net">-</div>
           <!-- Where Samuel W7STF asked for it: below the stations-per-cycle
-               graph and beside the publishable count. -->
+               graph and beside the calls-heard count. -->
           <button id="wspr-clear" type="button" title="Clear the decode list"
                   style="margin-top:6px; background:#1e242b; color:#ddd; border:1px solid #3a4149; border-radius:4px; padding:3px 10px; cursor:pointer; font-size:13px">Clear decodes</button>
         </div>
@@ -6673,8 +6673,7 @@ async function wsprFillBands() {
    Presentation only: every figure is decided on the device, so the two screens
    read from one source and cannot disagree about the band. */
 /* ⛔ CONFIRM FIRST. The ring this empties is also the UPLOAD QUEUE: spots not
-   yet sent to wsprnet go with it, and the heard-more-than-once gate is computed
-   from the same ring, so clearing resets which stations are publishable. A
+   yet sent to wsprnet go with it. A
    mis-click should not silently discard someone's unpublished spots. The Tab5's
    own button arms with a second tap for the same reason. */
 (function () {
@@ -6682,7 +6681,7 @@ async function wsprFillBands() {
   if (!b) return;
   b.addEventListener("click", async () => {
     if (!confirm("Clear the WSPR decode list?\n\nAny spots not yet published to "
-               + "wsprnet are discarded with it, and the publishable count resets."))
+               + "wsprnet are discarded with it."))
       return;
     try {
       await fetch("/api/cmd", { method: "POST",
@@ -6757,20 +6756,14 @@ function wsprRenderExtras(j) {
   const net = document.getElementById("wspr-net");
   net.textContent = "";
   if (j.net) {
-    /* The confirmed count is the part an operator cannot work out from anywhere
-       else on this page: how many of the calls heard are eligible under the
-       heard-more-than-once rule that gates publication. */
+    /* "N of M publishable" described the heard-twice gate, removed 2026-12-03
+       (wspr_spots.h): every decode is published now, as WSJT-X does. The line
+       is the number of distinct calls heard. Same wording as the Tab5. */
     const cnt = document.createElement("span");
     cnt.style.fontSize = "13px";
-    /* "confirmed" alone meant nothing - Samuel W7STF had to ask what it was.
-       It is the publication gate: a call reaches wsprnet only once it has been
-       heard more than once, so this says how many of the calls heard are
-       eligible. It also answers why wspr.rocks shows fewer unique calls than
-       this page reports hearing. Same wording as the Tab5. */
-    cnt.textContent = j.net.confirmed + " of " + j.net.calls + " publishable";
-    cnt.title = "A station is only sent to wsprnet after it has been heard "
-              + "more than once, so this is how many of the calls heard so far "
-              + "are eligible to publish.";
+    cnt.textContent = j.net.calls + " calls heard";
+    cnt.title = "Distinct callsigns in the decode list. Every decode is sent "
+              + "to wsprnet.";
     net.append(j.net.status || "-", document.createElement("br"), cnt);
   } else {
     net.textContent = "-";

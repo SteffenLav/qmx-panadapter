@@ -4625,9 +4625,8 @@ static esp_err_t cmd_handler(httpd_req_t *req)
          * is what the browser's copy of it calls).
          *
          * ⛔ THE RING IS ALSO THE UPLOAD QUEUE. Anything not yet published to
-         * wsprnet goes with it, and the heard-more-than-once gate is computed
-         * from the same ring - so this resets which stations are publishable,
-         * not just what is on screen. Both screens confirm before calling it. */
+         * wsprnet goes with it, not just what is on screen. Both screens
+         * confirm before calling it. */
         wspr_spots_clear();
         ESP_LOGI(TAG, "WSPR decode list cleared from the web");
         httpd_resp_set_type(req, "application/json");
@@ -9161,15 +9160,15 @@ static esp_err_t wspr_handler(httpd_req_t *req)
          * line said "off" as a string literal while the operator watched his
          * spots appear on wsprnet.org. */
         cJSON_AddStringToObject(o, "status", wsprnet_status());
-        /* Reports ACCEPTED since boot. A separate number from "confirmed"
-         * below and they will not agree: that one counts eligible callsigns
-         * in the current spot table, this one every accepted report, calls
+        /* Reports ACCEPTED since boot. A separate number from "calls" below
+         * and they will not agree: that one counts callsigns in the current
+         * spot table, this one every accepted report, calls
          * long aged out of the table included. Asked for after a 20-hour run
          * where the per-pass count cleared every two minutes. */
         cJSON_AddNumberToObject(o, "sent_total", wsprnet_sent_total());
-        /* How many of the calls heard are eligible under the heard-more-than-
-         * once rule that gates publication - the part an operator cannot work
-         * out from anywhere else on the page. */
+        /* Calls heard more than once. Until 2026-12-03 this was the wsprnet
+         * publication gate; it gates nothing now (wspr_spots.h). Kept as a
+         * field because forks read /api/wspr. */
         cJSON_AddNumberToObject(o, "confirmed", wspr_spots_repeat_calls());
         cJSON_AddNumberToObject(o, "calls",     wspr_spots_unique_calls());
     }

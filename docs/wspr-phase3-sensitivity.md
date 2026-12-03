@@ -591,7 +591,9 @@ Deficit stays ~2 dB; fabrications unchanged.
 The "23 / 24 stations" figures above come from `wspr_cap_sweep`, which **does
 not validate against wsprd** - it counts decodes, fabrications included. The
 noise ladder classifies them, and shows that **5B4AHZ on 1914 is a fabrication
-in the single-stage build too**, pre-dating all of this work. Sweep counts are a
+in the single-stage build too**, pre-dating all of this work.
+
+> ⛔ **CORRECTION 2026-12-03: 5B4AHZ IS REAL.** wspr.live shows 5B4AHZ (KM65, 23 dBm) transmitting on 20 m every two minutes that whole evening, heard by about 100 stations per cycle - our decode matches call, grid and power. wsprd simply missed it. The ladder's rule "not in wsprd's list = fabrication" is wrong whenever we beat wsprd on a station; check a 'fabrication' against wspr.live before believing it. This correction is part of why the wsprnet heard-twice gate was removed (main/wspr_spots.h). Sweep counts are a
 progress signal; only the ladder's confirmed count is evidence.
 
 The sweep count is also a **lottery** at this sensitivity: nearby two-stage
