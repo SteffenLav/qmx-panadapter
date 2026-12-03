@@ -5045,6 +5045,21 @@ static void ft8_task(void *arg)
             if (bgate.qso_busy) bgate.tx_would_run = ft8_tx_slot_would_run(boundary_ms);
         }
         bool hold_for_fresh = ft8_gate_should_hold(&bgate);
+        /* ⛔ A HOLD IS ONLY RELEASED FROM INSIDE THE CAPTURE (Randy N4OPI,
+         * 2026-12-03). The late-fire poll that fires a held request runs in
+         * the RX capture below. When every monitor is still decoding, or a
+         * sub-mode rebuild is draining the pool, that capture is skipped with
+         * `continue` - and the held request was dropped with no line saying
+         * so. With decodes at 22-35 s on a 15 s slot this happened on every
+         * TX slot: the report stayed ARMED for six cycles and never keyed.
+         * A decode that is a whole slot behind cannot land inside the hold
+         * deadline anyway, so fire at the boundary: it is what the deadline
+         * backstop would have sent. */
+        if (hold_for_fresh && (s_pool_quiesce || find_free_buffer() < 0)) {
+            hold_for_fresh = false;
+            ESP_LOGW(TAG, "slot %d: TX due, decoder a whole slot behind - not holding, "
+                          "nothing could release the hold", slot_idx);
+        }
         if (hold_for_fresh)
             ESP_LOGI(TAG, "slot %d: TX due but previous slot still decoding - holding for fresh reply",
                      slot_idx);
