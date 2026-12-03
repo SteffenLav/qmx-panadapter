@@ -3150,6 +3150,34 @@ static void wsx_pcm_fill(const float *src, int from, int to)
     }
 }
 
+/* ⛔ THE EARLY CALL RUNS ON THE CAPTURE LOOP, SO IT MUST FIT (Randy N4OPI,
+ * 2026-12-03). In his logs, on a busy 20 m, it took p50 4.8 s, p90 7.8 s, max
+ * 19.8 s (29 decodes p50). Started at 11.8 s, anything over ~3 s holds the
+ * loop past the next boundary: the capture starts late and the TX check
+ * runs late. Past 5 s its decodes arrive after the 2.26 s reply window
+ * anyway (11.8 + 5.0 = 16.8 s = +1.8 s), so it gains nothing over the full
+ * decode, which runs on the decode task and does not block this loop.
+ * So: after an early call over budget, skip it, and try it again every 8th
+ * slot so a quieter band gets it back. */
+#define WSX_EARLY_BUDGET_MS      5000
+#define WSX_EARLY_REPROBE_SLOTS     8
+static int s_wsx_early_last_ms = 0;
+static int s_wsx_early_skipped = 0;
+
+static bool wsx_early_affordable(void)
+{
+    if (s_wsx_early_last_ms <= WSX_EARLY_BUDGET_MS) return true;
+    if (++s_wsx_early_skipped >= WSX_EARLY_REPROBE_SLOTS) {
+        s_wsx_early_skipped = 0;
+        return true;                           /* re-measure */
+    }
+    if (s_wsx_early_skipped == 1)
+        ESP_LOGW(TAG, "wsjtx early call skipped: the last one took %d ms (budget %d) - "
+                      "full decode only, re-trying in %d slots",
+                 s_wsx_early_last_ms, WSX_EARLY_BUDGET_MS, WSX_EARLY_REPROBE_SLOTS - 1);
+    return false;
+}
+
 static void wsx_early_call(const float *cap, int64_t slot_sec)
 {
     s_wsx_early_slot = -1;
@@ -3168,8 +3196,9 @@ static void wsx_early_call(const float *cap, int64_t slot_sec)
     int64_t t0 = esp_timer_get_time();
     wsx_decode_early(s_wsx_pcm, &p, wsx_on_decode, &k);
     s_wsx_early_slot = slot_sec;
+    s_wsx_early_last_ms = (int)((esp_timer_get_time() - t0) / 1000);
     ESP_LOGI(TAG, "wsjtx early call (41): %d decode(s), %d ms", s_wsx_early.n_decoded,
-             (int)((esp_timer_get_time() - t0) / 1000));
+             s_wsx_early_last_ms);
 }
 
 static void wsx_run_slot(const decode_ctx_t *dc, int64_t slot_sec, decode_result_t *out)
@@ -5026,9 +5055,32 @@ static void ft8_task(void *arg)
         // rest of its slot back, and we fall through to the normal RX capture
         // below rather than sitting idle until the next boundary (#136).
         bool slot_used_by_tx = false;
+        /* ⛔ NEVER KEY A BURST THAT CANNOT FIT ITS SLOT (Randy N4OPI, 2026-12-03).
+         * This loop can reach a boundary seconds after it passed: in his logs
+         * the inline early decode took up to 19.8 s (busy 20 m, 39 decodes),
+         * and wait_for_slot_boundary_ms() then hands back a boundary that is
+         * already in the past. Nothing here checked how late that was, so
+         * bursts keyed at up to +11.1 s, ran 12.6 s into the partner's slot,
+         * and no exchange completed - "late to start and late to stop". The
+         * late-fire path below always had this limit; this one did not. A
+         * request left ARMED goes out on its next slot, as after any miss. */
+        bool boundary_too_late = false;
+        {
+            struct timeval tv_l;
+            gettimeofday(&tv_l, NULL);
+            int64_t late_ms = (int64_t)tv_l.tv_sec * 1000 + tv_l.tv_usec / 1000 - boundary_ms;
+            if (late_ms > ft8_gate_reply_window_ms(sproto)) {
+                boundary_too_late = true;
+                if (ft8_tx_slot_would_run(boundary_ms))
+                    ESP_LOGW(TAG, "slot %d: reached the boundary +%lld ms late (limit %d ms) - "
+                                  "not keying this slot, the burst would overrun it",
+                             slot_idx, (long long)late_ms, ft8_gate_reply_window_ms(sproto));
+            }
+        }
         /* The second mark. Only printed when a burst is actually about to go
          * out, so it costs nothing on an RX slot and cannot swamp the link. */
-        if (!hold_for_fresh && ft8_tx_should_run_this_slot(boundary_ms, &txreq)) {
+        if (!hold_for_fresh && !boundary_too_late &&
+            ft8_tx_should_run_this_slot(boundary_ms, &txreq)) {
             {
                 struct timeval tv_c;
                 gettimeofday(&tv_c, NULL);
@@ -5260,7 +5312,8 @@ static void ft8_task(void *arg)
                     if (!wsx_early_done && avail >= WSX_EARLY_SAMPLES &&
                         sproto == FTX_PROTOCOL_FT8 && proto_for_mode() == FTX_PROTOCOL_FT8) {
                         wsx_early_done = true;
-                        wsx_early_call(s_cap_scratch, slot_sec);
+                        if (wsx_early_affordable())
+                            wsx_early_call(s_cap_scratch, slot_sec);
                     }
 #endif
                     if (avail >= cap_target) break;             // slot in (or early-decode cut)
@@ -5293,12 +5346,17 @@ static void ft8_task(void *arg)
                      * peeks above, ft8_tx_should_run_this_slot() fills
                      * late_txreq and is the commit path, so it must stay behind
                      * the short circuit and must not be called speculatively. */
+                    /* ⛔ into_slot_ms counts from t0, the CAPTURE start, which
+                     * is start_off_ms after the boundary. The window is a
+                     * limit on the SLOT, so the gate gets the sum. With t0
+                     * alone it passed a reply at "+2050 ms" that keyed at
+                     * +9614 ms into the slot (Randy, 2026-12-03). */
                     ft8_gate_late_t lgate = {
                         .protocol      = sproto,
                         .held          = hold_for_fresh,
                         .decode_landed = decode_landed,
                         .tx_should_run = true,
-                        .into_slot_ms  = into_slot_ms,
+                        .into_slot_ms  = into_slot_ms + (start_off_ms > 0 ? start_off_ms : 0),
                     };
                     if (ft8_gate_should_late_fire(&lgate) &&
                         ft8_tx_should_run_this_slot(boundary_ms, &late_txreq)) {
