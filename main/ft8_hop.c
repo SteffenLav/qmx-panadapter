@@ -21,6 +21,7 @@
 #include "ft8_tx.h"
 #include "storage/settings.h"
 #include "ui/ft8_screen_view.h"   /* ft8_preset_list(): the dials the page tunes to */
+#include "ui/ui_mode.h"           /* ui_mode_get(): only the FT8 page owns the dial */
 
 static const char *TAG = "ft8_hop";
 
@@ -180,6 +181,13 @@ static bool pileup_has_fresh_caller(void)
  * Narrow getters only. */
 static const char *blocked_reason(void)
 {
+    /* ⛔ ONLY THE FT8 PAGE MAY HOP. ft8_task checks the page at the top of
+     * each slot, then waits up to a slot for the boundary - so a page change
+     * in that wait reached ft8_hop_run_at_boundary() with WSPR already on
+     * the dial: "band hop 60 -> 40 m (7074000 Hz) AT the boundary" 1.8 s
+     * after the WSPR page pushed 5364700 (Mark N8MH, build 20, 2026-12-04;
+     * caller named by addr2line on that build). */
+    if (ui_mode_get() != UI_MODE_FT8)                  return "not on the FT8 page";
     ft8_op_mode_t m = ft8_op_mode_get();
     if (m != FT8_OP_MODE_FT8 && m != FT8_OP_MODE_FT4) return "JS8";
     if (!cat_is_ready())                               return "radio not ready";
