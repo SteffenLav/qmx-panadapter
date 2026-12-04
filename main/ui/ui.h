@@ -652,6 +652,9 @@ void ui_set_flat_mode(bool on);
  * may only be called on the display thread; this leaves a request that the
  * 500 ms reconcile applies. Safe from httpd. */
 void ui_request_flat_mode(bool on);
+/* Web zoom: applied by the LVGL task within 500 ms. Never call ui_set_zoom()
+ * from httpd - see ui_request_zoom() in ui.c for what that cost. */
+void ui_request_zoom(float zoom);
 void ui_flat_mode_reset(void);  // re-seed flat-spectrum floor on first audio after QMX (re)connect
 
 // Phase 5.4: update dB label text (called by autoscale)

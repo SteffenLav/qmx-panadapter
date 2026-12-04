@@ -2353,10 +2353,9 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         if (wspr_owns_the_dial(req, root, "Zoom")) return ESP_OK;
         double argv;
         if (!cmd_num_arg(req, root, "zoom", &argv)) { cJSON_Delete(root); return ESP_FAIL; }
-        if (display_lock(50)) {
-            ui_set_zoom((float)argv, 0);
-            display_unlock();
-        }
+        /* Queued for the LVGL task, never applied here: a display_lock(50)
+         * here dropped most requests without a word - see ui_request_zoom(). */
+        ui_request_zoom((float)argv);
     } else if (action && strcmp(action, "set_rit") == 0) {
         // RIT offset in Hz; 0 clears it and switches RIT off at the radio. Same
         // entry point the Tab5's tap-to-RIT uses, so the write goes through the

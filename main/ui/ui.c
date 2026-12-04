@@ -4804,6 +4804,34 @@ static void flat_req_drain(void)
     ESP_LOGI(TAG, "flat-spectrum mode: %s (from the web)", want ? "ON" : "OFF");
 }
 
+/* ⛔ WEB ZOOM GOES THROUGH HERE TOO, same reason as flat mode. The handler used
+ * to call ui_set_zoom() under display_lock(50) and DROP the request, silently,
+ * when the lock did not come within 50 ms. With the panadapter busy taskLVGL
+ * holds the lock nearly all the time (frame ms mean 44 at 22 fps) and outranks
+ * httpd, so the drop was the usual case: Mark N8MH, build 20, 2026-12-04 -
+ * x1->x16, x2->x1 and x2->x8 each failed several times in a row on the RTTY
+ * page while the Tab5 log showed the zoom unchanged, and the browser got 200.
+ * The drain runs on the LVGL task, which owns the lock, so it cannot be lost.
+ * Milli-zoom; -1 means nothing pending. */
+static volatile int32_t s_zoom_req_milli = -1;
+
+void ui_request_zoom(float zoom)
+{
+    if (zoom < 1.0f)  zoom = 1.0f;
+    if (zoom > 24.0f) zoom = 24.0f;
+    s_zoom_req_milli = (int32_t)lroundf(zoom * 1000.0f);
+}
+
+static void zoom_req_drain(void)
+{
+    int32_t m = s_zoom_req_milli;
+    if (m < 0) return;
+    s_zoom_req_milli = -1;
+    float z = (float)m / 1000.0f;
+    ui_set_zoom(z, 0);
+    ESP_LOGI(TAG, "zoom x%.1f (from the web)", (double)z);
+}
+
 static void drawer_db_sliders_set_live(bool live)
 {
     /* The four presets belong here too - each one only sets a dB range, so in
@@ -11105,6 +11133,7 @@ void ui_update_band(const char *band)
 static void topbar_reconcile_cb(lv_timer_t *t)
 {
     flat_req_drain();   /* the web asked for a flat-mode change (#357) */
+    zoom_req_drain();   /* ...or a zoom - see ui_request_zoom() */
     (void)t;
 
     // A band change from any source stands auto-answer down (#144, Roy KI0ER):
@@ -22820,13 +22849,26 @@ static void ui_set_base_mode(ui_mode_t next, bool animate)
          * 7.100 (phone) and then changing band stored 7.100 as the RTTY dial
          * for 40 m, which nobody chose on this page. Mode and zoom still stay.
          * Boot restore does not jump: the radio comes back on the dial this
-         * page last left it on. */
+         * page last left it on.
+         *
+         * ⛔ THE BAND COMES FROM THE PANADAPTER SNAPSHOT when entering from
+         * another page, NOT from s_last_qmx_freq_hz. The restore just above
+         * only QUEUES the panadapter's dial; s_last_qmx_freq_hz still holds
+         * the page we left until the FA echo arrives. From WSPR on 60 m that
+         * made RTTY open on 60 m: "RTTY entry: 5364700 Hz -> 5338100 Hz"
+         * 2 ms after the restore sent 7088590 (Mark N8MH, build 20,
+         * 2026-12-04, 2 of 3 WSPR->RTTY tries; the third passed only because
+         * something had already put the dial back on 40 m). */
         {
-            uint32_t c = band_list_centre_hz(s_last_qmx_freq_hz);
-            uint32_t f = c ? ui_band_change_target_hz(c, s_last_qmx_freq_hz) : 0;
+            uint32_t base = (cur != UI_MODE_PANADAPTER && s_pan_snapshot.valid &&
+                             s_pan_snapshot.freq_hz) ? s_pan_snapshot.freq_hz
+                                                     : s_last_qmx_freq_hz;
+            uint32_t c = band_list_centre_hz(base);
+            uint32_t f = c ? ui_band_change_target_hz(c, base) : 0;
             if (f && f != s_last_qmx_freq_hz) {
-                ESP_LOGI(TAG, "RTTY entry: %lu Hz -> %lu Hz",
-                         (unsigned long)s_last_qmx_freq_hz, (unsigned long)f);
+                ESP_LOGI(TAG, "RTTY entry: %lu Hz (radio %lu Hz) -> %lu Hz",
+                         (unsigned long)base, (unsigned long)s_last_qmx_freq_hz,
+                         (unsigned long)f);
                 cat_set_frequency_forced(f);
                 ui_update_frequency(f);
             }
