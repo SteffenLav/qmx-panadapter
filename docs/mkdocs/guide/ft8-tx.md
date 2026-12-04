@@ -523,7 +523,8 @@ On a crowded band several stations answer the same CQ and the caller works one o
     `Will call again if free: TO9W 4:10 ✕`; click a station to cancel its
     re-call. On the Tab5, the left pane shows **Re-call if free - tap to
     cancel** with each station and its time left, in the place of the
-    Again / RR73 / 73 / Pause row. A tap cancels all of them.
+    Again / RR73 / 73 / Pause row. A tap cancels all of them. **Cancel** also
+    clears every pending re-call (v2.2.1).
 
 **Keep calling while the station is busy** (Options, off by default). With it on,
 your own pounce does not stop when the station works somebody else: it keeps

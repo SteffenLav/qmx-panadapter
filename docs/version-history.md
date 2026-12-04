@@ -4997,3 +4997,29 @@ Commits: `v2.1.1..v2.1.2`.
 **What can key the radio** - no new arming site. Band hopping moves the CQ, auto-answer and auto-work sites to every ticked band; the [unattended-TX inventory](https://github.com/SteffenLav/qmx-panadapter/blob/main/docs/unattended-tx-inventory.md) says so.
 
 Commits: `v2.1.2..v2.2.0`.
+
+### Shipped in v2.2.1 — 2026-12-04
+
+**FT8 Fox/Hound and re-call fixes, the right country for a slashed call, and WSPR that reports every decode.**
+
+- **FT8 Fox/Hound** *(Dan AD8LV)*. The Fox's two-in-one message `c1 RR73; c2 <fox> rpt` is now read as the Fox's, so a report to you inside it is recognised and the Fox's answer resolves. A station counts as a Fox only after it has sent that message. A recalled hound session keeps its hound state. In Guided mode a Fox's row is cyan with FOX in the country column.
+- **Re-calls you can see and cancel** *(Dan AD8LV)*. A station dropped as busy is now also called again when it starts working someone new. Pending re-calls show on the Tab5 (**Re-call if free - tap to cancel**) and in the browser, each with the time left. **Cancel now empties the list** *(Randy N4OPI)*: before, a remembered station could be called again after a Cancel.
+- **Keep calling while the station is busy** (Options, off by default) *(Dan AD8LV)*. With it on, your own pounce keeps calling every cycle until the normal timeout.
+- **FT8 transmit timing** *(Randy N4OPI)*. A burst that can no longer fit its slot is not sent, and a reply that waits for the decoder is never dropped without a trace.
+- **The right country for a slashed call** *(Dan AD8LV)*. `VP2V/WE9G` is Br. Virgin Is., `G0XYZ/W3` is USA and `AD8LV/P` stays USA. The map and the CQ DX check use the same rule, and a call ending in `/QRP` now gets a country.
+- **WSPR reports every decode to wsprnet** *(Bryan N0LUF)*, as WSJT-X does. The rule that held back a call heard only once is gone: over 5568 decodes on the air it never caught a false one. The WSPR page shows "N calls heard".
+- **The screen task no longer keeps a raised priority until the next restart** *(Mark N8MH)*. Once raised, it ran above the USB tasks, and on Mark's station every WSPR burst after that had gaps in its audio.
+- **No restart loop when the Tab5 boots into the FT8 page with Simulation Mode on.** About 1 in 10 Panadapter boots could hit the same memory shortage.
+- **Diagnostic download works on the WSPR page** *(Mark N8MH)*. It failed there with a bare error before.
+- **The browser says "waiting for the spectrum"** when no spectrum has arrived for 2 seconds *(Mark N8MH)*.
+- **rigctld no longer floods the diagnostic log** when a logger such as WaveLogGate polls it *(Dan AD8LV)*.
+- **Docs:** the FT8 chapters match the current behaviour (busy stations, re-calls, columns), and Chrome's "Insecure download blocked" for a download from the Tab5 is explained: choose **Keep**.
+
+**Known, not fixed**
+
+- The two transmit-timing guards have not been triggered on a Tab5. On a busy 20 m band all 10 test bursts went out on time and one QSO completed.
+- The country rule for slashed calls is tested off the device; a live slashed call has not been seen on a Tab5 yet.
+
+**What can key the radio** - no new arming site. A re-call can now also follow a station that starts working someone new, and Cancel clears every pending re-call; the [unattended-TX inventory](https://github.com/SteffenLav/qmx-panadapter/blob/main/docs/unattended-tx-inventory.md) says so.
+
+Commits: `v2.2.0..v2.2.1`.

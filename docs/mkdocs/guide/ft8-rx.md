@@ -48,7 +48,7 @@ consensus, so the shared latency cancels and an on-time station reads about zero
 | **SL** | Slot parity: **E** (blue) or **O** (amber) |
 | **CALL** | Their callsign |
 | **MESSAGE** | The full decoded message text |
-| **COUNTRY** | Country, spelled out where it fits and shortened where it does not - never a 3-letter code (v1.15.0) |
+| **COUNTRY** | Country, spelled out where it fits and shortened where it does not - never a 3-letter code (v1.15.0). For a call with a slash, the half that names a place counts: `VP2V/WE9G` is Br. Virgin Is., `G0XYZ/W3` is USA, `AD8LV/P` is USA (v2.2.1) |
 | **SNR** | Signal-to-noise estimate, colour-banded by strength |
 | **TONE** | The station's audio tone within the FT8 passband (v1.3.1). Called **HZ** in the browser |
 | **DT** | Slot-timing offset in seconds, corrected against the band consensus — an on-time station reads ~0.0. This is the WSJT-X-style number. It reads `--` until at least **two separate stations** have been heard, because with one station the correction is that station's own offset minus itself, which is zero by construction and not a measurement (v1.3.1, corrected in v1.17.0) |
