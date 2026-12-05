@@ -931,6 +931,13 @@ bool ft8_tx_arm(const ft8_tx_request_t *req, char *out_err, size_t out_err_len)
     // httpd worker task (10 KB stack) via the web UI's tone-apply re-arm path.
     // A whole qmx_settings_t on that stack rebooted the Tab5 every time.
     bool sim = settings_get_sim_mode_en();
+    /* No radio, no arm: the mode below would be the one cached from a lost
+     * link (wspr_tx.c, Mark N8MH 2026-12-05). */
+    if (!sim && FT8_TX_SEND_LIVE && !cat_is_ready()) {
+        ESP_LOGW(TAG, "arm: no radio connected - not arming");
+        if (out_err) snprintf(out_err, out_err_len, "No radio connected");
+        return false;
+    }
     const char *mode = sim ? "DiGi" : cat_get_mode_str();
     if (strcmp(mode, "DiGi") != 0) {
         ESP_LOGI(TAG, "arm: QMX mode is '%s' - switching to Digi...", mode);

@@ -2913,6 +2913,13 @@ void wspr_screen_view_tick(void)
             snprintf(txt, sizeof(txt), "TX  in %d:%02d%s", secs / 60, secs % 60,
                      unprotected ? "  FULL PWR" : "");
             plate = UI_COLOR_PRIMARY;
+        } else if (st.wspr_tx_en && !cat_is_ready() && !settings_get_sim_mode_en()) {
+            /* ⛔ No radio, no countdown (Mark N8MH, 2026-12-05): with the radio
+             * gone the button still read "TX ON next 3:xx" for 23 minutes
+             * while every arm was refused. Transmit stays ON as a setting;
+             * the button says why nothing will go out. */
+            snprintf(txt, sizeof(txt), "TX  ON  no radio");
+            plate = UI_COLOR_SURFACE_RAISED;
         } else if (st.wspr_tx_en) {
             /* ⭐ COUNT DOWN WHENEVER TRANSMIT IS ON, not only while ARMED
              * (operator, 2026-09-02: "TX ON button never count down any more?

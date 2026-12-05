@@ -934,6 +934,14 @@ bool wspr_tx_arm(const wspr_tx_request_t *req, char *out_err, size_t out_err_len
         ESP_LOGI(TAG, "arm: SIMULATION - skipping the Digi pre-flight, nothing will be sent");
         preflight_required = false;
     }
+    /* ⛔ No radio, no arm (Mark N8MH, 2026-12-05). With the radio gone the arm
+     * read the mode CACHED from the lost link ("USB"), sent a mode switch to
+     * nothing and refused with "won't switch to Digi" - the wrong reason. */
+    if (preflight_required && WSPR_TX_SEND_LIVE && !cat_is_ready()) {
+        ESP_LOGW(TAG, "arm: no radio connected - not arming");
+        if (out_err) snprintf(out_err, out_err_len, "No radio connected");
+        return false;
+    }
 #if !WSPR_TX_SEND_LIVE
     if (!cat_is_ready()) {
         ESP_LOGW(TAG, "arm: no CAT link - allowing anyway, this is a DRY RUN "
