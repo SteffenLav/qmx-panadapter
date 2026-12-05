@@ -1268,7 +1268,7 @@ static void update_row(int i, const ft8_call_t *src)
             lv_color_t tc = (aw == ROSTER_NEW_ENTITY) ? lv_color_white()
                           : (aw == ROSTER_NEW_BAND)   ? lv_color_hex(0xFFA040)
                           : (aw == ROSTER_WORKED)     ? lv_color_white()
-                          : (aw == ROSTER_CONFIRMED)  ? lv_color_hex(0x666666)
+                          : (aw == ROSTER_CONFIRMED)  ? lv_color_hex(0x909090)
                           :                             lv_color_hex(UI_COLOR_TEXT_SECONDARY);
             lv_obj_set_style_text_color(r->l_country, tc, 0);
             lv_obj_set_style_bg_color(r->l_country, lv_color_hex(0xC040C0), 0);

@@ -7059,7 +7059,7 @@ function decRenderTable() {
        Tab5, so the row colours above keep their meaning. `aw` comes from the
        device's award_roster_tag() - the one function both lists use. */
     const AW = { new: "background:#C040C0;color:#fff;", band: "color:#FFA040;",
-                 wkd: "color:#fff;", cfm: "color:#666;" };
+                 wkd: "color:#fff;", cfm: "color:#909090;" };
     return "<tr data-call='" + r.call.replace(/[^A-Za-z0-9/]/g, "") + "' style='cursor:pointer;" + bg + fg + "'>" + DEC_COLS.map(c =>
       '<td style="border-bottom:1px solid #222;padding:3px 6px;white-space:nowrap;'
       + (c[0] === "cty" && AW[r.aw] ? AW[r.aw] : "") + '">'
