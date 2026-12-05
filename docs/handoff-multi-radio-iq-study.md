@@ -63,7 +63,7 @@ Find the facts for each; do not rely on this list or on memory:
   `main/cat/cat.c`, `main/ft8_*`, `main/ui/ui.c`, `components/m5stack_tab5/`.
 - CLAUDE.md and the memory files (see below) hold hard-won hazards that bound any
   design: core 0 CPU budget, internal-RAM `.bss` budget, DMA pool being closed,
-  USB host sharing, WiFi vs SD. Read `graphify-out/GRAPH_REPORT.md` first.
+  USB host sharing, WiFi vs SD.
 - Many QMX-specific behaviours are hard-coded (CAT dialect, `MD6`/`TA` digital TX,
   band guard, QMX power-cycle quirks). The study must list which of these are QMX
   facts and which are general, because that split IS the abstraction.
@@ -102,7 +102,7 @@ Find the facts for each; do not rely on this list or on memory:
 - `C:\dev\qmx-panadapter\CLAUDE.md` and `TODO.md`.
 - Memory index: `C:\Users\Steffen\.claude\projects\C--dev-qmx-panadapter\memory\MEMORY.md`
   (only on the operator's main account; if this session cannot see it, rely on the
-  repo: `docs/`, `docs/qmx-reference/`, `graphify-out/GRAPH_REPORT.md`).
+  repo: `docs/`, `docs/qmx-reference/`).
 - Related studies: `docs/rtty-feasibility.md`, `docs/js8-feasibility.md`,
   `docs/cw-page-design.md`.
 

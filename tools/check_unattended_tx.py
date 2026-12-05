@@ -51,7 +51,7 @@ ARMING_CALLS = ("ft8_tx_arm", "wspr_tx_arm", "rtty_tx_send", "rtty_tx_macro",
                 "cat_request_cw_send")
 IMPL_FILES = ("main/ft8_tx.c", "main/wspr_tx.c", "main/rtty_tx.c", "main/cat/cat.c")
 
-SKIP_DIRS = {".git", "build", "managed_components", "graphify-out",
+SKIP_DIRS = {".git", "build", "managed_components",
              ".claude", "__pycache__", "scratchpad", "node_modules", "test"}
 
 

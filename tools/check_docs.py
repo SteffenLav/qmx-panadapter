@@ -175,7 +175,7 @@ _SRC_RE = re.compile(
     r"\.(?:c|h|cpp|py|ps1|f90))(?![\w/-])"
 )
 
-_REPO_SKIP_DIRS = {".git", "build", "managed_components", "graphify-out",
+_REPO_SKIP_DIRS = {".git", "build", "managed_components",
                    ".claude", "__pycache__", "scratchpad", "node_modules"}
 
 _real_paths = None
