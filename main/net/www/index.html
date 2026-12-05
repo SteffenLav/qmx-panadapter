@@ -15869,6 +15869,17 @@ function connectWs() {
     if (audioWantOn) { audioResumeWanted = !wsDisplaced; audioStop(); }
 
     if (wsDisplaced) return;
+    /* ⛔ OUR OWN PAUSE IS NOT A DROP. pauseWs() closes the socket with no code,
+       which the browser reports as 1005, and this handler painted it red as
+       "reconnecting (1005, 24s)" for the whole of a diagnostic download - while
+       nothing was reconnecting and nothing was wrong (Mark N8MH, QDX build 21,
+       2026-12-05, two photos). resumeWs() opens a fresh socket afterwards. */
+    if (wsSuppressReconnect) {
+      fpsEl.textContent = "paused";
+      fpsEl.title = "The live stream is paused while a download or a dialog uses the link.";
+      fpsEl.classList.remove("bad");
+      return;
+    }
     const secs = wsOpenedAt ? Math.round((Date.now() - wsOpenedAt) / 1000) : 0;
     wsCloseLog.push(ev.code + (ev.reason ? "/" + ev.reason : "") + " after " + secs + "s");
     if (wsCloseLog.length > 6) wsCloseLog.shift();
