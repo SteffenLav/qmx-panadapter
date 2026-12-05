@@ -35,7 +35,7 @@ import csv, io, os, sys, collections
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC  = os.path.join(ROOT, "tools", "geo_coords_source.csv")
-OUT  = os.path.join(ROOT, "main", "util", "geo_coords.c")
+OUT  = os.path.join(ROOT, "main", "util", "geo_coords_table.inc")
 
 def main():
     rows = list(csv.DictReader(io.open(SRC, encoding="utf-8")))
@@ -71,7 +71,8 @@ def main():
     W("// table is reproducible, which the previous one was not.\n")
     W("//\n")
     W("// %d prefixes, %d entities. Coordinates are hundredths of a degree.\n" % (len(recs), len(ents)))
-    W('#include "geo_coords.h"\n\n#include <string.h>\n#include <stddef.h>\n\n')
+    W("// Data only: main/util/geo_coords.c includes it and holds the lookup\n")
+    W("// code, so re-running this script can no longer delete code.\n\n")
     W("typedef struct { const char *name; const char *iso3; uint16_t dxcc; } geo_entity_t;\n")
     W("static const geo_entity_t ENTITIES[] = {\n")
     for nm, iso, dx in ents:
