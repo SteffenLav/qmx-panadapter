@@ -1929,6 +1929,10 @@ static esp_err_t cmd_handler(httpd_req_t *req)
      * read in a loop because one recv may return less than was sent, and
      * refused with a reason above CMD_BODY_MAX rather than truncated. */
     enum { CMD_BODY_MAX = 1024 };
+    /* Set where a display_lock() timed out and the action was NOT done. The
+     * tail then answers ok:false instead of its unconditional ok:true - the
+     * same silent drop as set_zoom (issue #34), swept for the other sites. */
+    bool display_busy = false;
     if (req->content_len == 0) {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no body");
         return ESP_FAIL;
@@ -3253,7 +3257,7 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         if (display_lock(500)) {
             reader_view_open_help(page, anch);
             display_unlock();
-        }
+        } else display_busy = true;
     } else if (action && strcmp(action, "pause") == 0) {
         // Release the radio to its own front panel (Stan's pause button, via
         // Samuel W7STF). Reachable from the browser as well as the drawer for
@@ -3351,7 +3355,7 @@ static esp_err_t cmd_handler(httpd_req_t *req)
             // the fold can be brought into a screenshot.
             if (want && cJSON_IsNumber(sy)) ui_set_drawer_scroll_y((int)sy->valuedouble);
             display_unlock();
-        }
+        } else display_busy = true;
     } else if (action && strcmp(action, "term_view") == 0) {
         // Hidden dev action, same reason as "drawer" above: open or close the
         // Tab5's own Radio-menus screen so its layout can be checked on a
@@ -3367,7 +3371,7 @@ static esp_err_t cmd_handler(httpd_req_t *req)
             cJSON *kbj = cJSON_GetObjectItem(root, "keyboard");
             if (cJSON_IsBool(kbj)) qmx_term_view_set_keyboard(cJSON_IsTrue(kbj));
             display_unlock();
-        }
+        } else display_busy = true;
     } else if (action && strcmp(action, "gps_view") == 0) {
         /* Hidden dev action, same reason as "term_view" above: open or close
          * the GPS page from here, so its layout can be checked on a screenshot
@@ -3378,8 +3382,9 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         cJSON *o = cJSON_GetObjectItem(root, "open");
         bool want = cJSON_IsBool(o) ? cJSON_IsTrue(o) : true;
         bool avail = gps_status_view_available();
-        bool open_now = false;
+        bool open_now = false, locked = false;
         if (display_lock(500)) {
+            locked = true;
             if (want) gps_status_view_open();
             else      gps_status_view_close();
             open_now = gps_status_view_is_open();
@@ -3387,9 +3392,11 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         }
         cJSON_Delete(root);
         httpd_resp_set_type(req, "application/json");
-        char out[96];
-        snprintf(out, sizeof(out), "{\"ok\":true,\"open\":%s,\"source_available\":%s}",
-                 open_now ? "true" : "false", avail ? "true" : "false");
+        char out[128];
+        snprintf(out, sizeof(out), "{\"ok\":%s,\"open\":%s,\"source_available\":%s%s}",
+                 locked ? "true" : "false",
+                 open_now ? "true" : "false", avail ? "true" : "false",
+                 locked ? "" : ",\"error\":\"display busy\"");
         httpd_resp_sendstr(req, out);
         return ESP_OK;
     } else if (action && strcmp(action, "time_redetect") == 0) {
@@ -4301,12 +4308,15 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         // question appear on a bench that has WiFi (and so a verified date).
         cJSON_Delete(root);
         time_sync_dev_force_date_unverified();
+        bool shown = false;
         if (display_lock(500)) {
             date_confirm_modal_show();
             display_unlock();
+            shown = true;
         }
         httpd_resp_set_type(req, "application/json");
-        httpd_resp_sendstr(req, "{\"ok\":true}");
+        httpd_resp_sendstr(req, shown ? "{\"ok\":true}"
+                                      : "{\"ok\":false,\"error\":\"display busy\"}");
         return ESP_OK;
     } else if (action && strcmp(action, "ota_reset") == 0) {
         // Dev only - clear a staged update in place so the next test run does
@@ -4923,7 +4933,8 @@ static esp_err_t cmd_handler(httpd_req_t *req)
 
     cJSON_Delete(root);
     httpd_resp_set_type(req, "application/json");
-    httpd_resp_send(req, "{\"ok\":true}", HTTPD_RESP_USE_STRLEN);
+    httpd_resp_send(req, display_busy ? "{\"ok\":false,\"error\":\"display busy\"}"
+                                      : "{\"ok\":true}", HTTPD_RESP_USE_STRLEN);
     return ESP_OK;
 }
 

@@ -4799,9 +4799,8 @@ void ui_request_flat_mode(bool on) { s_flat_req = on ? 1 : 0; }
 
 static void flat_req_drain(void)
 {
-    int8_t want = s_flat_req;
+    int8_t want = __atomic_exchange_n(&s_flat_req, -1, __ATOMIC_ACQ_REL);  /* see zoom_req_drain */
     if (want < 0) return;
-    s_flat_req = -1;
     if (ui_get_flat_mode() == (want != 0)) return;   /* already there */
     ui_set_flat_mode(want != 0);
     ESP_LOGI(TAG, "flat-spectrum mode: %s (from the web)", want ? "ON" : "OFF");
@@ -4827,9 +4826,10 @@ void ui_request_zoom(float zoom)
 
 static void zoom_req_drain(void)
 {
-    int32_t m = s_zoom_req_milli;
+    /* One atomic swap: a read followed by a store of -1 would lose a request
+     * written between the two (Dan AD8LV sends them back to back, #34). */
+    int32_t m = __atomic_exchange_n(&s_zoom_req_milli, -1, __ATOMIC_ACQ_REL);
     if (m < 0) return;
-    s_zoom_req_milli = -1;
     float z = (float)m / 1000.0f;
     ui_set_zoom(z, 0);
     ESP_LOGI(TAG, "zoom x%.1f (from the web)", (double)z);
