@@ -54,13 +54,28 @@ static const uint8_t MAX_AGE_OPTS[] = { 30, 45, 60, 75, 90 };
 #define MAX_AGE_OPTS_N (sizeof(MAX_AGE_OPTS) / sizeof(MAX_AGE_OPTS[0]))
 #define MAX_AGE_DEFAULT_IDX 4   // 90 s - today's fixed FT8_ROW_STALE_SEC
 
-// X of the right-hand checkbox column. It has to clear the "Auto-answer CQ with
-// priority:" dropdown on the left, which is anchored to the right of a long label
-// and so reaches further across than any other row. ONE constant because all three
-// checkboxes must move together - at 540 the last of them was drawn on top of the
-// dropdown. The panel is 1040 wide and the longest label here is "Pick callers
-// myself", so this is as far right as they can go.
-#define RIGHT_COL_X 700
+// The option grid: THREE columns of FIVE rows (operator, 2026-12-06: "the
+// window is very crammed" - two columns of seven rows at a 54 px pitch were
+// too tight for a finger). No font was made smaller for it; that is the rule.
+//
+// Column X is set by the WIDEST item in it, measured with
+// tools/measure_label.py at montserrat_24 (a checkbox plus its gap is 39 px):
+//   col 1  564 px  "Show only CQ callers" + Max age + its 110 px dropdown
+//   col 2  357 px  "Fox/Hound:" + its 200 px dropdown
+//   col 3  276 px  "Keep calling if busy" -> ends at 1238 of the 1240 inside
+// Equal columns cannot hold this: the composite rows need about 600 px and
+// the other two then have 600 between them. Two labels were shortened to make
+// column 1 fit (operator-approved): "Auto-answer CQ with priority:" (row was
+// 613 px) is "Auto-answer CQ:", and "ARRL Field Day mode:" (577 px) is
+// "Field Day:". The web UI keeps the long wording.
+#define COL1_X     4
+#define COL2_X     584
+#define COL3_X     962
+// Row tops. 62 px pitch: the five rows end at y~625, and the unattended-TX
+// warning gets its own line under them (WARN_Y) - it is one 735 px line now,
+// not two wrapped lines squeezed into the right column.
+#define ROW_Y(r)   (336 + (r) * 62)
+#define WARN_Y     642
 static lv_obj_t *s_robot_warn       = NULL;  // "unattended TX" warning - shown while robot OR auto-pileup is checked
 static lv_obj_t *s_cb_field_day     = NULL;  // ARRL Field Day exchange mode enable
 static lv_obj_t *s_ta_fd_class      = NULL;  // e.g. "16A"
@@ -334,7 +349,8 @@ static void make_filter_row(lv_obj_t *panel, int y, lv_obj_t **cb_out, lv_obj_t 
                              const char *placeholder)
 {
     lv_obj_t *ta = lv_textarea_create(panel);
-    lv_obj_set_size(ta, 750, 56);
+    // 700, was 750: the 2x2 button block sits to the right (x 780..1240).
+    lv_obj_set_size(ta, 700, 56);
     lv_obj_align(ta, LV_ALIGN_TOP_LEFT, 60, y);
     lv_textarea_set_one_line(ta, true);
     lv_textarea_set_max_length(ta, FT8_FILTER_TEXT_LEN - 1);
@@ -376,11 +392,9 @@ static void modal_build(void)
     lv_obj_t *panel = lv_obj_create(s_modal);
     // Flush top-to-bottom of the 720 px screen: was 768 tall at a +14 offset
     // (bottom edge at 782, overflowing the screen by 62 px) - shrunk to fit
-    // exactly by tightening the ARRL Field Day row's gap below (see y=625).
-    // 1280, the whole screen: was 1040. Widened for a roster column (#25);
-    // the roster then moved to its own window (operator, 2026-12-05: this
-    // one was full), and the width stays so the Roster button below the
-    // Save/Cancel/Sync stack clears the right column's labels (to x~1000).
+    // exactly. 1280, the whole screen: was 1040. Widened for a roster column
+    // (#25); the roster then moved to its own window, and the width is what
+    // lets the options go to three columns (see COL1_X).
     lv_obj_set_size(panel, 1280, 720);
     lv_obj_align(panel, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_set_style_bg_color(panel, lv_color_hex(0x1c2128), 0);
@@ -411,9 +425,9 @@ static void modal_build(void)
     make_filter_row(panel, 206, &s_cb_excl[0], &s_ta_excl[0], "e.g. R7 UA9");
     make_filter_row(panel, 268, &s_cb_excl[1], &s_ta_excl[1], "e.g. JA, VK");
 
-    // --- Other filters, stacked in one left-aligned column --------------
-    // 60 px row spacing (was 44) - big-finger touch clearance around the
-    // checkboxes was too tight to safely tap just one (field feedback).
+    // --- Options: three columns of five rows (see COL1_X / ROW_Y) -------
+    // Pitch 44 -> 60 -> 54 -> 62. Each cut was for one more row; the 3x5
+    // grid needs only five, so the pitch could grow again for the finger.
     lv_obj_t *lbl_worked_before, *lbl_plain_cq, *lbl_incl_cq_only, *lbl_skip_tx1, *lbl_robot;
     lv_obj_t *lbl_cq_show_others, *lbl_hide_worked;
 
@@ -431,18 +445,17 @@ static void modal_build(void)
      * ⭐ 372.4 px at montserrat_24, measured off the compiled font with
      * tools/measure_label.py - NOT a character count, which is the proxy
      * that let "Show CQs during my run" (22 ch, 307 px) ship clipped while
-     * a 37-character label beside it was fine. The widest label this column
-     * already renders is "Skip TX1 (send report first, no grid)" at 415.4 px
-     * (y=510), so this one cannot clip where that one does not. The full
+     * a 37-character label beside it was fine. Column 1 is sized for 564 px
+     * (see COL1_X), so this one cannot clip. The full
      * explanation lives on the web, the same split this file already uses
      * for "Show CQs in my run". */
-    s_cb_worked_before = make_labeled_checkbox(panel, "Never auto-call worked-before", 4, 330, &lbl_worked_before);
+    s_cb_worked_before = make_labeled_checkbox(panel, "Never auto-call worked-before", COL1_X, ROW_Y(0), &lbl_worked_before);
     lv_obj_set_style_text_color(lbl_worked_before, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
-    s_cb_plain_cq = make_labeled_checkbox(panel, "Exclude plain CQ callers", 4, 384, &lbl_plain_cq);
+    s_cb_plain_cq = make_labeled_checkbox(panel, "Exclude plain CQ callers", COL2_X, ROW_Y(1), &lbl_plain_cq);
     lv_obj_set_style_text_color(lbl_plain_cq, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
-    s_cb_incl_cq_only = make_labeled_checkbox(panel, "Show only CQ callers", 4, 438, &lbl_incl_cq_only);
+    s_cb_incl_cq_only = make_labeled_checkbox(panel, "Show only CQ callers", COL1_X, ROW_Y(1), &lbl_incl_cq_only);
     lv_obj_set_style_text_color(lbl_incl_cq_only, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
     /* Randy N4OPI, 2026-10-02: while a CQ run is up, every other station's CQ
@@ -451,15 +464,13 @@ static void modal_build(void)
      * listening slot: "if a station of particular interest is calling CQ ... I
      * could take a break from calling CQ and make a quick contact." Off keeps
      * the old behaviour, which is what every existing NVS blob reads back. */
-    /* ⚠ RIGHT column, y=390 - the left column's 510 is Skip TX1 and 450 is
-     * taken by the Max-age dropdown that aligns off it. The label is kept
-     * short because only ~340 px remain to the panel edge at x=700; the web
-     * UI carries the full explanation.
+    /* Column 2, row 3. The label is kept short; the web UI carries the full
+     * explanation.
      *
      * ⚠ MEASURED ON THE SCREEN, not guessed: "Show CQs during my run" (22
-     * chars) was clipped to "Show CQs during my r". The right column's other
-     * labels are 16-19 characters and fit, so 18 is the budget here. */
-    s_cb_cq_show_others = make_labeled_checkbox(panel, "Show CQs in my run", RIGHT_COL_X, 384, &lbl_cq_show_others);
+     * chars) was clipped to "Show CQs during my r" in the old 340 px right
+     * column. 247.7 px now (tools/measure_label.py). */
+    s_cb_cq_show_others = make_labeled_checkbox(panel, "Show CQs in my run", COL2_X, ROW_Y(2), &lbl_cq_show_others);
     lv_obj_set_style_text_color(lbl_cq_show_others, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
     /* The other half of Randy N4OPI's 2026-10-16 report, as its own switch -
@@ -468,15 +479,10 @@ static void modal_build(void)
      * screens. Separate because working duplicates by hand while the machine
      * passes over them is a real way to operate.
      *
-     * ⚠ Placed at RIGHT_COL_X y=330, beside the switch it is paired with, so
-     * the two worked-before questions read as a pair rather than being found
-     * one at a time.
-     *
-     * ⭐ 244.7 px at montserrat_24, tools/measure_label.py - just under "Show
-     * CQs in my run" (247.7 px) directly below it, which renders unclipped in
-     * this column. Measured, not counted: 18 characters is the same count as
-     * the label that shipped clipped. */
-    s_cb_hide_worked = make_labeled_checkbox(panel, "Hide worked-before", RIGHT_COL_X, 330, &lbl_hide_worked);
+     * ⚠ Row 1 of column 2, beside the switch it is paired with, so the two
+     * worked-before questions read as a pair rather than being found one at
+     * a time. 244.7 px at montserrat_24 (tools/measure_label.py). */
+    s_cb_hide_worked = make_labeled_checkbox(panel, "Hide worked-before", COL2_X, ROW_Y(0), &lbl_hide_worked);
     lv_obj_set_style_text_color(lbl_hide_worked, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
     // --- Max age in list — same row, in the gap before the right column ---
@@ -504,7 +510,7 @@ static void modal_build(void)
     // Pounce shortcut: first TX is a signal report (skip the grid exchange),
     // going straight into the roger/RR73 wait - see ft8_qso_start(). Does not
     // affect CQ-run, which already answers with a report first by default.
-    s_cb_skip_tx1 = make_labeled_checkbox(panel, "Skip TX1 (send report first, no grid)", 4, 492, &lbl_skip_tx1);
+    s_cb_skip_tx1 = make_labeled_checkbox(panel, "Skip TX1 (send report first, no grid)", COL1_X, ROW_Y(2), &lbl_skip_tx1);
     lv_obj_set_style_text_color(lbl_skip_tx1, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
     // --- Robot (auto-answer) row — LIVE TX ---------------------------
@@ -513,7 +519,7 @@ static void modal_build(void)
     // confirmation. See ft8_robot.h for the safety/scope notes. The warning
     // label is only shown while the checkbox is checked - no need to nag
     // operators who never turn this on.
-    s_cb_robot = make_labeled_checkbox(panel, "Auto-answer CQ with priority:", 4, 546, &lbl_robot);
+    s_cb_robot = make_labeled_checkbox(panel, "Auto-answer CQ:", COL1_X, ROW_Y(3), &lbl_robot);
     lv_obj_set_style_text_color(lbl_robot, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
     // Order MUST match ft8_robot_priority_t (STRONGEST=0, WEAKEST=1, DISTANT=2).
@@ -533,22 +539,18 @@ static void modal_build(void)
     lv_label_set_text(s_robot_warn, LV_SYMBOL_WARNING " Transmits unattended - never leave running unsupervised");
     lv_obj_set_style_text_font(s_robot_warn, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(s_robot_warn, lv_color_hex(0xFF8800), 0);
-    // Right column, in the free space directly above the "Auto-work pileup"
-    // row (540,450) - the old spot (4,612) sat right under the robot row and
-    // collided with the ARRL Field Day row at y=635 (operator report). Width-
-    // bounded so the wrapped text stays clear of the right-edge buttons.
-    lv_obj_set_width(s_robot_warn, 460);
-    lv_obj_align(s_robot_warn, LV_ALIGN_TOP_LEFT, 540, 372);
+    // One line under the five option rows (WARN_Y), full width. It once sat
+    // under the robot row and collided with the Field Day row (operator).
+    lv_obj_align(s_robot_warn, LV_ALIGN_TOP_LEFT, COL1_X, WARN_Y);
     lv_obj_add_event_cb(s_cb_robot, robot_checked_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     // --- Auto-work pileup row — LIVE TX (unattended) ------------------
     // When on, finishing a QSO auto-pounces the strongest station still waiting
     // in the pileup (someone who called during a busy exchange) instead of
     // dropping back to CQ, draining the list unattended. Shares the robot's
-    // unattended-TX warning below. Placed in the right column so the packed
-    // left checkbox stack doesn't need a reflow.
+    // unattended-TX warning below. Column 3, row 0.
     lv_obj_t *lbl_auto_pileup;
-    s_cb_auto_pileup = make_labeled_checkbox(panel, "Auto-work pileup", RIGHT_COL_X, 438, &lbl_auto_pileup);
+    s_cb_auto_pileup = make_labeled_checkbox(panel, "Auto-work pileup", COL3_X, ROW_Y(0), &lbl_auto_pileup);
     lv_obj_set_style_text_color(lbl_auto_pileup, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
     lv_obj_add_event_cb(s_cb_auto_pileup, robot_checked_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
@@ -557,7 +559,7 @@ static void modal_build(void)
     // it; its rows recolour and a tap offers "Clear from grey-list". The
     // tracked list is RAM-only (reboot clears it). Roy KI0ER field request.
     lv_obj_t *lbl_greylist;
-    s_cb_greylist = make_labeled_checkbox(panel, "Allow grey-listing", RIGHT_COL_X, 492, &lbl_greylist);
+    s_cb_greylist = make_labeled_checkbox(panel, "Allow grey-listing", COL3_X, ROW_Y(2), &lbl_greylist);
     lv_obj_set_style_text_color(lbl_greylist, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
     // --- Pick callers myself (Eric K3FNB) -----------------------------
@@ -572,17 +574,14 @@ static void modal_build(void)
     // also overrides Auto-work pileup, which would otherwise pick for you a
     // moment later.
     lv_obj_t *lbl_manual_pick;
-    s_cb_manual_pick = make_labeled_checkbox(panel, "Pick callers myself", RIGHT_COL_X, 546, &lbl_manual_pick);
+    s_cb_manual_pick = make_labeled_checkbox(panel, "Pick callers myself", COL3_X, ROW_Y(1), &lbl_manual_pick);
     lv_obj_set_style_text_color(lbl_manual_pick, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
     /* Randy N4OPI, 2026-10-21: pass over a CQ that was aimed at somebody else.
-     * Right column, y=635 - the only free cell in the grid, and the row below
-     * "Pick callers myself", which is the other switch about WHO the robot
-     * works.
+     * Column 2, row 3.
      *
-     * ⭐ 243.2 px at montserrat_24, tools/measure_label.py - under the
-     * 247.7 px of "Show CQs in my run", which renders unclipped in this
-     * column. MEASURED, and it changed the label: "Skip CQs not aimed at me"
+     * ⭐ 243.2 px at montserrat_24, tools/measure_label.py. MEASURED, and it
+     * changed the label: "Skip CQs not aimed at me"
      * reads better and is 317.9 px, which would have shipped clipped exactly
      * as "Show CQs during my run" did.
      *
@@ -590,20 +589,19 @@ static void modal_build(void)
      * ft8_directed_cq.c judges "CQ DX" and US state calls only, and does not
      * judge continents at all. */
     lv_obj_t *lbl_skip_directed;
-    s_cb_skip_directed = make_labeled_checkbox(panel, "Skip CQs not for me", RIGHT_COL_X, 600, &lbl_skip_directed);
+    s_cb_skip_directed = make_labeled_checkbox(panel, "Skip CQs not for me", COL2_X, ROW_Y(3), &lbl_skip_directed);
     lv_obj_set_style_text_color(lbl_skip_directed, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
     /* A tap on a decode starts the auto QSO at once (operator, 2026-11-24:
-     * "it can be a race to actually get to work a station asap"). Row 7 of
-     * the right column, y=654, under "Skip CQs not for me" - the cell the
-     * 54 px pitch below freed and nothing used. NOT an unattended-TX switch:
+     * "it can be a race to actually get to work a station asap"). Column 3,
+     * row 3. NOT an unattended-TX switch:
      * it only answers what the operator tapped, so it carries no warning.
      *
      * ⭐ 212.5 px at montserrat_24 (tools/measure_label.py). The operator's
      * "Single-click will Auto-work" is 324.8 px and would clip like "Skip
      * CQs not aimed at me" (317.9) did in this same column. */
     lv_obj_t *lbl_tap_auto;
-    s_cb_tap_auto = make_labeled_checkbox(panel, "Tap to Auto-work", RIGHT_COL_X, 654, &lbl_tap_auto);
+    s_cb_tap_auto = make_labeled_checkbox(panel, "Tap to Auto-work", COL3_X, ROW_Y(3), &lbl_tap_auto);
     lv_obj_set_style_text_color(lbl_tap_auto, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
     // --- ARRL Field Day exchange mode ---------------------------------
@@ -611,7 +609,7 @@ static void modal_build(void)
     // grid/signal report - see CLAUDE.md "FT8 robot" / ft8_qso.c. Class and
     // section are short fixed-format fields, not free text.
     lv_obj_t *lbl_fd;
-    s_cb_field_day = make_labeled_checkbox(panel, "ARRL Field Day mode:", 4, 600, &lbl_fd);
+    s_cb_field_day = make_labeled_checkbox(panel, "Field Day:", COL1_X, ROW_Y(4), &lbl_fd);
     lv_obj_set_style_text_color(lbl_fd, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
     s_ta_fd_class = lv_textarea_create(panel);
@@ -643,30 +641,11 @@ static void modal_build(void)
     // it is a mode the operator turns on deliberately rather than something
     // inferred from a low-frequency CQ.
     //
-    // ⛔ ON ITS OWN ROW NOW, AND THE THREE EARLIER ATTEMPTS ARE WHY.
-    // (540,578) landed on the priority dropdown. (545,648) ran into the "EMA"
-    // box. Hanging it off the Field Day textarea fixed both and then collided
-    // with "Skip CQs not for me" at RIGHT_COL_X on the SAME ROW once that
-    // checkbox was added - the operator's screenshot, 2026-10-23: "the FT8
-    // Option window now have overlaps bottom right".
-    //
-    // The arithmetic says that row cannot hold all three: Field Day's label
-    // plus its two textareas reach x~610, the right column's checkbox needs
-    // ~300 from x=700, and this label plus a 200 px dropdown needs ~330. That
-    // is more than the 1040 panel has, and widening the panel to the screen's
-    // 1240 still does not fit 610 + 300 + 330 with gaps. "No more space", as
-    // he put it.
-    //
-    // So the grid pitch went 60 -> 54, which buys a SEVENTH row inside the
-    // same 720 px panel (330, 384, 438, 492, 546, 600, 654; the last ends at
-    // 698 against the 700 the padding leaves). Tightening the pitch rather
-    // than shrinking any text is deliberate - Sam W7STF's eyesight is the
-    // reason the fonts on this device are being made bigger, not smaller, and
-    // 6 px of gap is the cheapest thing in the room to spend.
-    //
-    // Anchored to the PANEL now, not to the Field Day textarea: it no longer
-    // shares a row with anything, so hanging it off a neighbour would only
-    // re-create the coupling that moved it three times.
+    // Column 2, last row. History: three placements hung off neighbours
+    // collided (priority dropdown, the "EMA" box, "Skip CQs not for me" -
+    // operator 2026-10-23). It is anchored to the PANEL grid, never to a
+    // neighbour, so a neighbour that moves cannot drag it into a collision.
+    // Fonts are never shrunk to fit (Sam W7STF's eyesight).
     lv_obj_t *lbl_hound = lv_label_create(panel);
     lv_label_set_text(lbl_hound, "Fox/Hound:");
     lv_obj_set_style_text_font(lbl_hound, &lv_font_montserrat_24, 0);
@@ -685,7 +664,7 @@ static void modal_build(void)
     // dropdown and the textarea have different borders and padding, so their
     // visible middles are not their box middles. The operator's eye is the
     // authority here, and it said five pixels.
-    lv_obj_align(lbl_hound, LV_ALIGN_TOP_LEFT, 4, 666);
+    lv_obj_align(lbl_hound, LV_ALIGN_TOP_LEFT, COL2_X, ROW_Y(4) + 3);
     lv_obj_align_to(s_dd_hound, lbl_hound, LV_ALIGN_OUT_RIGHT_MID, 16, 0);
     lv_obj_set_style_text_font(s_dd_hound, &lv_font_montserrat_24, 0);
     lv_obj_set_style_bg_color(s_dd_hound, lv_color_hex(UI_COLOR_KEY_BG), 0);
@@ -693,56 +672,47 @@ static void modal_build(void)
     lv_obj_set_style_text_color(s_dd_hound, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
     lv_obj_add_event_cb(s_dd_hound, robot_pri_dropdown_open_cb, LV_EVENT_CLICKED, NULL);
 
-    /* "Keep calling if busy" (issue #30, Dan AD8LV). Every row of both
-     * columns is taken, so it shares the Fox/Hound row: the label and its
-     * 200 px dropdown end near x=350, and the right column starts at
-     * RIGHT_COL_X. Same row pitch (654) as "Tap to Auto-work" opposite. */
+    /* "Keep calling if busy" (issue #30, Dan AD8LV). Column 3, last row,
+     * opposite Fox/Hound in column 2. */
     {
         lv_obj_t *lbl_keep;
-        s_cb_keep_calling = make_labeled_checkbox(panel, "Keep calling if busy", 380, 654, &lbl_keep);
+        s_cb_keep_calling = make_labeled_checkbox(panel, "Keep calling if busy", COL3_X, ROW_Y(4), &lbl_keep);
         lv_obj_set_style_text_color(lbl_keep, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
-        lv_obj_update_layout(panel);
-        ESP_LOGI("ft8_filt", "keep-calling label x=%d w=%d (right column at %d)",
-                 (int)lv_obj_get_x(lbl_keep), (int)lv_obj_get_width(lbl_keep), RIGHT_COL_X);
     }
 
-    // --- Save / Cancel / Sync Time on the right edge, stacked at the top.
-    // Same placement as the Waveshare P4 port: Save lines up with the first
-    // include text field (y=38) and the three stack down 120 px apart - this
-    // frees the lower-right for the unattended-TX warning above the
-    // Auto-work-pileup row (was evenly distributed down the whole edge).
+    // --- Save | Cancel / Sync Time | Roster: a 2x2 grid right of the four
+    // text fields (operator, 2026-12-06: all four above the option rows,
+    // taller, larger font). Textareas end at x=760; the grid spans
+    // 780..1240 of the 1240 content width, 20 px clear of them.
+    //
+    // MEASURED FROM THE WIDGETS, not from numbers typed here. Two rounds of
+    // hand arithmetic off the row constants were visibly out by a few pixels
+    // (the operator spotted both): the constants are the textareas' align
+    // OFFSETS, and the panel padding and real heights also count.
+    //   top row    spans include field 1 top .. include field 2 bottom
+    //   bottom row spans exclude field 1 top .. exclude field 2 bottom
     {
-        struct { const char *lbl; uint32_t col; lv_event_cb_t cb; } btns[3] = {
-            { "Save",      0x2e8b3a, save_btn_cb      },
-            { "Cancel",    0x962020, cancel_btn_cb     },
-            { "Sync Time", UI_COLOR_PRIMARY, sync_time_btn_cb },
-        };
-        // Tied to the FOUR text rows rather than evenly spaced (the even 120 px
-        // spacing left them looking unrelated to anything).
-        //
-        // MEASURED FROM THE WIDGETS, not from numbers typed here. Two rounds of
-        // hand arithmetic off the row constants were still visibly out by a few
-        // pixels - the operator spotted both - because the constants are the
-        // textareas' align OFFSETS, and the panel's own padding and the widgets'
-        // real heights also count. lv_obj_update_layout() forces LVGL to compute
-        // the geometry so we can just read it, which cannot be off by anything.
-        //   Save      top edge level with the first row
-        //   Cancel    centred on the whole four-row block
-        //   Sync Time bottom edge level with the last row
         lv_obj_update_layout(panel);
-        const int blk_top = lv_obj_get_y(s_ta_incl[0]);
-        const int blk_bot = lv_obj_get_y(s_ta_excl[1]) + lv_obj_get_height(s_ta_excl[1]);
-        const int bh      = 64;
-        const int btn_y[3] = {
-            blk_top,
-            (blk_top + blk_bot) / 2 - bh / 2,
-            blk_bot - bh,
+        const int r0_top = lv_obj_get_y(s_ta_incl[0]);
+        const int r0_h   = lv_obj_get_y(s_ta_incl[1]) + lv_obj_get_height(s_ta_incl[1]) - r0_top;
+        const int r1_top = lv_obj_get_y(s_ta_excl[0]);
+        const int r1_h   = lv_obj_get_y(s_ta_excl[1]) + lv_obj_get_height(s_ta_excl[1]) - r1_top;
+        const int bw = 222, gap = 16;
+
+        struct { const char *lbl; uint32_t col; lv_event_cb_t cb; int x, y, h; } btns[4] = {
+            { "Save",      0x2e8b3a,         save_btn_cb,      -(bw + gap), r0_top, r0_h },
+            { "Cancel",    0x962020,         cancel_btn_cb,    0,           r0_top, r0_h },
+            { "Sync Time", UI_COLOR_PRIMARY, sync_time_btn_cb, -(bw + gap), r1_top, r1_h },
+            /* Roster (issue 25, Dan AD8LV) has its own window. It opens OVER
+             * this one and saves its own fields; this window's Save starts
+             * from the saved struct, so neither overwrites the other. */
+            { "Roster",    0x163d5e,         roster_btn_cb,    0,           r1_top, r1_h },
         };
-        lv_obj_t *save_b = NULL, *cancel_b = NULL;
-        for (int i = 0; i < 3; i++) {
+        lv_obj_t *bo[4];
+        for (int i = 0; i < 4; i++) {
             lv_obj_t *b = lv_btn_create(panel);
-            lv_obj_set_size(b, 180, 64);
-            lv_obj_align(b, LV_ALIGN_TOP_RIGHT, 0, btn_y[i]);
+            lv_obj_set_size(b, bw, btns[i].h);
+            lv_obj_align(b, LV_ALIGN_TOP_RIGHT, btns[i].x, btns[i].y);
             lv_obj_set_style_bg_color(b, lv_color_hex(btns[i].col), 0);
             lv_obj_set_style_radius(b, 8, 0);
             lv_obj_set_style_border_width(b, 0, 0);
@@ -751,34 +721,16 @@ static void modal_build(void)
             lv_obj_t *l = lv_label_create(b);
             lv_label_set_text(l, btns[i].lbl);
             lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
-            lv_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
+            lv_obj_set_style_text_font(l, &lv_font_montserrat_32, 0);
             lv_obj_center(l);
-            if (i == 0) save_b = b;
-            else if (i == 1) cancel_b = b;
-            else if (i == 2) s_sync_time_btn = b;  // Store "Sync Time" button for mode-specific show/hide
+            bo[i] = b;
         }
+        // Roster: ADIF-log's darker blue with the primary border.
+        lv_obj_set_style_border_color(bo[3], lv_color_hex(UI_COLOR_PRIMARY_BORDER), 0);
+        lv_obj_set_style_border_width(bo[3], 2, 0);
+        s_sync_time_btn = bo[2];  // mode-specific show/hide
         // Physical keyboard: Enter -> Save, Esc -> Cancel.
-        ui_kbd_set_buttons(save_b, cancel_b);
-
-        /* Roster (issue 25, Dan AD8LV) has its own window - this one has no
-         * free row. Under the button stack at the first option row (y=330),
-         * same size as the three above. It opens OVER this window and saves
-         * its own fields; this window's Save starts from the saved struct,
-         * so neither overwrites the other. */
-        lv_obj_t *b = lv_btn_create(panel);
-        lv_obj_set_size(b, 180, 64);
-        lv_obj_align(b, LV_ALIGN_TOP_RIGHT, 0, 330);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x163d5e), 0);   // ADIF-log's darker blue
-        lv_obj_set_style_border_color(b, lv_color_hex(UI_COLOR_PRIMARY_BORDER), 0);
-        lv_obj_set_style_border_width(b, 2, 0);
-        lv_obj_set_style_radius(b, 8, 0);
-        lv_obj_set_style_pad_all(b, 0, 0);
-        lv_obj_add_event_cb(b, roster_btn_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, "Roster");
-        lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
-        lv_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
-        lv_obj_center(l);
+        ui_kbd_set_buttons(bo[0], bo[1]);
     }
 
     s_keyboard = lv_keyboard_create(s_modal);
