@@ -3046,7 +3046,7 @@ void ft8_qso_resume_forget_all(void)
     for (int i = 0; i < QSO_RESUME_MAX; i++) {
         if (!s_resume[i].call[0]) continue;
         ESP_LOGI(TAG, "resume record for %s dropped: the operator cancelled", s_resume[i].call);
-        s_resume[i].call[0] = ' ';
+        s_resume[i].call[0] = '\0';
     }
     unlock();
 }
@@ -3693,6 +3693,88 @@ static void cq_listen_for_answers(int64_t slot_sec, int freq, bool late_look)
  * radio is allowed to have SEEN.
  *
  * Its own once-per-slot guard, because two decode tasks can reach it. */
+/* The two resume checks: a partner we dropped is heard again, either calling
+ * US (comeback) or finished with the station they chose over us (re-call).
+ *
+ * TWO callers, one body:
+ *   late = false  ft8_qso_advance(), on the main pass. Runs BEFORE the state
+ *                 snapshot, so a comeback's restored WAIT_* handler processes
+ *                 the partner's message from this very slot.
+ *   late = true   ft8_qso_slot_late_look() and ft8_qso_piece_look(), on rows
+ *                 the advance never saw. Issue #33 (Dan AD8LV, 2026-12-05):
+ *                 the WSJT-X piece pass records its decodes ~2-6 s AFTER the
+ *                 slot's advance, stamped with that slot, and the checks only
+ *                 accept last_utc == slot_sec - so the next advance skips them
+ *                 too. 210 of his 904 decodes were piece decodes; two sign-offs
+ *                 from T77R were decoded and never re-called.
+ *
+ * ⛔ late: nothing steps the machine on the partner's message, so a comeback
+ * is ARMED here with the message we were repeating, as a re-call is. The
+ * partner repeats theirs and the main pass carries on from there. Arming
+ * happens about 17 s after slot_sec: the burst goes out in the next slot only
+ * if that is still inside the late-fire window (ft8_slot_gate.c), otherwise a
+ * full cycle later; with min_scan at +30 that later case counts one quiet
+ * slot as a miss. Accepted: a miss is recoverable, an unanswered sign-off was
+ * not.
+ *
+ * A record is consumed by resume_restore(), so a slot whose advance already
+ * re-called a partner cannot re-call them again from a late look. */
+static void resume_check(int64_t slot_sec, bool late)
+{
+    lock();
+    ft8_qso_state_t st0 = s_state;
+    unlock();
+    bool interruptible = (st0 == FT8_QSO_IDLE || st0 == FT8_QSO_DONE ||
+                          st0 == FT8_QSO_TIMEOUT || st0 == FT8_QSO_CQ);
+    if (!interruptible) return;
+    int rk = resume_comeback_heard(slot_sec);
+    int fk = (rk < 0) ? resume_target_free_heard(slot_sec) : -1;
+    int k  = (rk >= 0) ? rk : fk;
+    if (k < 0) return;
+
+    char who[FT8_CALL_MAX_LEN];
+    strncpy(who, s_resume[k].call, sizeof(who) - 1);
+    who[sizeof(who) - 1] = '\0';
+    if (st0 == FT8_QSO_CQ) ft8_tx_disarm();
+    resume_restore(k);
+
+    if (rk >= 0 && !late) {
+        /* An armed CQ is cancelled exactly like cqrun_answer() does for a
+         * fresh answer; the WAIT_* handler arms the reply. */
+        ft8_status_set("QSO %s: partner came back - resuming", who);
+        ESP_LOGI(TAG, "resume (auto): %s heard again - continuing exchange", who);
+        return;
+    }
+    /* Their answer cannot come before the slot after our burst, so this slot
+     * and the next are not misses. */
+    lock();
+    s_min_scan_utc = slot_sec + 30;
+    unlock();
+    /* ⛔ ARM IT NOW. resume_restore() only puts the request back; the
+     * comeback path gets its arm from the WAIT_* handler processing the
+     * partner's message, but here there is no message it will process, so
+     * nothing armed and the call waited for some later trigger. Seen on its
+     * first run, 2026-11-24: re-call at 215.9 s, first burst only at 245.6 s,
+     * one slot after IK2LHP's next CQ re-triggered it. Same helper the state
+     * changes use - not a new arming site. */
+    arm_current_replacing_armed();
+    if (rk >= 0) {
+        ft8_status_set("QSO %s: partner came back - resuming", who);
+        ESP_LOGI(TAG, "resume (auto, late decode): %s heard again - calling again", who);
+    } else {
+        ft8_status_set("QSO %s: free again - calling", who);
+        ESP_LOGI(TAG, "resume (re-call%s): %s finished with the other station - calling again",
+                 late ? ", late decode" : "", who);
+    }
+}
+
+void ft8_qso_piece_look(int64_t slot_sec)
+{
+    if (s_adv_lock) xSemaphoreTake(s_adv_lock, portMAX_DELAY);
+    resume_check(slot_sec, true);
+    if (s_adv_lock) xSemaphoreGive(s_adv_lock);
+}
+
 void ft8_qso_slot_late_look(int64_t slot_sec)
 {
     static int64_t s_last_late_slot = -1;
@@ -3715,8 +3797,15 @@ void ft8_qso_slot_late_look(int64_t slot_sec)
      * (the advance already holds that lock when it scans). */
     if (s_adv_lock) xSemaphoreTake(s_adv_lock, portMAX_DELAY);
     rcvd_hold_scan(slot_sec);
+    /* A sign-off decoded after the early advance is the same miss as #33's
+     * piece decodes. Before the CQ picker: a re-call takes the slot first,
+     * as it does in the advance. */
+    resume_check(slot_sec, true);
     if (s_adv_lock) xSemaphoreGive(s_adv_lock);
 
+    lock();
+    st = s_state;
+    unlock();
     if (st == FT8_QSO_CQ) cq_listen_for_answers(slot_sec, freq, true);
 }
 
@@ -3817,53 +3906,7 @@ static void ft8_qso_advance_body(int64_t slot_sec)
         }
     }
 
-    // Comeback auto-resume: a partner we abandoned recently decoded THIS slot
-    // with a message addressed to us, and we're not mid-exchange with anyone
-    // else - pick the QSO back up where it stopped. Restoring BEFORE the
-    // state snapshot below means the restored WAIT_* handler processes their
-    // message from this very slot (no extra cycle lost). An armed CQ is
-    // cancelled exactly like cqrun_answer() does for a fresh answer.
-    {
-        lock();
-        ft8_qso_state_t st0 = s_state;
-        unlock();
-        bool interruptible = (st0 == FT8_QSO_IDLE || st0 == FT8_QSO_DONE ||
-                              st0 == FT8_QSO_TIMEOUT || st0 == FT8_QSO_CQ);
-        int rk = interruptible ? resume_comeback_heard(slot_sec) : -1;
-        int fk = (interruptible && rk < 0) ? resume_target_free_heard(slot_sec) : -1;
-        if (rk >= 0) {
-            char who[FT8_CALL_MAX_LEN];
-            strncpy(who, s_resume[rk].call, sizeof(who) - 1);
-            who[sizeof(who) - 1] = '\0';
-            if (st0 == FT8_QSO_CQ) ft8_tx_disarm();
-            resume_restore(rk);
-            ft8_status_set("QSO %s: partner came back - resuming", who);
-            ESP_LOGI(TAG, "resume (auto): %s heard again - continuing exchange", who);
-        } else if (fk >= 0) {
-            /* They finished with the station they chose over us: call again
-             * with the message we were repeating. Their answer cannot come
-             * before the slot after our burst, so this slot and the next are
-             * not misses. */
-            char who[FT8_CALL_MAX_LEN];
-            strncpy(who, s_resume[fk].call, sizeof(who) - 1);
-            who[sizeof(who) - 1] = '\0';
-            if (st0 == FT8_QSO_CQ) ft8_tx_disarm();
-            resume_restore(fk);
-            lock();
-            s_min_scan_utc = slot_sec + 30;
-            unlock();
-            /* ⛔ ARM IT NOW. resume_restore() only puts the request back; the
-             * comeback path gets its arm from the WAIT_* handler processing
-             * the partner's message, but here there is no message to us, so
-             * nothing armed and the call waited for some later trigger. Seen
-             * on its first run, 2026-11-24: re-call at 215.9 s, first burst
-             * only at 245.6 s, one slot after IK2LHP's next CQ re-triggered
-             * it. Same helper the state changes use - not a new arming site. */
-            arm_current_replacing_armed();
-            ft8_status_set("QSO %s: free again - calling", who);
-            ESP_LOGI(TAG, "resume (re-call): %s finished with the other station - calling again", who);
-        }
-    }
+    resume_check(slot_sec, false);
 
     lock();
     ft8_qso_state_t st = s_state;

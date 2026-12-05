@@ -3408,9 +3408,10 @@ static void wsx_piece_pass(int64_t job_slot_sec)
         const int at_ms = (int)((int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000 - pl->slot_sec * 1000);
         ESP_LOGI(TAG, "decoded: '%s' (wsjtx piece freq=%dHz snr=%d dt=%d at=%d)",
                  text, freq_hz, snr_db, dt_ms, at_ms);
-        /* Shown and spotted only. It never advances the QSO or arms TX: it
-         * lands ~2.5 s after the boundary, past the hold deadline, and the
-         * slot's one advance has already run on the base decodes. */
+        /* Shown and spotted. It never advances the QSO: it lands ~2.5 s
+         * after the boundary, past the hold deadline, and the slot's one
+         * advance has already run on the base decodes. The one exception is
+         * the resume look after this loop (#33). */
         if (!sim_mode) {
             ft8_screen_record_decode(text, 0, snr_db, freq_hz, pl->slot_sec, dt_ms);
             char sp_call[16], sp_grid[8];
@@ -3426,6 +3427,11 @@ static void wsx_piece_pass(int64_t job_slot_sec)
     pl->ready = false;
     s_pc_full = false;                 /* the buffer is free for the next slot */
     if (n_new > 0) {
+        /* #33: a dropped partner's sign-off may be among these, and the
+         * slot's advance has already run without it. Not on a slot heard
+         * before a band hop, for the same reason the advance skips one. */
+        if (!sim_mode && ft8_hop_slot_on_current_band(pl->slot_sec))
+            ft8_qso_piece_look(pl->slot_sec);
         ft8_screen_view_request_refresh();
         /* ...and move the count on the glass with them. ONLY if the line is
          * still the one this slot wrote: this runs seconds after decode_slot()
