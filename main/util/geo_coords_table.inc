@@ -3,7 +3,7 @@
 // Re-run the script after replacing the CSV; both are committed so the
 // table is reproducible, which the previous one was not.
 //
-// 18396 prefixes, 340 entities. Coordinates are hundredths of a degree.
+// 18397 prefixes, 340 entities. Coordinates are hundredths of a degree.
 // Data only: main/util/geo_coords.c includes it and holds the lookup
 // code, so re-running this script can no longer delete code.
 
@@ -1375,6 +1375,7 @@ static const prefix_coord_t PREFIX_COORDS[] = {
     {"9T9",-887,2242,97},
     {"9U",-317,2978,98},
     {"9V",137,10378,99},
+    {"9W",395,10223,93},
     {"9W6",525,11700,95},
     {"9W8",280,11388,95},
     {"9X",-175,2982,100},
@@ -18753,7 +18754,7 @@ static const prefix_coord_t PREFIX_COORDS[] = {
 #define N_PREFIX_COORDS ((int)(sizeof(PREFIX_COORDS)/sizeof(PREFIX_COORDS[0])))
 
 // First character -> [lo,hi] slice of PREFIX_COORDS, so a lookup scans one
-// bucket instead of all 18396 rows.
+// bucket instead of all 18397 rows.
 typedef struct { char c; uint16_t lo, hi; } bucket_t;
 static const bucket_t BUCKETS[] = {
     {'1',0,0},
@@ -18764,31 +18765,31 @@ static const bucket_t BUCKETS[] = {
     {'6',640,700},
     {'7',701,823},
     {'8',824,950},
-    {'9',951,1025},
-    {'A',1026,1713},
-    {'B',1714,2155},
-    {'C',2156,2918},
-    {'D',2919,3006},
-    {'E',3007,3876},
-    {'F',3877,3954},
-    {'G',3955,3969},
-    {'H',3970,4134},
-    {'I',4135,4256},
-    {'J',4257,4478},
-    {'K',4479,4848},
-    {'L',4849,8634},
-    {'M',8635,8650},
-    {'N',8651,9007},
-    {'O',9008,9118},
-    {'P',9119,9296},
-    {'R',9297,12615},
-    {'S',12616,12845},
-    {'T',12846,12949},
-    {'U',12950,17416},
-    {'V',17417,17575},
-    {'W',17576,17933},
-    {'X',17934,18071},
-    {'Y',18072,18256},
-    {'Z',18257,18395},
+    {'9',951,1026},
+    {'A',1027,1714},
+    {'B',1715,2156},
+    {'C',2157,2919},
+    {'D',2920,3007},
+    {'E',3008,3877},
+    {'F',3878,3955},
+    {'G',3956,3970},
+    {'H',3971,4135},
+    {'I',4136,4257},
+    {'J',4258,4479},
+    {'K',4480,4849},
+    {'L',4850,8635},
+    {'M',8636,8651},
+    {'N',8652,9008},
+    {'O',9009,9119},
+    {'P',9120,9297},
+    {'R',9298,12616},
+    {'S',12617,12846},
+    {'T',12847,12950},
+    {'U',12951,17417},
+    {'V',17418,17576},
+    {'W',17577,17934},
+    {'X',17935,18072},
+    {'Y',18073,18257},
+    {'Z',18258,18396},
 };
 #define N_BUCKETS ((int)(sizeof(BUCKETS)/sizeof(BUCKETS[0])))
