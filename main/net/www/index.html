@@ -5333,6 +5333,12 @@ const SET_FIELDS = [
      [["0","New entity"],["1","Not confirmed"]]],
   ["FT8 filters", "filters.roster_band_mode", "sel", "Count", "Mixed: an entity counts once, on any band. This band: per band, so an entity worked only on 40 m is new on 20 m",
      [["0","Mixed"],["1","This band"]]],
+  ["FT8 filters", "filters.roster_new_calls", "bool", "  Also new calls",
+   "With Only wanted entities: also show a station you have never worked, even in an entity you have"],
+  ["FT8 filters", "filters.roster_lotw_only", "bool", "LoTW users only",
+   "Hide a station that has not uploaded to LoTW in the last 6 months. Downloads ARRL's list (6 MB) once a day while this is on. A station is never hidden before the list is loaded"],
+  ["FT8 filters", "filters.roster_rr73_cq", "bool", "RR73 counts as CQ",
+   "With CQ only: also show a station that just sent RR73, RRR or 73 - it is free for the next call"],
 
   /* Fox/Hound and simulation mode were both already accepted by /api/settings -
      they were reachable with curl and invisible in the browser, which is the worst

@@ -22,6 +22,7 @@
 #include <time.h>
 #include "adif/award.h"   // roster summary (#25)
 #include "cat/cat.h"      // cat_get_frequency - the band for "This band"
+#include "adif/lotw_act.h" // LoTW user list status in the summary (#25 slice 2)
 
 static const char *TAG = "ft8_filter_modal";
 
@@ -50,7 +51,10 @@ static lv_obj_t *s_cb_manual_pick   = NULL;  // running CQ: never auto-answer, w
 static lv_obj_t *s_cb_roster_only    = NULL;  // roster (#25): hide entities not wanted
 static lv_obj_t *s_dd_roster_wanted  = NULL;  // New entity / Not confirmed
 static lv_obj_t *s_dd_roster_count   = NULL;  // Mixed / This band
-static lv_obj_t *s_lbl_roster_sum    = NULL;  // "143 worked / 123 confirmed / LoTW 05 Dec"
+static lv_obj_t *s_lbl_roster_sum    = NULL;  // "Roster / 143 worked / 123 confirmed / LoTW 05 Dec / Users 66560"
+static lv_obj_t *s_cb_roster_new     = NULL;  // slice 2: also show never-worked calls
+static lv_obj_t *s_cb_roster_lotw    = NULL;  // slice 2: hide stations not on LoTW in 6 months
+static lv_obj_t *s_cb_roster_rr73    = NULL;  // slice 2: RR73/RRR/73 counts as CQ for CQ-only
 static lv_obj_t *s_dd_max_age       = NULL;  // "Max age in list" - how long a row survives with no fresh decode
 
 // Options for s_dd_max_age, index -> seconds. The pileup list is deliberately
@@ -150,6 +154,9 @@ static void save_btn_cb(lv_event_t *e)
     f.roster_only_wanted = lv_obj_has_state(s_cb_roster_only, LV_STATE_CHECKED);
     f.roster_wanted      = (uint8_t)lv_dropdown_get_selected(s_dd_roster_wanted);
     f.roster_band_mode   = (uint8_t)lv_dropdown_get_selected(s_dd_roster_count);
+    f.roster_new_calls   = lv_obj_has_state(s_cb_roster_new, LV_STATE_CHECKED);
+    f.roster_lotw_only   = lv_obj_has_state(s_cb_roster_lotw, LV_STATE_CHECKED);
+    f.roster_rr73_cq     = lv_obj_has_state(s_cb_roster_rr73, LV_STATE_CHECKED);
     {
         uint32_t idx = lv_dropdown_get_selected(s_dd_max_age);
         f.max_age_sec = MAX_AGE_OPTS[idx < MAX_AGE_OPTS_N ? idx : MAX_AGE_DEFAULT_IDX];
@@ -184,14 +191,18 @@ static void save_btn_cb(lv_event_t *e)
              f.excl_en[0], f.excl_text[0], f.excl_en[1], f.excl_text[1],
              f.excl_worked_before, f.excl_plain_cq, f.skip_tx1, f.robot_en, f.auto_pileup,
              f.cq_show_others, f.hide_worked_before, f.robot_skip_directed_cq);
-    ESP_LOGI(TAG, "saved roster: only_wanted=%d wanted=%d band_mode=%d",
-             f.roster_only_wanted, f.roster_wanted, f.roster_band_mode);
+    ESP_LOGI(TAG, "saved roster: only_wanted=%d wanted=%d band_mode=%d new_calls=%d lotw_only=%d rr73_cq=%d",
+             f.roster_only_wanted, f.roster_wanted, f.roster_band_mode,
+             f.roster_new_calls, f.roster_lotw_only, f.roster_rr73_cq);
     modal_close();
 }
 
-/* Roster summary, three lines in the 228 px column: worked, confirmed, and
- * where the confirmations came from. For the band on the dial when Count is
- * "This band", else Mixed - the dropdown right above says which. */
+/* Roster summary, five lines in the 228 px cell above the roster column:
+ * heading, worked, confirmed, where the confirmations came from, and the
+ * LoTW user list. For the band on the dial when Count is "This band", else
+ * Mixed - the dropdown says which. Widest line "123 confirmed" 169.6 px
+ * (tools/measure_label.py). The list line says "Users", not "LoTW users"
+ * (222.4 px with five digits, too close to 228). */
 static void roster_summary_refresh(void)
 {
     if (!s_lbl_roster_sum) return;
@@ -211,11 +222,21 @@ static void roster_summary_refresh(void)
     } else {
         snprintf(src, sizeof src, "No LoTW report");
     }
+    /* LoTW user list (slice 2). "off" while the filter is off: the list is
+     * only downloaded while it is on. A failed fetch keeps an older list, so
+     * "failed" shows only when there is no list at all. */
+    char users[24];
+    lotw_act_status_t ls;
+    lotw_act_status(&ls);
+    if (ls.loaded)                                 snprintf(users, sizeof users, "Users %d", ls.calls);
+    else if (!settings_get_roster_lotw_only())     snprintf(users, sizeof users, "Users: off");
+    else if (ls.error[0])                          snprintf(users, sizeof users, "Users: failed");
+    else                                           snprintf(users, sizeof users, "Users: loading");
     if (!sm.own_ready)
-        lv_label_set_text(s_lbl_roster_sum, "Reading log\n...");
+        lv_label_set_text_fmt(s_lbl_roster_sum, "Roster\nReading log\n...\n\n%s", users);
     else
-        lv_label_set_text_fmt(s_lbl_roster_sum, "%d worked\n%d confirmed\n%s",
-                              sm.worked, sm.confirmed, src);
+        lv_label_set_text_fmt(s_lbl_roster_sum, "Roster\n%d worked\n%d confirmed\n%s\n%s",
+                              sm.worked, sm.confirmed, src, users);
 }
 
 static void roster_count_changed_cb(lv_event_t *e)
@@ -745,8 +766,15 @@ static void modal_build(void)
      * (tools/measure_label.py, montserrat_24): "Only wanted" 156.4 px plus the
      * ~52 px checkbox = 208; "Not confirmed" 177.9 px in a 228 px dropdown.
      * "Only wanted entities" is 253.9 px and does not fit - the web settings
-     * page spells it out. Label above each dropdown, the column is too narrow
-     * for label and dropdown on one line. */
+     * page spells it out.
+     *
+     * Slice 2 added three toggles, and the column has seven rows at the
+     * panel's 54 px pitch (330..654). The "Wanted:" / "Count:" labels above
+     * the dropdowns took two of them, so they went: the options name
+     * themselves ("Not confirmed", "Mixed bands" 155.9 px). The summary moved
+     * to the free cell above, between the text rows (end x=810) and the
+     * buttons (start x=1060). Labels measured: "New calls" 115.6, "LoTW
+     * users" 141.8, "RR73 as CQ" 139.8 px, plus the ~52 px checkbox. */
     {
         const int RX = 1012, RW = 228;
         lv_obj_t *lbl_only;
@@ -754,18 +782,12 @@ static void modal_build(void)
         lv_obj_set_style_text_color(lbl_only, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
         lv_obj_t *dds[2];
-        static const char *const LBL[2] = { "Wanted:", "Count:" };
-        static const char *const OPT[2] = { "New entity\nNot confirmed", "Mixed\nThis band" };
+        static const char *const OPT[2] = { "New entity\nNot confirmed", "Mixed bands\nThis band" };
         for (int k = 0; k < 2; k++) {
-            lv_obj_t *l = lv_label_create(panel);
-            lv_label_set_text(l, LBL[k]);
-            lv_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
-            lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
-            lv_obj_align(l, LV_ALIGN_TOP_LEFT, RX, 384 + k * 108);
             lv_obj_t *dd = lv_dropdown_create(panel);
             lv_dropdown_set_options(dd, OPT[k]);
             lv_obj_set_width(dd, RW);
-            lv_obj_align(dd, LV_ALIGN_TOP_LEFT, RX, 384 + k * 108 + 34);
+            lv_obj_align(dd, LV_ALIGN_TOP_LEFT, RX, 384 + k * 54);
             lv_obj_set_style_text_font(dd, &lv_font_montserrat_24, 0);
             lv_obj_set_style_bg_color(dd, lv_color_hex(UI_COLOR_KEY_BG), 0);
             lv_obj_set_style_border_color(dd, lv_color_hex(UI_COLOR_BORDER), 0);
@@ -777,11 +799,19 @@ static void modal_build(void)
         s_dd_roster_count  = dds[1];
         lv_obj_add_event_cb(s_dd_roster_count, roster_count_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
+        static const char *const TXT[3] = { "New calls", "LoTW users", "RR73 as CQ" };
+        lv_obj_t **cbs[3] = { &s_cb_roster_new, &s_cb_roster_lotw, &s_cb_roster_rr73 };
+        for (int k = 0; k < 3; k++) {
+            lv_obj_t *l;
+            *cbs[k] = make_labeled_checkbox(panel, TXT[k], RX, 492 + k * 54, &l);
+            lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
+        }
+
         s_lbl_roster_sum = lv_label_create(panel);
         lv_obj_set_width(s_lbl_roster_sum, RW);
         lv_obj_set_style_text_font(s_lbl_roster_sum, &lv_font_montserrat_24, 0);
         lv_obj_set_style_text_color(s_lbl_roster_sum, lv_color_hex(UI_COLOR_TEXT_MUTED), 0);
-        lv_obj_align(s_lbl_roster_sum, LV_ALIGN_TOP_LEFT, RX, 604);
+        lv_obj_align(s_lbl_roster_sum, LV_ALIGN_TOP_LEFT, 826, 0);
         lv_label_set_text(s_lbl_roster_sum, "");
     }
 
@@ -907,6 +937,9 @@ void ft8_filter_modal_show(void)
     apply_checkbox_state(s_cb_roster_only, f->roster_only_wanted);
     lv_dropdown_set_selected(s_dd_roster_wanted, f->roster_wanted ? 1 : 0);
     lv_dropdown_set_selected(s_dd_roster_count, f->roster_band_mode ? 1 : 0);
+    apply_checkbox_state(s_cb_roster_new, f->roster_new_calls);
+    apply_checkbox_state(s_cb_roster_lotw, f->roster_lotw_only);
+    apply_checkbox_state(s_cb_roster_rr73, f->roster_rr73_cq);
     roster_summary_refresh();
     update_unattended_warn();   // shows the warning if robot OR auto-pileup is on
     apply_checkbox_state(s_cb_field_day, s.field_day_en);
