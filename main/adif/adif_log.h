@@ -85,6 +85,13 @@ bool adif_log_contains_call(const char *call);
 // any-band variant above. freq_hz is mapped to an ADIF band internally.
 bool adif_log_contains_call_on_band(const char *call, uint32_t freq_hz);
 
+// Worked pairs, read in pieces without holding the log lock for the whole
+// table (issue 25 roster: award.c turns them into a DXCC index). Copies up to
+// max pairs from index start and returns how many. *epoch changes whenever the
+// table changed in any way other than an append - start again from 0 then.
+typedef struct { char call[16]; char band[6]; } adif_worked_pair_t;
+int adif_log_worked_snapshot(int start, adif_worked_pair_t *out, int max, uint32_t *epoch);
+
 // Erase all logged QSOs and reset the worked-call cache.
 void adif_log_clear(void);
 

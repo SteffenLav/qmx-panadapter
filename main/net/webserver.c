@@ -60,6 +60,7 @@
 #include "ui/activation_modal.h" // activation_stop - ONE stop for Tab5 and web
 #include "ui/power_cal_modal.h"  // power_cal_list_watts - the SAME calibrated
                                  // ladder the Tab5 slider walks (out_power)
+#include "adif/award.h"       // issue 25 roster: DXCC worked/confirmed
 #include "adif/adif_log.h"    // adif_log_count / adif_log_file_path / adif_log_clear
 #include "ft8_hop.h"          // FT8/FT4 band hopping: band names, state
 #include "adif/adif_check.h"  // #263 "check my log" - completeness pass
@@ -5557,6 +5558,148 @@ static esp_err_t adif_import_handler(httpd_req_t *req)
     return err;
 }
 
+// POST /api/award/import[?eqsl=1] - issue 25 roster, slice 1. The body is a
+// LoTW QSL report (lotwreport.adi) or a Wavelog / logger ADIF export. It is
+// parsed as it arrives, in pieces, and only the 4.8 KB DXCC table is kept:
+// a LoTW report runs to several MB, which is why this is not /api/adif/import
+// (1 MB cap, whole body in PSRAM, and it would add the QSOs to the log).
+// POST /api/award/import?clear=1 forgets the reference.
+#define AWARD_IMPORT_MAX_BYTES (64 * 1024 * 1024)
+static esp_err_t award_reply_err(httpd_req_t *req, const char *msg)
+{
+    httpd_resp_set_status(req, "400 Bad Request");
+    httpd_resp_set_type(req, "application/json");
+    cJSON *r = cJSON_CreateObject();
+    if (!r) return httpd_resp_send_500(req);
+    cJSON_AddFalseToObject(r, "ok");
+    cJSON_AddStringToObject(r, "error", msg);
+    char *out = cJSON_PrintUnformatted(r);
+    cJSON_Delete(r);
+    if (!out) return httpd_resp_send_500(req);
+    esp_err_t e = httpd_resp_sendstr(req, out);
+    cJSON_free(out);
+    return e;
+}
+
+static esp_err_t award_import_handler(httpd_req_t *req)
+{
+    char q[48] = "", v[4];
+    unsigned flags = AWARD_CFM_DEFAULT;
+    if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK) {
+        if (httpd_query_key_value(q, "clear", v, sizeof v) == ESP_OK && v[0] == '1') {
+            award_ref_clear();
+            httpd_resp_set_type(req, "application/json");
+            return httpd_resp_sendstr(req, "{\"ok\":true,\"cleared\":true}");
+        }
+        if (httpd_query_key_value(q, "eqsl", v, sizeof v) == ESP_OK && v[0] == '1')
+            flags |= AWARD_CFM_EQSL;
+    }
+    int total = req->content_len;
+    if (total <= 0 || total > AWARD_IMPORT_MAX_BYTES)
+        return award_reply_err(req, "Empty or too big (64 MB maximum).");
+    award_import_t *im = award_import_begin(flags);
+    char *buf = heap_caps_malloc(8192, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!im || !buf) {
+        if (im) award_import_abort(im);
+        free(buf);
+        return httpd_resp_send_500(req);
+    }
+    int got = 0;
+    int64_t t0 = esp_timer_get_time();
+    while (got < total) {
+        int want = total - got < 8192 ? total - got : 8192;
+        int r = httpd_req_recv(req, buf, want);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;   // slow link, as in adif_import_handler
+        if (r <= 0) {
+            award_import_abort(im);
+            free(buf);
+            return award_reply_err(req, "The upload did not finish - try again. The reference is unchanged.");
+        }
+        if (!award_import_feed(im, buf, (size_t)r)) {
+            award_import_abort(im);
+            free(buf);
+            return award_reply_err(req, "This is not an ADIF log (no <EOR> in 32 KB). The reference is unchanged.");
+        }
+        got += r;
+    }
+    free(buf);
+    award_parse_stats_t st;
+    char err[96] = "";
+    if (!award_import_end(im, &st, err, sizeof err)) return award_reply_err(req, err);
+    int64_t ms = (esp_timer_get_time() - t0) / 1000;
+
+    award_summary_t sm;
+    award_summary(AWARD_BAND_ANY, &sm);
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return httpd_resp_send_500(req);
+    cJSON_AddTrueToObject(root, "ok");
+    cJSON_AddNumberToObject(root, "bytes", got);
+    cJSON_AddNumberToObject(root, "ms", (double)ms);
+    cJSON_AddNumberToObject(root, "records", st.records);
+    cJSON_AddNumberToObject(root, "added", st.added);
+    cJSON_AddNumberToObject(root, "no_entity", st.no_entity);
+    cJSON_AddNumberToObject(root, "confirmed_qsos", st.confirmed);
+    cJSON_AddNumberToObject(root, "dxcc_field", st.dxcc_field);
+    cJSON_AddNumberToObject(root, "dxcc_disagree", st.dxcc_disagree);
+    cJSON_AddNumberToObject(root, "ref_worked", sm.ref_worked);
+    cJSON_AddNumberToObject(root, "ref_confirmed", sm.ref_confirmed_e);
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!out) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t e = httpd_resp_send(req, out, HTTPD_RESP_USE_STRLEN);
+    cJSON_free(out);
+    return e;
+}
+
+// GET /api/award[?band=20m][&call=K1ABC] - entity counts (reference and own log
+// merged), how far the own-log table is, and optionally one call's state.
+static esp_err_t award_get_handler(httpd_req_t *req)
+{
+    char q[64] = "", bandv[8] = "", call[20] = "";
+    if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK) {
+        httpd_query_key_value(q, "band", bandv, sizeof bandv);
+        httpd_query_key_value(q, "call", call, sizeof call);
+    }
+    int band = bandv[0] ? award_band_index(bandv) : AWARD_BAND_ANY;
+    if (bandv[0] && band < 0) return award_reply_err(req, "Unknown band.");
+    award_tick(50000);   // a status read may spend 50 ms catching up
+    award_summary_t sm;
+    award_summary(band, &sm);
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return httpd_resp_send_500(req);
+    cJSON_AddTrueToObject(root, "ok");
+    cJSON_AddStringToObject(root, "band", band == AWARD_BAND_ANY ? "mixed" : award_band_name(band));
+    cJSON_AddNumberToObject(root, "worked", sm.worked);
+    cJSON_AddNumberToObject(root, "confirmed", sm.confirmed);
+    cJSON_AddBoolToObject(root, "own_ready", sm.own_ready);
+    cJSON_AddNumberToObject(root, "own_pairs", sm.own_pairs);
+    cJSON_AddBoolToObject(root, "ref_loaded", sm.ref_loaded);
+    if (sm.ref_loaded) {
+        cJSON_AddNumberToObject(root, "ref_records", sm.ref_records);
+        cJSON_AddNumberToObject(root, "ref_confirmed_qsos", sm.ref_confirmed);
+        cJSON_AddNumberToObject(root, "ref_worked", sm.ref_worked);
+        cJSON_AddNumberToObject(root, "ref_confirmed", sm.ref_confirmed_e);
+        cJSON_AddBoolToObject(root, "ref_eqsl", (sm.ref_flags & AWARD_CFM_EQSL) != 0);
+        cJSON_AddNumberToObject(root, "ref_time", (double)sm.ref_time);
+    }
+    if (call[0]) {
+        static const char *const NAMES[] = {"unknown", "new", "worked", "confirmed"};
+        uint16_t dx;
+        award_state_t st = award_state_for_call(call, band, &dx);
+        cJSON_AddStringToObject(root, "call", call);
+        cJSON_AddNumberToObject(root, "dxcc", dx);
+        cJSON_AddStringToObject(root, "state", NAMES[st]);
+    }
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!out) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t e = httpd_resp_send(req, out, HTTPD_RESP_USE_STRLEN);
+    cJSON_free(out);
+    return e;
+}
+
 // POST /api/adif/delete?idx=<n>&call=<CALL> — delete ONE record (web ADIF
 // viewer). The call must match the record currently at idx: the browser's
 // copy of the log can be stale (a QSO may have logged since it fetched, and
@@ -6221,6 +6364,12 @@ static const httpd_uri_t uri_adif_import_sd = {
 
 static const httpd_uri_t uri_adif_import = {
     .uri = "/api/adif/import", .method = HTTP_POST, .handler = adif_import_handler,
+};
+static const httpd_uri_t uri_award_import = {
+    .uri = "/api/award/import", .method = HTTP_POST, .handler = award_import_handler,
+};
+static const httpd_uri_t uri_award_get = {
+    .uri = "/api/award", .method = HTTP_GET, .handler = award_get_handler,
 };
 static const httpd_uri_t uri_adif_delete = {
     .uri = "/api/adif/delete", .method = HTTP_POST, .handler = adif_delete_handler,
@@ -10544,6 +10693,8 @@ esp_err_t webserver_start(void)
     reg(&uri_adif_check);
     reg(&uri_adif_clear);
     reg(&uri_adif_import);
+    reg(&uri_award_import);
+    reg(&uri_award_get);
     reg(&uri_adif_import_sd);
     reg(&uri_adif_delete);
     reg(&uri_adif_edit);

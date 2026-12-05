@@ -76,6 +76,15 @@ int award_idx_parse_adif(award_idx_t *ix, const char *text, size_t len,
                          unsigned cfm_flags, award_dxcc_fn dxcc_for_call,
                          award_parse_stats_t *stats);
 
+// The same, for a file read in pieces (a LoTW report is several MB; the Tab5
+// never holds it whole). stats is NOT cleared: it accumulates across pieces.
+// *consumed = bytes up to and including the last <EOR> or <EOH>; the caller
+// keeps text[*consumed..len) and puts it in front of the next piece, so a
+// record split across two pieces is read once, whole. Returns records added.
+int award_idx_parse_part(award_idx_t *ix, const char *text, size_t len,
+                         unsigned cfm_flags, award_dxcc_fn dxcc_for_call,
+                         award_parse_stats_t *stats, size_t *consumed);
+
 // Merge src into dst (OR). Used to keep the reference log (LoTW, Wavelog) and
 // the Tab5's own log in separate tables and query them as one.
 void award_idx_merge(award_idx_t *dst, const award_idx_t *src);

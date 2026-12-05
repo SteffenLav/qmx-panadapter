@@ -131,6 +131,11 @@ static int            s_worked_count = 0;
 static int            s_idx_count    = 0;   // card-index segment at the front
 static int            s_worked_cap   = 0;
 static bool           s_worked_full  = false;  // ceiling hit; say so once
+// Bumped on every change to s_worked that is NOT an append at the end (a
+// reset, or an insert into the card-index segment). award.c reads the table
+// incrementally and starts again when this changes - see
+// adif_log_worked_snapshot().
+static uint32_t       s_worked_epoch = 0;
 
 // ---------------------------------------------------------------------------
 
@@ -1023,6 +1028,19 @@ bool adif_log_contains_call_on_band(const char *call, uint32_t freq_hz)
     return found;
 }
 
+int adif_log_worked_snapshot(int start, adif_worked_pair_t *out, int max, uint32_t *epoch)
+{
+    int n = 0;
+    if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (epoch) *epoch = s_worked_epoch;
+    for (int i = start; i >= 0 && i < s_worked_count && n < max; i++, n++) {
+        memcpy(out[n].call, s_worked[i].call, sizeof out[n].call);
+        memcpy(out[n].band, s_worked[i].band, sizeof out[n].band);
+    }
+    if (s_lock) xSemaphoreGive(s_lock);
+    return n;
+}
+
 bool adif_log_get_record(int idx, char *out, size_t out_sz)
 {
     if (!s_mounted || idx < 0 || !out || out_sz == 0) return false;
@@ -1459,6 +1477,7 @@ static int delete_matching_admitted(bool (*want_gone)(int idx, const char *raw, 
     if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY);
     s_count        = 0;
     s_worked_count = s_idx_count;   // keep the card-index pairs
+    s_worked_epoch++;
     if (s_lock) xSemaphoreGive(s_lock);
     load_from_file();
 
@@ -1577,6 +1596,7 @@ static bool delete_record_admitted(int idx)
     if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY);
     s_count        = 0;
     s_worked_count = s_idx_count;   // keep the card-index pairs
+    s_worked_epoch++;
     if (s_lock) xSemaphoreGive(s_lock);
     load_from_file();
 
@@ -1591,6 +1611,7 @@ void adif_log_clear(void)
     if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY);
     s_count       = 0;
     s_worked_count = s_idx_count;   // the archive is still on the card
+    s_worked_epoch++;
     if (s_lock) xSemaphoreGive(s_lock);
 
     spiffs_guard_take();
@@ -2314,6 +2335,7 @@ int adif_log_rotate(const char *arc_path)
         if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY);
         s_count = 0;
         s_worked_count = s_idx_count;
+        s_worked_epoch++;
         if (s_lock) xSemaphoreGive(s_lock);
         load_from_file();                          // count, pairs, s_archived from the new header
         settings_shift_upload_cursors(s_archived);
@@ -2389,6 +2411,7 @@ static int index_segment_insert(const widx_ent_t *e, int n)
         }
         s_idx_count += n;
         s_worked_count += n;
+        s_worked_epoch++;
     }
     if (s_lock) xSemaphoreGive(s_lock);
     return n < 0 ? 0 : n;
@@ -2461,6 +2484,7 @@ void adif_log_worked_index_sync(const char *idx_path, const char *arc_path)
         memmove(&s_worked[0], &s_worked[s_idx_count], (size_t)(s_worked_count - s_idx_count) * sizeof(worked_entry_t));
         s_worked_count -= s_idx_count;
         s_idx_count = 0;
+        s_worked_epoch++;
         if (s_lock) xSemaphoreGive(s_lock);
         memset(&h, 0, sizeof h);
         memcpy(h.magic, WIDX_MAGIC, 8);

@@ -199,6 +199,8 @@ idf_component_register(
         "wspr_wav.c"
         "wspr_sim.c"
         "adif/adif_log.c"
+        "adif/award_idx.c"
+        "adif/award.c"
         "adif/qrz_upload.c"
         "adif/eqsl_upload.c"
         "adif/cloudlog_upload.c"

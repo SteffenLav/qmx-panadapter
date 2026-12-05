@@ -132,14 +132,12 @@ static void finish(award_idx_t *ix, const rec_t *r, unsigned cfm_flags,
     st->added++;
 }
 
-int award_idx_parse_adif(award_idx_t *ix, const char *text, size_t len,
+int award_idx_parse_part(award_idx_t *ix, const char *text, size_t len,
                          unsigned cfm_flags, award_dxcc_fn dxcc_for_call,
-                         award_parse_stats_t *stats)
+                         award_parse_stats_t *st, size_t *consumed)
 {
-    award_parse_stats_t st_local;
-    award_parse_stats_t *st = stats ? stats : &st_local;
-    memset(st, 0, sizeof *st);
-
+    int added0 = st->added;
+    size_t used = 0;
     rec_t r;
     memset(&r, 0, sizeof r);
     const char *p = text, *end = text + len;
@@ -162,10 +160,11 @@ int award_idx_parse_adif(award_idx_t *ix, const char *text, size_t len,
         if (vlen > (size_t)(end - v)) vlen = (size_t)(end - v);
         p = v + vlen;
 
-        if (!strcasecmp(tag, "EOH")) { memset(&r, 0, sizeof r); continue; }
+        if (!strcasecmp(tag, "EOH")) { memset(&r, 0, sizeof r); used = (size_t)(p - text); continue; }
         if (!strcasecmp(tag, "EOR")) {
             finish(ix, &r, cfm_flags, dxcc_for_call, st);
             memset(&r, 0, sizeof r);
+            used = (size_t)(p - text);
             continue;
         }
         if (!c1) continue;
@@ -181,5 +180,16 @@ int award_idx_parse_adif(award_idx_t *ix, const char *text, size_t len,
             r.mhz = atof(f);
         }
     }
-    return st->added;
+    if (consumed) *consumed = used;
+    return st->added - added0;
+}
+
+int award_idx_parse_adif(award_idx_t *ix, const char *text, size_t len,
+                         unsigned cfm_flags, award_dxcc_fn dxcc_for_call,
+                         award_parse_stats_t *stats)
+{
+    award_parse_stats_t st_local;
+    award_parse_stats_t *st = stats ? stats : &st_local;
+    memset(st, 0, sizeof *st);
+    return award_idx_parse_part(ix, text, len, cfm_flags, dxcc_for_call, st, NULL);
 }

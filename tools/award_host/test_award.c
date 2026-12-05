@@ -93,6 +93,28 @@ static void unit(void)
     award_idx_merge(&ix, &own);
     CHECK(award_idx_state(&ix, 230, 6) == AWARD_WORKED && award_idx_state(&ix, 230, 8) == AWARD_CONFIRMED, "merge");
 
+    /* Pieces: every split point of a small log gives the whole-text result. */
+    static const char *t = "<ADIF_VER:5>3.1.4<EOH>\n<CALL:5>DL1AB<BAND:3>20m<EOR>\n"
+                           "<CALL:5>JA1XX<BAND:3>15m<DXCC:3>339<QSL_RCVD:1>Y<EOR>\n"
+                           "<COMMENT:11><CALL:3>XXX<CALL:5>K1ABC<BAND:3>40m<EOR>\n";
+    static award_idx_t whole;
+    award_idx_clear(&whole);
+    award_idx_parse_adif(&whole, t, strlen(t), AWARD_CFM_DEFAULT, geo_coords_dxcc_for_call, NULL);
+    int bad = 0;
+    for (size_t cut = 1; cut < strlen(t); cut++) {
+        award_parse_stats_t ps = {0};
+        size_t used;
+        char buf[256];
+        award_idx_clear(&ix);
+        award_idx_parse_part(&ix, t, cut, AWARD_CFM_DEFAULT, geo_coords_dxcc_for_call, &ps, &used);
+        size_t keep = cut - used;
+        memcpy(buf, t + used, keep);
+        memcpy(buf + keep, t + cut, strlen(t) - cut);
+        award_idx_parse_part(&ix, buf, keep + strlen(t) - cut, AWARD_CFM_DEFAULT, geo_coords_dxcc_for_call, &ps, &used);
+        if (memcmp(&ix, &whole, sizeof ix) || ps.records != 3) bad++;
+    }
+    CHECK(bad == 0, "every split point gives the whole-text index");
+
     printf("unit: %s (%d failure(s))\n", fails ? "FAIL" : "OK", fails);
 }
 
@@ -123,6 +145,8 @@ int main(int argc, char **argv)
     }
     unsigned flags = AWARD_CFM_DEFAULT;
     int a = 1;
+    size_t chunk = 0;   /* --chunk N: read in N-byte pieces, as the Tab5 does */
+    if (!strcmp(argv[a], "--chunk") && a + 2 < argc) { chunk = (size_t)atol(argv[a + 1]); a += 2; }
     if (!strcmp(argv[a], "--eqsl")) { flags |= AWARD_CFM_EQSL; a++; }
     award_idx_clear(&ix);
     award_parse_stats_t tot = {0};
@@ -131,7 +155,26 @@ int main(int argc, char **argv)
         char *b = slurp(argv[a], &n);
         if (!b) { fprintf(stderr, "cannot read %s\n", argv[a]); return 2; }
         award_parse_stats_t st;
-        award_idx_parse_adif(&ix, b, n, flags, geo_coords_dxcc_for_call, &st);
+        if (!chunk) {
+            award_idx_parse_adif(&ix, b, n, flags, geo_coords_dxcc_for_call, &st);
+        } else {
+            memset(&st, 0, sizeof st);
+            char *win = malloc(2 * chunk);
+            size_t have = 0, off = 0;
+            for (;;) {
+                size_t take = n - off < chunk ? n - off : chunk;
+                if (have + take > 2 * chunk) { fprintf(stderr, "record > chunk\n"); return 3; }
+                memcpy(win + have, b + off, take);
+                off += take;
+                have += take;
+                size_t used;
+                award_idx_parse_part(&ix, win, have, flags, geo_coords_dxcc_for_call, &st, &used);
+                memmove(win, win + used, have - used);
+                have -= used;
+                if (!take) break;
+            }
+            free(win);
+        }
         tot.records += st.records; tot.added += st.added; tot.no_entity += st.no_entity;
         tot.dxcc_field += st.dxcc_field; tot.dxcc_prefix += st.dxcc_prefix;
         tot.dxcc_disagree += st.dxcc_disagree; tot.confirmed += st.confirmed;
