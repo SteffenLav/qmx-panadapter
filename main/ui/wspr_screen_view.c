@@ -21,6 +21,7 @@
 #include "util/dxcc.h"
 #include "util/country.h"
 #include "wspr_tx.h"
+#include "wspr_sched.h"   /* TX cycles pick their hop band */
 #include <math.h>
 #include "esp_timer.h"
 #include "storage/settings.h"
@@ -1160,6 +1161,40 @@ static void hop_maybe(void)
     const int64_t next_cycle = (int64_t)(now / 120) + 1;
     if ((now % 120) < (120 - HOP_LEAD_SEC)) return;
     if (s_hop_done_cycle == next_cycle) return;  /* already hopped for it */
+
+    /* ⛔ A TRANSMIT CYCLE PICKS ITS OWN BAND - see wspr_sched_tx_band_slot().
+     * Mark N8MH, QDX build 21 (2026-12-05): 80/60/40/30/20 ticked, stay 1,
+     * 1 tx + 4 rx. The hop period and the TX period were both 5 cycles, so
+     * every burst after the first went out on 20 m and the other four bands
+     * never transmitted. The hop itself was fine; the two UTC grids were
+     * locked together. Bypasses the stay gate on purpose: the stay is a
+     * receive dwell, and the rotation below carries on from wherever this
+     * leaves the radio. The single forced first burst is not predicted here
+     * and goes out on whatever band is current. */
+    if (hs.wspr_tx_en && hs.wspr_tx_cycles > 0 &&
+        wspr_sched_is_tx_cycle(next_cycle, hs.wspr_tx_cycles, hs.wspr_rx_cycles)) {
+        int list[N_BANDS], n = 0;
+        for (int i = 0; i < N_BANDS; i++) {
+            if (!(mask & (1u << i))) continue;
+            for (int k = 0; k < s_navail; k++)
+                if (s_avail[k] == i) { list[n++] = i; break; }
+        }
+        s_hop_done_cycle = next_cycle;
+        if (n < 1) return;
+        const int i = list[wspr_sched_tx_band_slot(next_cycle, hs.wspr_tx_cycles,
+                                                   hs.wspr_rx_cycles, n)];
+        if (kBands[i].dial_hz == hs.wspr_dial_hz) return;
+        settings_set_wspr_dial_hz(kBands[i].dial_hz);
+        wspr_rx_wf_floor_reset();
+        cat_set_frequency_forced(kBands[i].dial_hz);
+        ui_update_frequency(kBands[i].dial_hz);
+        bp_button_refresh();
+        ESP_LOGI(TAG, "band hop -> %sm (%lu Hz) for the TX cycle starting in %llds",
+                 kBands[i].name, (unsigned long)kBands[i].dial_hz,
+                 (long long)(120 - (now % 120)));
+        return;
+    }
+
     /* Stay on each band for N cycles (operator, 2026-11-26: "wspr band hopping
      * does not make sense if it is only one cycle for each stay-window"). The
      * hop is on a cycle count that is a multiple of N since the epoch, so every

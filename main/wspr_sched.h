@@ -47,3 +47,16 @@ uint8_t wspr_sched_burst_index(int64_t cycle_idx, uint8_t tx_cycles, uint8_t rx_
  * it points at a real burst rather than the next mere opportunity. Returns
  * from_cycle itself when that is already a TX cycle; -1 when tx_cycles == 0. */
 int64_t wspr_sched_next_tx_cycle(int64_t from_cycle, uint8_t tx_cycles, uint8_t rx_cycles);
+
+/* Which band of an n-band hop list the TX group containing this cycle uses:
+ * the group number modulo n, so successive groups walk through every band.
+ *
+ * ⛔ WHY THE HOP CANNOT JUST CARRY THE TRANSMITTER ALONG. Both the hop and the
+ * TX schedule are anchored to UTC. When the hop period (bands x stay) shares a
+ * factor with the TX period (tx + rx), every burst lands on the same subset of
+ * bands, forever. Mark N8MH, QDX build 21 (2026-12-05): five bands, stay 1,
+ * 1 tx + 4 rx - every burst on 20 m. A TX cycle therefore picks its band from
+ * this, and the receive rotation carries on from there.
+ *
+ * Bursts of one group share a slot, so "2 tx" means two bursts on one band. */
+int wspr_sched_tx_band_slot(int64_t cycle_idx, uint8_t tx_cycles, uint8_t rx_cycles, int n_bands);

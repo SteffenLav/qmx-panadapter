@@ -46,3 +46,15 @@ int64_t wspr_sched_next_tx_cycle(int64_t from_cycle, uint8_t tx_cycles, uint8_t 
     /* Past the group: the next period's first transmit cycle. */
     return from_cycle + (int64_t)(period - pos);
 }
+
+int wspr_sched_tx_band_slot(int64_t cycle_idx, uint8_t tx_cycles, uint8_t rx_cycles, int n_bands)
+{
+    if (n_bands < 1) return 0;
+    const int period = sched_period(tx_cycles, rx_cycles);
+    /* Floor division, so an unset clock (negative index) still gives 0..n-1. */
+    int64_t group = cycle_idx / period;
+    if (cycle_idx < 0 && (cycle_idx % period) != 0) group--;
+    int64_t slot = group % n_bands;
+    if (slot < 0) slot += n_bands;
+    return (int)slot;
+}

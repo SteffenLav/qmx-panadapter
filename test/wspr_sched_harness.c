@@ -151,6 +151,36 @@ static void test_tx_zero_is_silent(void)
     printf("  done\n");
 }
 
+/* Every hop band gets transmissions, whatever the two periods are. The old
+ * hop carried TX along on a UTC-anchored rotation, and with 5 bands and
+ * 1 tx + 4 rx every burst fell on one band (Mark N8MH, 2026-12-05). */
+static void test_tx_band_rotation(void)
+{
+    printf("TX groups visit every hop band:\n");
+    for (unsigned tx = 1; tx <= 4; tx++)
+        for (unsigned rx = 1; rx <= 20; rx++)
+            for (int n = 1; n <= 8; n++) {
+                int seen[8] = {0};
+                const int period = (int)(tx + rx);
+                for (int64_t c = 0; c < (int64_t)period * n; c++) {
+                    if (!wspr_sched_is_tx_cycle(c, (uint8_t)tx, (uint8_t)rx)) continue;
+                    const int s = wspr_sched_tx_band_slot(c, (uint8_t)tx, (uint8_t)rx, n);
+                    if (s < 0 || s >= n) { check(0, "slot out of range"); return; }
+                    seen[s] = 1;
+                    /* both bursts of a group on one band */
+                    if (wspr_sched_burst_index(c, (uint8_t)tx, (uint8_t)rx) > 1)
+                        check(s == wspr_sched_tx_band_slot(c - 1, (uint8_t)tx, (uint8_t)rx, n),
+                              "a group changed band between bursts");
+                }
+                for (int i = 0; i < n; i++) if (!seen[i]) { check(0, "a band never transmitted"); return; }
+            }
+    for (int64_t c = -50; c < 50; c++) {
+        const int s = wspr_sched_tx_band_slot(c, 1, 4, 5);
+        check(s >= 0 && s < 5, "negative cycle gave an out-of-range slot");
+    }
+    printf("  done\n");
+}
+
 int main(void)
 {
     printf("=== WSPR schedule harness ===\n");
@@ -161,6 +191,7 @@ int main(void)
     test_negative_cycles();
     test_next_agrees();
     test_tx_zero_is_silent();
+    test_tx_band_rotation();
     printf("=== %s ===\n", g_fail ? "FAILURES" : "all passed");
     return g_fail ? 1 : 0;
 }
