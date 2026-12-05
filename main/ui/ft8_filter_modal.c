@@ -485,7 +485,8 @@ static void modal_build(void)
     s_cb_hide_worked = make_labeled_checkbox(panel, "Hide worked-before", COL2_X, ROW_Y(0), &lbl_hide_worked);
     lv_obj_set_style_text_color(lbl_hide_worked, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
-    // --- Max age in list — same row, in the gap before the right column ---
+    // --- Max age in list — same row, 16 px after "Show only CQ callers"
+    // (was 40; operator 2026-12-06: it belongs with its row, on the left) ---
     // How long a station stays in the LIVE decode list with no fresh decode.
     // Was a fixed 90 s (ft8_screen.c's FT8_ROW_STALE_SEC); the pileup list is
     // deliberately NOT covered by this - it has no expiry of its own by
@@ -495,7 +496,7 @@ static void modal_build(void)
     lv_label_set_text(lbl_max_age, "Max age:");
     lv_obj_set_style_text_font(lbl_max_age, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(lbl_max_age, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
-    lv_obj_align_to(lbl_max_age, lbl_incl_cq_only, LV_ALIGN_OUT_RIGHT_MID, 40, 0);
+    lv_obj_align_to(lbl_max_age, lbl_incl_cq_only, LV_ALIGN_OUT_RIGHT_MID, 16, 0);
 
     s_dd_max_age = lv_dropdown_create(panel);
     lv_dropdown_set_options(s_dd_max_age, "30s\n45s\n60s\n75s\n90s");
