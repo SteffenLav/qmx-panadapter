@@ -1310,7 +1310,8 @@
         <span class="lab">Mode</span><span id="mode">--</span><span class="arr">▾</span>
         <div class="dropdown" id="dd-mode"></div>
       </div>
-      <div class="pill clickable" id="pill-bw" onclick="toggleDropdown('bw')">
+      <div class="pill clickable" id="pill-bw" onclick="bwPillClick(event)"
+           title="Click: filter width. Long press: put the dial on the signal, as a long press on BW does on the Tab5.">
         <span class="lab">BW</span><span id="bw">--</span><span class="arr">▾</span>
         <div class="dropdown" id="dd-bw"></div>
       </div>
@@ -1319,8 +1320,12 @@
         <div class="dropdown" id="dd-zoom"></div>
       </div>
       <!-- Zero-beat / auto-tune. The Tab5 does this with a LONG PRESS on the BW
-           label, which is not a gesture a browser has - so on this surface it
-           is its own pill, next to BW where the Tab5 keeps it.
+           label. The page has the same long press (bwPillClick), and this pill
+           as well, because a long press is not discoverable with a mouse.
+           ⚠ Until 2026-12-05 this comment said a long press "is not a gesture a
+           browser has", and BW had none: the operator long-pressed BW out of
+           Tab5 habit and got the filter dropdown. Pointer events time a press
+           as well as LVGL does.
            ⛔ ONE BUTTON FOR BOTH ESTIMATORS, because the device dispatches:
            CW zero-beats a carrier, USB/LSB snaps to the far station's filter
            edge (T90). The page must NOT read the mode and choose - that would
@@ -10987,6 +10992,41 @@ function applyTuneOutcome(to) {
   }
   tuneOutSeq = seq;
 }
+
+/* Long press on BW = zero-beat, the Tab5 gesture (bw_label_long_cb in ui.c).
+   A short click still opens the filter dropdown. 500 ms: LVGL's default long
+   press is 400 ms, and a mouse click that lingers must not tune the radio.
+   Presses inside the open dropdown are its own buttons, not the pill. */
+const BW_LONG_MS = 500;
+let bwLongTmr = 0, bwLongFired = false;
+function bwPillClick(e) {
+  if (bwLongFired) { bwLongFired = false; return; }   /* the click that ends a long press */
+  toggleDropdown('bw');
+}
+(function bwLongPressInit() {
+  const pill = document.getElementById("pill-bw");
+  if (!pill) return;
+  const cancel = () => { clearTimeout(bwLongTmr); bwLongTmr = 0; };
+  pill.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || (e.target.closest && e.target.closest(".dropdown"))) return;
+    bwLongFired = false;
+    cancel();
+    bwLongTmr = setTimeout(() => {
+      bwLongTmr = 0;
+      bwLongFired = true;
+      closeAllDropdowns();
+      zeroBeatClick();
+    }, BW_LONG_MS);
+  });
+  pill.addEventListener("pointerup", cancel);
+  pill.addEventListener("pointerleave", cancel);
+  pill.addEventListener("pointercancel", cancel);
+  /* A touch long press raises the context menu; it must not, and a release
+     after one may send no click, so clear the flag on the next press too. */
+  pill.addEventListener("contextmenu", (e) => {
+    if (!(e.target.closest && e.target.closest(".dropdown"))) e.preventDefault();
+  });
+})();
 
 async function zeroBeatClick() {
   const val = document.getElementById("zerobeat");
