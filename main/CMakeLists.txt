@@ -201,6 +201,8 @@ idf_component_register(
         "adif/adif_log.c"
         "adif/award_idx.c"
         "adif/award.c"
+        "adif/lotw_act.c"
+        "adif/lotw_act_fetch.c"
         "adif/qrz_upload.c"
         "adif/eqsl_upload.c"
         "adif/cloudlog_upload.c"

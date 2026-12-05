@@ -12,6 +12,7 @@
 #include "adif_log.h"
 #include "geo_coords.h"
 #include "file_commit.h"
+#include "lotw_act.h"
 
 static const char *TAG = "award";
 
@@ -336,4 +337,29 @@ void award_ref_clear(void)
     memset(&s_ref_hdr, 0, sizeof s_ref_hdr);
     unlock();
     remove(REF_PATH);
+}
+
+bool award_roster_shown(const char *call, uint32_t dial_hz, const roster_filter_t *f)
+{
+    if (!f || !call || !call[0]) return true;
+    // LoTW first: it is the cheaper test and does not depend on the entity.
+    if (f->lotw_only && lotw_act_recent(call) == LOTW_ACT_NO) return false;
+    if (!f->only_wanted) return true;
+    if (award_roster_wanted(award_roster_tag(call, dial_hz, f->band_mode), f->wanted)) return true;
+    // New calls: a station never worked on any band, even in a worked entity.
+    return f->new_calls && !adif_log_contains_call(call);
+}
+
+bool award_roster_calling(const char *text, bool rr73_as_cq)
+{
+    if (!text) return false;
+    if (strncmp(text, "CQ ", 3) == 0) return true;
+    if (!rr73_as_cq) return false;
+    // Exactly three words, the last a sign-off.
+    const char *s1 = strchr(text, ' ');
+    if (!s1) return false;
+    const char *s2 = strchr(s1 + 1, ' ');
+    if (!s2 || strchr(s2 + 1, ' ')) return false;
+    const char *last = s2 + 1;
+    return !strcmp(last, "RR73") || !strcmp(last, "RRR") || !strcmp(last, "73");
 }

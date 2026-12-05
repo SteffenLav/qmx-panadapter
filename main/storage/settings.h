@@ -309,6 +309,12 @@ typedef struct {
     bool    roster_only_wanted;  // display only: hide rows whose entity is not wanted
     uint8_t roster_wanted;       // 0 = new entity (or new band in band mode), 1 = not confirmed
     uint8_t roster_band_mode;    // 0 = Mixed (any band), 1 = the band the row was heard on
+    /* Slice 2 - appended, an old blob reads back 0 (off). */
+    bool    roster_lotw_only;    // hide calls with no LoTW upload in 183 days. Turning it
+                                 // off is Dan's one-tap DXpedition bypass. Never hides
+                                 // while the list is not loaded (lotw_act.h).
+    bool    roster_new_calls;    // a call never worked on any band is also wanted
+    bool    roster_rr73_cq;      // CQ only: a station signing off (RR73/RRR/73) counts as calling
 } ft8_filters_t;
 
 // Power calibration ("Calibrate Power" WSPR-drawer button, main/ui/
@@ -1242,6 +1248,7 @@ bool     settings_get_ft8_hop_cq_split(void);   // narrow
 bool     settings_get_ft8_auto_pileup(void);    // narrow: ft8_filters.auto_pileup
 uint8_t  settings_get_wspr_hop_stay_cycles(void); // narrow, 1..30
 bool settings_get_ft8_robot_en(void);     // narrow: ft8_filters.robot_en, same reason
+bool settings_get_roster_lotw_only(void); // narrow: the LoTW list is fetched only while on
 void settings_set_kbd_bindings(const kbd_bindings_t *b);
 
 // RX audio output: enable demodulated audio on the Tab5 speaker/headphone

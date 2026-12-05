@@ -73,6 +73,7 @@
 #include "time_sync.h"
 #include "adif/adif_log.h"
 #include "adif/award.h"
+#include "adif/lotw_act.h"
 #include "util/psram_task.h"
 #include "util/usb_replug.h"
 #include "util/heap_watch.h"   /* INSTRUMENT 2026-09-26 - the 84 zero-dips */
@@ -243,6 +244,7 @@ void app_main(void)
     mem_channels_init();
     adif_log_init();
     award_init();   // roster DXCC state; the own-log table fills while the roster draws
+    lotw_act_init();  // roster LoTW users list; fetches only while that filter is on
 
     // === BENCH HARNESS - MUST be 0 in shipping builds ==================
     // Drives an unattended simulated QSO so FT8 exchange/logging changes can be

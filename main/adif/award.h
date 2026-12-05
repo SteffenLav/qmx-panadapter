@@ -48,6 +48,24 @@ bool award_roster_wanted(roster_tag_t t, uint8_t wanted);
 // "new", "band", "wkd", "cfm" or "" - the web list's field value.
 const char *award_roster_tag_name(roster_tag_t t);
 
+// The roster filters, applied by ONE function for the Tab5 list and the web
+// list (slice 2). Callers exempt the QSO partner and anyone calling us first.
+typedef struct {
+    bool    only_wanted;   // hide what is not wanted
+    uint8_t wanted;        // 0 new entity / new band, 1 not confirmed
+    bool    band_mode;     // Count: This band
+    bool    new_calls;     // a call never worked on any band is also wanted
+    bool    lotw_only;     // hide calls with no LoTW upload in 183 days
+} roster_filter_t;
+// dial_hz = the band the row was heard on (0 = unknown). Never hides on what
+// is not known: no entity, OWN not caught up, LoTW list not loaded.
+bool award_roster_shown(const char *call, uint32_t dial_hz, const roster_filter_t *f);
+
+// "CQ only" with "RR73 as CQ": a CQ, or - when rr73_as_cq - a sign-off
+// "DEST SRC RR73|RRR|73", which says SRC is free again (Dan's GridTracker
+// setting). The row's call is SRC: ft8_screen_extract_call() keys by sender.
+bool award_roster_calling(const char *text, bool rr73_as_cq);
+
 typedef struct {
     bool     own_ready;        // OWN caught up with the log
     int      own_pairs;        // pairs folded into OWN so far

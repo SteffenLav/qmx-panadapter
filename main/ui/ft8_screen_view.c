@@ -1423,8 +1423,14 @@ static void rebuild_list(void)
     // colours the COUNTRY cell.
     award_tick(2000);
     s_roster_band_mode = qs.ft8_filters.roster_band_mode != 0;
-    bool     only_wanted  = qs.ft8_filters.roster_only_wanted;
-    uint32_t wanted_freq  = only_wanted ? cat_get_frequency() : 0;
+    const roster_filter_t rf = {
+        .only_wanted = qs.ft8_filters.roster_only_wanted,
+        .wanted      = qs.ft8_filters.roster_wanted,
+        .band_mode   = s_roster_band_mode,
+        .new_calls   = qs.ft8_filters.roster_new_calls,
+        .lotw_only   = qs.ft8_filters.roster_lotw_only,
+    };
+    uint32_t wanted_freq  = (rf.only_wanted || rf.lotw_only) ? cat_get_frequency() : 0;
 
     // Also hide stations whose last decode landed on OUR TX parity while the
     // CQ run is active: we transmit over every slot we could hear them in, so
@@ -1496,16 +1502,16 @@ static void rebuild_list(void)
              * operator who leaves this off still sees. */
             if (hide_wb && adif_log_contains_call_on_band(snap[i].call,
                                snap[i].dial_hz ? snap[i].dial_hz : hide_wb_freq)) continue;
-            if (only_wanted && !award_roster_wanted(
-                    award_roster_tag(snap[i].call, snap[i].dial_hz ? snap[i].dial_hz : wanted_freq,
-                                     s_roster_band_mode),
-                    qs.ft8_filters.roster_wanted)) continue;
+            /* Roster (#25): the same award_roster_shown() the web list calls. */
+            if (!award_roster_shown(snap[i].call,
+                    snap[i].dial_hz ? snap[i].dial_hz : wanted_freq, &rf)) continue;
             if (cq_hide_our_parity) {
                 // Same nearest-slot parity rounding as the per-row E/O indicator.
                 int64_t sidx = ((int64_t)snap[i].last_utc * 1000 + cq_per_ms / 2) / cq_per_ms;
                 if (((sidx % 2) == 0) == cq_tx_even) continue;
             }
-            if (qs.ft8_filters.incl_cq_only && strncmp(snap[i].last_text, "CQ ", 3) != 0) continue;
+            if (qs.ft8_filters.incl_cq_only &&
+                !award_roster_calling(snap[i].last_text, qs.ft8_filters.roster_rr73_cq)) continue;
             if (!ft8_filter_match(snap[i].last_text, &qs.ft8_filters)) continue;
         }
         keep[i] = true;

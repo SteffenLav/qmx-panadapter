@@ -61,6 +61,7 @@
 #include "ui/power_cal_modal.h"  // power_cal_list_watts - the SAME calibrated
                                  // ladder the Tab5 slider walks (out_power)
 #include "adif/award.h"       // issue 25 roster: DXCC worked/confirmed
+#include "adif/lotw_act.h"    // issue 25 roster slice 2: LoTW users
 #include "adif/adif_log.h"    // adif_log_count / adif_log_file_path / adif_log_clear
 #include "ft8_hop.h"          // FT8/FT4 band hopping: band names, state
 #include "adif/adif_check.h"  // #263 "check my log" - completeness pass
@@ -7508,6 +7509,9 @@ static esp_err_t settings_get_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(f, "roster_only_wanted", c.ft8_filters.roster_only_wanted);
     cJSON_AddNumberToObject(f, "roster_wanted",    c.ft8_filters.roster_wanted);
     cJSON_AddNumberToObject(f, "roster_band_mode", c.ft8_filters.roster_band_mode);
+    cJSON_AddBoolToObject(f, "roster_lotw_only",   c.ft8_filters.roster_lotw_only);
+    cJSON_AddBoolToObject(f, "roster_new_calls",   c.ft8_filters.roster_new_calls);
+    cJSON_AddBoolToObject(f, "roster_rr73_cq",     c.ft8_filters.roster_rr73_cq);
 
     cJSON_AddBoolToObject(root, "spots_en",          c.spots_en);
     cJSON_AddBoolToObject(root, "rbn_en",            c.rbn_en);
@@ -8418,6 +8422,9 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
         BOOLF("cq_manual_pick",     cq_manual_pick);
         BOOLF("robot_en",           robot_en);
         BOOLF("roster_only_wanted", roster_only_wanted);
+        BOOLF("roster_lotw_only",   roster_lotw_only);
+        BOOLF("roster_new_calls",   roster_new_calls);
+        BOOLF("roster_rr73_cq",     roster_rr73_cq);
         #undef BOOLF
         if (cJSON_IsNumber(it = cJSON_GetObjectItem(f, "robot_priority")))
             nf.robot_priority = (uint8_t)it->valuedouble;
@@ -9525,6 +9532,13 @@ static esp_err_t decodes_handler(httpd_req_t *req)
     // the same award_roster_tag() the Tab5 list colours and hides by.
     award_tick(2000);
     const bool roster_band = qs.ft8_filters.roster_band_mode != 0;
+    const roster_filter_t rf = {
+        .only_wanted = qs.ft8_filters.roster_only_wanted,
+        .wanted      = qs.ft8_filters.roster_wanted,
+        .band_mode   = roster_band,
+        .new_calls   = qs.ft8_filters.roster_new_calls,
+        .lotw_only   = qs.ft8_filters.roster_lotw_only,
+    };
     /* Two passes over the sorted rows: the current band first, then every
      * other band - the order the separator needs. */
     for (int pass = 0; pass < 2; pass++)
@@ -9550,9 +9564,9 @@ static esp_err_t decodes_handler(httpd_req_t *req)
             // screen filtering and the other not.
             if (qs.ft8_filters.hide_worked_before &&
                 adif_log_contains_call_on_band(r->call, dial_hz)) continue;
-            if (qs.ft8_filters.roster_only_wanted &&
-                !award_roster_wanted(aw, qs.ft8_filters.roster_wanted)) continue;
-            if (qs.ft8_filters.incl_cq_only && strncmp(r->last_text, "CQ ", 3) != 0) continue;
+            if (!award_roster_shown(r->call, dial_hz, &rf)) continue;
+            if (qs.ft8_filters.incl_cq_only &&
+                !award_roster_calling(r->last_text, qs.ft8_filters.roster_rr73_cq)) continue;
             if (!ft8_filter_match(r->last_text, &qs.ft8_filters)) continue;
         }
 
@@ -9608,6 +9622,10 @@ static esp_err_t decodes_handler(httpd_req_t *req)
         // draws those plain too).
         if (on_cur && aw != ROSTER_UNKNOWN)
             cJSON_AddStringToObject(o, "aw", award_roster_tag_name(aw));
+        {   // LoTW upload within 183 days; absent while the list is not loaded
+            const lotw_act_t lw = lotw_act_recent(r->call);
+            if (lw != LOTW_ACT_UNKNOWN) cJSON_AddBoolToObject(o, "lw", lw == LOTW_ACT_YES);
+        }
         cJSON_AddBoolToObject(o, "pin", pin[0] && strcmp(r->call, pin) == 0);
         {
             const char *bn = adif_log_band_for_freq(dial_hz);
