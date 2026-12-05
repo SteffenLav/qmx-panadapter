@@ -113,6 +113,14 @@ static char *slurp(const char *path, size_t *n)
 int main(int argc, char **argv)
 {
     if (argc < 2) { unit(); return fails ? 1 : 0; }
+    if (!strcmp(argv[1], "--prefix")) {   /* stdin calls -> prefix DXCC, one per line */
+        char l[64];
+        while (fgets(l, sizeof l, stdin)) {
+            l[strcspn(l, "\r\n")] = 0;
+            printf("%u\n", geo_coords_dxcc_for_call(l));
+        }
+        return 0;
+    }
     unsigned flags = AWARD_CFM_DEFAULT;
     int a = 1;
     if (!strcmp(argv[a], "--eqsl")) { flags |= AWARD_CFM_EQSL; a++; }
