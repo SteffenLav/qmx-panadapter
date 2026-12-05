@@ -7505,6 +7505,9 @@ static esp_err_t settings_get_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(f, "cq_manual_pick",     c.ft8_filters.cq_manual_pick);
     cJSON_AddBoolToObject(f, "robot_en",           c.ft8_filters.robot_en);
     cJSON_AddNumberToObject(f, "robot_priority",   c.ft8_filters.robot_priority);
+    cJSON_AddBoolToObject(f, "roster_only_wanted", c.ft8_filters.roster_only_wanted);
+    cJSON_AddNumberToObject(f, "roster_wanted",    c.ft8_filters.roster_wanted);
+    cJSON_AddNumberToObject(f, "roster_band_mode", c.ft8_filters.roster_band_mode);
 
     cJSON_AddBoolToObject(root, "spots_en",          c.spots_en);
     cJSON_AddBoolToObject(root, "rbn_en",            c.rbn_en);
@@ -8414,9 +8417,14 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
         BOOLF("auto_pileup",        auto_pileup);
         BOOLF("cq_manual_pick",     cq_manual_pick);
         BOOLF("robot_en",           robot_en);
+        BOOLF("roster_only_wanted", roster_only_wanted);
         #undef BOOLF
         if (cJSON_IsNumber(it = cJSON_GetObjectItem(f, "robot_priority")))
             nf.robot_priority = (uint8_t)it->valuedouble;
+        if (cJSON_IsNumber(it = cJSON_GetObjectItem(f, "roster_wanted")))
+            nf.roster_wanted = it->valuedouble ? 1 : 0;
+        if (cJSON_IsNumber(it = cJSON_GetObjectItem(f, "roster_band_mode")))
+            nf.roster_band_mode = it->valuedouble ? 1 : 0;
         settings_set_ft8_filters(&nf);
     }
 
@@ -9513,6 +9521,10 @@ static esp_err_t decodes_handler(httpd_req_t *req)
     // Hoisted: the worked-before test is band-scoped, and the band comes from the
     // dial - not from r->last_freq, which is the station's AUDIO tone.
     const uint32_t cur_dial_hz = cat_get_frequency();
+    // Roster (#25): one bounded catch-up per request, then the per-row tag -
+    // the same award_roster_tag() the Tab5 list colours and hides by.
+    award_tick(2000);
+    const bool roster_band = qs.ft8_filters.roster_band_mode != 0;
     /* Two passes over the sorted rows: the current band first, then every
      * other band - the order the separator needs. */
     for (int pass = 0; pass < 2; pass++)
@@ -9529,6 +9541,7 @@ static esp_err_t decodes_handler(httpd_req_t *req)
          * AA1SL could not see the stations answering his CQ with only_cq set.
          * `me` is already upper-cased above for the sort. */
         const bool mentions_me = me[0] && strstr(r->last_text, me);
+        const roster_tag_t aw = award_roster_tag(r->call, dial_hz, roster_band);
         if (!is_partner && !mentions_me) {
             if (hide_cq && strncmp(r->last_text, "CQ ", 3) == 0) continue;
             // Worked before on this band, and the operator asked for them to go
@@ -9537,6 +9550,8 @@ static esp_err_t decodes_handler(httpd_req_t *req)
             // screen filtering and the other not.
             if (qs.ft8_filters.hide_worked_before &&
                 adif_log_contains_call_on_band(r->call, dial_hz)) continue;
+            if (qs.ft8_filters.roster_only_wanted &&
+                !award_roster_wanted(aw, qs.ft8_filters.roster_wanted)) continue;
             if (qs.ft8_filters.incl_cq_only && strncmp(r->last_text, "CQ ", 3) != 0) continue;
             if (!ft8_filter_match(r->last_text, &qs.ft8_filters)) continue;
         }
@@ -9588,6 +9603,11 @@ static esp_err_t decodes_handler(httpd_req_t *req)
         // new band-slot and worth working - the same rule the auto-answer
         // worked-before filter uses, so the browser cannot disagree with it.
         cJSON_AddBoolToObject(o, "wk",  dial_hz ? adif_log_contains_call_on_band(r->call, dial_hz) : false);
+        // Roster tag for the COUNTRY cell: new / band / wkd / cfm. Omitted
+        // when unknown, and for a row from the band before a hop (the Tab5
+        // draws those plain too).
+        if (on_cur && aw != ROSTER_UNKNOWN)
+            cJSON_AddStringToObject(o, "aw", award_roster_tag_name(aw));
         cJSON_AddBoolToObject(o, "pin", pin[0] && strcmp(r->call, pin) == 0);
         {
             const char *bn = adif_log_band_for_freq(dial_hz);

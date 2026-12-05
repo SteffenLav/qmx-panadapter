@@ -1763,6 +1763,7 @@
         <a href="/api/adif?date=today" class="subrow" id="adif-today-link" title="Just today's contacts, in a file named for the date - for filing each day's log separately">&#8627; Today only, dated file</a>
         <a href="#" id="adif-restore-link" title="Restore worked-station history from a previously downloaded ADIF file (or any logger's export) - merges in, skipping contacts already in the log. Handy after an erase-and-reinstall.">ADIF restore &#8593;</a>
         <a href="#" id="adif-restore-sd-link" class="subrow" title="Restore straight from the copy already on the microSD card - no computer needed. Contacts already in the log are skipped, so this is safe to press twice.">&#8627; Restore from SD card</a>
+        <a href="#" id="award-ref-link" title="Load your LoTW QSL report, or a Wavelog / logger ADIF export, so the decode list can show which DXCC entities are new, worked or confirmed. Only the entity table is kept on the Tab5, not the file.">DXCC confirmations &#8593;</a>
         <a href="#" id="qrz-link">QRZ upload &#8593;</a>
         <a href="#" id="qrz-creds-link" class="subrow" style="display:none" title="Replace the stored QRZ Logbook API key - after a new key is issued, or if it was typed wrongly the first time.">&#8627; Change QRZ API key</a>
         <a href="#" id="eqsl-link">eQSL upload &#8593;</a>
@@ -1917,6 +1918,7 @@
     <button type="button" class="bot-btn" id="help-btn" title="Guidance and the full user manual - served by the Tab5 itself, no internet needed">Help &#63;</button>
     <input type="file" id="cfg-up-file" accept=".txt,text/plain" style="display:none">
     <input type="file" id="adif-restore-file" accept=".adi,.adif,text/plain" style="display:none">
+    <input type="file" id="award-ref-file" accept=".adi,.adif,text/plain" style="display:none">
   </div>
 
   <!-- Antenna Tune live readout. Filled by tuneAntSync() from /api/status's
@@ -3568,6 +3570,46 @@ function adifImportMessage(j) {
       alert(adifImportMessage(await r.json()));
     } catch (err) {
       alert("ADIF restore failed: " + err);
+    } finally {
+      link.textContent = prev;
+      file.value = "";
+      resumeWs();
+    }
+  });
+})();
+
+/* DXCC confirmations (issue 25, Dan AD8LV): the LoTW QSL report or a logger
+   export becomes the reference the roster colours the COUNTRY cell from. The
+   device parses it in 8 KB pieces and keeps only the 4.8 KB entity table, so
+   the file is sent as-is (body: the File, not its text) and is never stored.
+   A failed upload leaves the previous reference in place. */
+(function () {
+  const link = document.getElementById("award-ref-link");
+  const file = document.getElementById("award-ref-file");
+  if (!link || !file) return;
+  link.addEventListener("click", function (e) { e.preventDefault(); file.click(); });
+  file.addEventListener("change", async function () {
+    const f = file.files[0];
+    if (!f) return;
+    const eqsl = confirm(
+      'Load DXCC confirmations from "' + f.name + '"?\n\n' +
+      "A LoTW confirmation always counts as confirmed.\n\n" +
+      "OK - also count eQSL confirmations.\n" +
+      "Cancel - LoTW (and paper QSL) only, as DXCC itself does.");
+    const prev = link.textContent;
+    link.textContent = "DXCC …";
+    pauseWs();
+    try {
+      const r = await fetch("/api/award/import" + (eqsl ? "?eqsl=1" : ""),
+        { method: "POST", headers: { "Content-Type": "text/plain" }, body: f });
+      const j = await r.json();
+      if (!j.ok) { alert("DXCC confirmations not loaded:\n" + j.error); return; }
+      alert("DXCC confirmations loaded from " + j.records + " QSOs.\n\n" +
+            "Entities worked: " + j.ref_worked + ", confirmed: " + j.ref_confirmed + ".\n" +
+            (j.no_entity ? j.no_entity + " QSOs had no DXCC entity and were not counted.\n" : "") +
+            "Your own Tab5 log is added on top of this.");
+    } catch (err) {
+      alert("DXCC confirmations upload failed: " + err);
     } finally {
       link.textContent = prev;
       file.value = "";
@@ -5282,6 +5324,15 @@ const SET_FIELDS = [
      "Decode before the slot ends so a reply can go out in the very next slot"],
   ["FT8 filters", "filters.robot_priority", "sel", "Robot picks", "",
      [["0","Strongest signal"],["1","Weakest signal"],["2","Most distant"]]],
+  /* Roster, issue 25 (Dan AD8LV). The COUNTRY cell is coloured on both
+     screens whether or not these are set; they only choose what counts and
+     what is hidden. Same three settings as the Tab5's Filters panel. */
+  ["FT8 filters", "filters.roster_only_wanted", "bool", "Only wanted entities",
+   "Hide every station whose DXCC entity you do not need. Wanted is set below. A station whose entity cannot be found is never hidden, and neither is the one you are working or anyone calling you. Load your LoTW report under QSO Logs - DXCC confirmations"],
+  ["FT8 filters", "filters.roster_wanted", "sel", "Wanted", "",
+     [["0","New entity"],["1","Not confirmed"]]],
+  ["FT8 filters", "filters.roster_band_mode", "sel", "Count", "Mixed: an entity counts once, on any band. This band: per band, so an entity worked only on 40 m is new on 20 m",
+     [["0","Mixed"],["1","This band"]]],
 
   /* Fox/Hound and simulation mode were both already accepted by /api/settings -
      they were reachable with curl and invisible in the browser, which is the worst
@@ -7004,8 +7055,14 @@ function decRenderTable() {
              : (r.pin ? "color:#ffc864;"
              : (r.wk  ? "color:#6a7580;"
              : (r.cq  ? "color:#8fe0a0;" : "")));
+    /* Roster (#25): ONLY the COUNTRY cell carries the DXCC state, as on the
+       Tab5, so the row colours above keep their meaning. `aw` comes from the
+       device's award_roster_tag() - the one function both lists use. */
+    const AW = { new: "background:#C040C0;color:#fff;", band: "color:#FFA040;",
+                 wkd: "color:#fff;", cfm: "color:#666;" };
     return "<tr data-call='" + r.call.replace(/[^A-Za-z0-9/]/g, "") + "' style='cursor:pointer;" + bg + fg + "'>" + DEC_COLS.map(c =>
-      '<td style="border-bottom:1px solid #222;padding:3px 6px;white-space:nowrap">'
+      '<td style="border-bottom:1px solid #222;padding:3px 6px;white-space:nowrap;'
+      + (c[0] === "cty" && AW[r.aw] ? AW[r.aw] : "") + '">'
       + String(decFmt(c[0], r)).replace(/[&<>]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[m]))
       + "</td>").join("") + "</tr>";
   };

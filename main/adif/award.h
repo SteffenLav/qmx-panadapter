@@ -28,6 +28,26 @@ int award_band_for_hz(uint32_t hz);
 // the roster is on screen. *dxcc_out (may be NULL) = entity, 0 if unknown.
 award_state_t award_state_for_call(const char *call, int band, uint16_t *dxcc_out);
 
+// The roster tag for one decode row - ONE function for the Tab5 list and the
+// web list, so the two screens cannot disagree about a station.
+// band_mode false = Mixed. dial_hz = the band the row was HEARD on; 0 = unknown,
+// which falls back to Mixed.
+typedef enum {
+    ROSTER_UNKNOWN = 0,     // no entity for the call: never judged, never hidden
+    ROSTER_NEW_ENTITY,      // entity never worked on any band
+    ROSTER_NEW_BAND,        // worked, but not on this band (band mode only)
+    ROSTER_WORKED,          // worked, not confirmed (on this band in band mode)
+    ROSTER_CONFIRMED,
+} roster_tag_t;
+// Does NOT advance the OWN table: call award_tick() once per redraw first.
+// Returns ROSTER_UNKNOWN until the OWN table has caught up with the log.
+roster_tag_t award_roster_tag(const char *call, uint32_t dial_hz, bool band_mode);
+// wanted: 0 = new entity / new band, 1 = anything not confirmed.
+// UNKNOWN is always wanted: a station we cannot place is never hidden.
+bool award_roster_wanted(roster_tag_t t, uint8_t wanted);
+// "new", "band", "wkd", "cfm" or "" - the web list's field value.
+const char *award_roster_tag_name(roster_tag_t t);
+
 typedef struct {
     bool     own_ready;        // OWN caught up with the log
     int      own_pairs;        // pairs folded into OWN so far

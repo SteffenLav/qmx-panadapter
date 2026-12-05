@@ -165,6 +165,53 @@ award_state_t award_state_for_call(const char *call, int band, uint16_t *dxcc_ou
     return a > b ? a : b;   // enum order: UNKNOWN < NEW < WORKED < CONFIRMED
 }
 
+roster_tag_t award_roster_tag(const char *call, uint32_t dial_hz, bool band_mode)
+{
+    // No award_tick() here: this runs once per ROW, and 2 ms x 20 rows was
+    // 40 ms of core 0 per redraw. The list calls award_tick() once per redraw.
+    if (!call || !call[0] || !s_own) return ROSTER_UNKNOWN;
+    // Until OWN has caught up with the log, a worked entity can still read as
+    // NEW. Say nothing rather than paint a false "new entity".
+    lock();
+    bool ready = s_own_ready;
+    unlock();
+    if (!ready) return ROSTER_UNKNOWN;
+    uint16_t dx = geo_coords_dxcc_for_call(call);
+    if (!dx) return ROSTER_UNKNOWN;
+    int band = band_mode ? award_band_for_hz(dial_hz) : AWARD_BAND_ANY;
+    lock();
+    award_state_t ma = award_idx_state(s_own, dx, AWARD_BAND_ANY);
+    award_state_t mb = s_ref_loaded ? award_idx_state(s_ref, dx, AWARD_BAND_ANY) : AWARD_NEW;
+    award_state_t m  = ma > mb ? ma : mb;
+    award_state_t b  = m;
+    if (band != AWARD_BAND_ANY) {
+        award_state_t ba = award_idx_state(s_own, dx, band);
+        award_state_t bb = s_ref_loaded ? award_idx_state(s_ref, dx, band) : AWARD_NEW;
+        b = ba > bb ? ba : bb;
+    }
+    unlock();
+    if (m == AWARD_NEW) return ROSTER_NEW_ENTITY;
+    if (b == AWARD_NEW) return ROSTER_NEW_BAND;
+    return b == AWARD_CONFIRMED ? ROSTER_CONFIRMED : ROSTER_WORKED;
+}
+
+bool award_roster_wanted(roster_tag_t t, uint8_t wanted)
+{
+    switch (t) {
+    case ROSTER_UNKNOWN:
+    case ROSTER_NEW_ENTITY:
+    case ROSTER_NEW_BAND:  return true;
+    case ROSTER_WORKED:    return wanted == 1;
+    default:               return false;
+    }
+}
+
+const char *award_roster_tag_name(roster_tag_t t)
+{
+    static const char *const N[] = {"", "new", "band", "wkd", "cfm"};
+    return (t >= 0 && t <= ROSTER_CONFIRMED) ? N[t] : "";
+}
+
 void award_summary(int band, award_summary_t *out)
 {
     memset(out, 0, sizeof *out);

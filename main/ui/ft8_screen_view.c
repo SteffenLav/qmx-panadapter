@@ -49,6 +49,7 @@
 #include "ft8_tx_modal.h"
 #include "identity_config.h"
 #include "adif/adif_log.h"
+#include "adif/award.h"     // roster: DXCC worked/confirmed tag per row (#25)
 #include "adif_view_modal.h"
 #include "net/webserver_ws.h"  // webserver_ws_set_paused() - pause spectrum stream off Panadapter
 #include "band_hop_picker.h"   // FT8/FT4 band hopping picker, shared with WSPR
@@ -210,6 +211,7 @@ typedef struct {
     int16_t prev_snr_db;
     int8_t  prev_color;          /* -1=unset 0=other 1=CQ/green 2=self/red */
     int8_t  prev_slot_parity;    /* -1=unset 0=odd 1=even */
+    int8_t  prev_aw;             /* -1=unset, else roster_tag_t of the COUNTRY colour */
     /* Band hopping: what this row IS. A separator and an other-band row are
      * shown, never acted on - row_activate_ex() checks this first. */
     int8_t  kind;                /* ROW_STATION / ROW_SEPARATOR / ROW_OTHER_BAND */
@@ -220,6 +222,7 @@ typedef struct {
 #define ROW_OTHER_BAND  2
 
 static lv_obj_t *s_container   = NULL;
+static bool      s_roster_band_mode = false;   /* qs.ft8_filters.roster_band_mode, per repaint */
 static lv_obj_t *s_left_pane   = NULL;
 static lv_obj_t *s_right_pane  = NULL;
 
@@ -1062,6 +1065,7 @@ static void build_row(int i)
     r->prev_snr_db       = -127;
     r->prev_color        = -1;
     r->prev_slot_parity  = -1;
+    r->prev_aw           = -1;
 }
 
 /* "20m" for a dial, "" outside every band. adif's table says "20M". */
@@ -1089,8 +1093,10 @@ static void separator_row(int i, const char *text)
         lv_label_set_text(r->l_slot, "");
         lv_obj_set_style_bg_opa(r->l_call, LV_OPA_TRANSP, 0);
         lv_obj_set_style_bg_opa(r->l_msg,  LV_OPA_TRANSP, 0);
+        lv_obj_set_style_bg_opa(r->l_country, LV_OPA_TRANSP, 0);
         lv_obj_set_style_text_color(r->l_msg, lv_color_hex(0x9A9A9A), 0);
         r->prev_color = -1;
+        r->prev_aw = -1;
     }
     set_text_if_changed(r->l_call,    r->prev_call,    sizeof(r->prev_call),    "");
     set_text_if_changed(r->l_msg,     r->prev_msg,     sizeof(r->prev_msg),     text);
@@ -1246,6 +1252,31 @@ static void update_row(int i, const ft8_call_t *src)
     set_text_if_changed(r->l_km,      r->prev_km,      sizeof(r->prev_km),      b_km);
     set_text_if_changed(r->l_age,     r->prev_age,     sizeof(r->prev_age),     b_age);
 
+    /* Roster (#25, Dan AD8LV): ONLY the COUNTRY cell carries the DXCC state,
+     * so the CALL/MESSAGE colours above keep their meaning. Magenta fill = new
+     * entity, orange = new on this band (band mode), white = worked, dim grey
+     * = confirmed. UNKNOWN (no entity, OWN index not caught up, or a row from
+     * the band before a hop) keeps the plain secondary colour. The tag comes
+     * from award_roster_tag(), the same function the web list uses. */
+    {
+        roster_tag_t aw = other_band ? ROSTER_UNKNOWN
+                        : award_roster_tag(src->call,
+                              src->dial_hz ? src->dial_hz : cat_get_frequency(),
+                              s_roster_band_mode);
+        if ((int8_t)aw != r->prev_aw) {
+            r->prev_aw = (int8_t)aw;
+            lv_color_t tc = (aw == ROSTER_NEW_ENTITY) ? lv_color_white()
+                          : (aw == ROSTER_NEW_BAND)   ? lv_color_hex(0xFFA040)
+                          : (aw == ROSTER_WORKED)     ? lv_color_white()
+                          : (aw == ROSTER_CONFIRMED)  ? lv_color_hex(0x666666)
+                          :                             lv_color_hex(UI_COLOR_TEXT_SECONDARY);
+            lv_obj_set_style_text_color(r->l_country, tc, 0);
+            lv_obj_set_style_bg_color(r->l_country, lv_color_hex(0xC040C0), 0);
+            lv_obj_set_style_bg_opa(r->l_country,
+                aw == ROSTER_NEW_ENTITY ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        }
+    }
+
     /* Colour scheme: AMBER=actively working now, RED=own call heard,
        GREY=worked before, GREEN=CQ, WHITE=other */
     {
@@ -1387,6 +1418,14 @@ static void rebuild_list(void)
     bool     hide_wb      = qs.ft8_filters.hide_worked_before;
     uint32_t hide_wb_freq = hide_wb ? cat_get_frequency() : 0;
 
+    // Roster (#25): one bounded catch-up of the DXCC index per repaint, never
+    // one per row. Then "Only wanted entities" hides by the same tag that
+    // colours the COUNTRY cell.
+    award_tick(2000);
+    s_roster_band_mode = qs.ft8_filters.roster_band_mode != 0;
+    bool     only_wanted  = qs.ft8_filters.roster_only_wanted;
+    uint32_t wanted_freq  = only_wanted ? cat_get_frequency() : 0;
+
     // Also hide stations whose last decode landed on OUR TX parity while the
     // CQ run is active: we transmit over every slot we could hear them in, so
     // they can't be worked right now - and since the parity-aging pause
@@ -1457,6 +1496,10 @@ static void rebuild_list(void)
              * operator who leaves this off still sees. */
             if (hide_wb && adif_log_contains_call_on_band(snap[i].call,
                                snap[i].dial_hz ? snap[i].dial_hz : hide_wb_freq)) continue;
+            if (only_wanted && !award_roster_wanted(
+                    award_roster_tag(snap[i].call, snap[i].dial_hz ? snap[i].dial_hz : wanted_freq,
+                                     s_roster_band_mode),
+                    qs.ft8_filters.roster_wanted)) continue;
             if (cq_hide_our_parity) {
                 // Same nearest-slot parity rounding as the per-row E/O indicator.
                 int64_t sidx = ((int64_t)snap[i].last_utc * 1000 + cq_per_ms / 2) / cq_per_ms;

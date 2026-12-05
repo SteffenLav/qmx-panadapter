@@ -303,6 +303,12 @@ typedef struct {
      * Auto-work-pileup keep moving on: they chose the target off a list.
      * Appended - an old NVS blob reads back 0 (off). */
     bool    keep_calling_busy;
+    /* --- DXCC roster (issue 25, Dan AD8LV) - appended; an old NVS blob reads
+     * back 0: show everyone, wanted = new entity, count Mixed. The COUNTRY
+     * cell's colour is unconditional (award.c); these only filter the list. */
+    bool    roster_only_wanted;  // display only: hide rows whose entity is not wanted
+    uint8_t roster_wanted;       // 0 = new entity (or new band in band mode), 1 = not confirmed
+    uint8_t roster_band_mode;    // 0 = Mixed (any band), 1 = the band the row was heard on
 } ft8_filters_t;
 
 // Power calibration ("Calibrate Power" WSPR-drawer button, main/ui/
