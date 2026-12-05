@@ -12351,6 +12351,12 @@ static int     s_cw_hist_cur;
 static int64_t s_cw_hist_roll_us;
 static int     s_cw_hist_sig = INT32_MIN;
 static int64_t s_cw_wait_until_us;    /* 0 = not waiting */
+/* A press that could not take the display lock, handed to the spectrum push,
+ * which holds it. Set by any task, consumed in ui_push_spectrum(). A flag and
+ * not a direct write of s_cw_wait_until_us: that is 64 bits on a 32-bit core,
+ * so a reader could see half of it. */
+static volatile uint8_t s_cw_tune_req;
+static volatile uint8_t s_sb_tune_req;
 
 const char *ui_cw_tune_reason(ui_cw_tune_t r)
 {
@@ -12361,7 +12367,6 @@ const char *ui_cw_tune_reason(ui_cw_tune_t r)
     case UI_CW_TUNE_NO_SPECTRUM: return "no spectrum yet";
     case UI_CW_TUNE_NO_SIGNAL:   return "no signal within 400 Hz";
     case UI_CW_TUNE_LISTENING:   return "listening for a signal";
-    case UI_CW_TUNE_BUSY:        return "display busy - press again";
     }
     return "?";
 }
@@ -12504,11 +12509,20 @@ ui_cw_tune_t ui_cw_tune_to_peak(int32_t *moved_hz)
     /* ⛔ A LOCK TIMEOUT IS NOT "NO SPECTRUM" (2026-11-15). The operator got
      * "no spectrum yet" with a full spectrum on screen. The 'status' task
      * holds the display lock 80-110 ms many times a minute (capture: "display
-     * lock held 99 ms by 'status'"), and this waited 50 ms. Wait 300 ms, and
-     * if it is still taken, say so. */
-    if (!display_lock(300)) {
-        ESP_LOGW(TAG, "CW tune: display lock busy for 300 ms");
-        return UI_CW_TUNE_BUSY;
+     * lock held 99 ms by 'status'"), and this waited 50 ms.
+     *
+     * ⛔ AND IT IS NOT "PRESS AGAIN" EITHER (2026-12-05). The fix above
+     * waited 300 ms and answered "display busy - press again". On a loaded
+     * panadapter (idle0 0 %, frames to 469 ms) every web press got that
+     * answer and the browser Tune never worked; the Tab5 press runs on the
+     * LVGL task and was not affected. Same class as the web zoom (#34). Now
+     * a press that cannot take the lock is handed to the spectrum push, which
+     * holds it every frame: cw_tune_tick() then tries at once and reports
+     * through tune_outcome(), exactly as a press that found no signal. */
+    if (!display_lock(100)) {
+        s_cw_tune_req = 1;
+        ESP_LOGI(TAG, "CW tune: display busy - handed to the spectrum push");
+        return UI_CW_TUNE_LISTENING;
     }
     ui_cw_tune_t r = cw_tune_attempt(moved_hz);
     if (r == UI_CW_TUNE_NO_SIGNAL) {
@@ -12776,7 +12790,13 @@ ui_sb_tune_t ui_sb_tune_start(void)
 {
     if (!sb_mode_now(NULL))  { s_sb_wait_until_us = 0; return UI_SB_TUNE_NOT_SSB; }
     if (!s_last_qmx_freq_hz) return UI_SB_TUNE_NO_FREQ;
-    if (!display_lock(50))   return UI_SB_TUNE_NO_SPECTRUM;
+    /* A lock timeout used to answer NO_SPECTRUM: the wrong reason, and the
+     * same dead browser press as CW-Tune. Handed over the same way. */
+    if (!display_lock(100)) {
+        s_sb_tune_req = 1;
+        ESP_LOGI(TAG, "SSB tune: display busy - handed to the spectrum push");
+        return UI_SB_TUNE_LISTENING;
+    }
     /* Arm a fresh window. A second press restarts it rather than adding to the
      * previous vote - the dial may have moved between the two, and a vote that
      * spans a retune is counting two different windows of the band. */
@@ -12836,9 +12856,19 @@ void ui_push_spectrum(const float *bins, int n_bins)
         int64_t cw_now = esp_timer_get_time();
         if (strstr(s_current_mode, "CW")) {
             cw_hist_update(bins, n_bins, cw_now);
+            if (__atomic_exchange_n(&s_cw_tune_req, 0, __ATOMIC_ACQ_REL))
+                s_cw_wait_until_us = cw_now + CW_TUNE_WAIT_US;
             cw_tune_tick(cw_now);
         } else {
+            s_cw_tune_req   = 0;
             s_cw_hist_ready = false;
+        }
+        if (__atomic_exchange_n(&s_sb_tune_req, 0, __ATOMIC_ACQ_REL) && sb_mode_now(NULL)) {
+            /* Same arming as ui_sb_tune_start(). */
+            s_sb_slots  = 0;
+            s_sb_frames = 0;
+            s_sb_acc    = 0;
+            s_sb_wait_until_us = cw_now + SB_WINDOW_US;
         }
         /* T90, and it costs nothing unless a press is listening: no history is
          * kept, and a frame is only estimated while the 4 s window is open. */
