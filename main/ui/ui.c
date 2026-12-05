@@ -3230,6 +3230,9 @@ static bool      s_touch_on_bandplan   = false;
  * button and strays sideways mid-hold still cannot wake the spectrum. */
 static bool      s_touch_on_cw_pane    = false;
 static bool      s_bp_dragging         = false;
+/* This press landed in the #218 overshoot guard (strip bottom, over the
+ * update label): it may still DRAG the slider, but a plain tap does not tune. */
+static bool      s_bp_tap_guarded      = false;
 /* Where the visible-span window will BE once the drag is committed. Held for
  * the duration of the drag so update_bandplan_strip() draws the box at its
  * landing place rather than where the still display would put it - the two
@@ -15185,9 +15188,20 @@ static void touch_event_cb(lv_event_t *e)
             // everywhere else, and a drag started outside the range still works
             // across it.
             const int BP_OVERSHOOT_PX = BANDPLAN_H;
-            if ((int)p.y >= (int)ba.y2 - BP_OVERSHOOT_PX && update_line_hit((int)p.x)) {
-                return;                 // a miss aimed at the bar below, not a tune
-            }
+            /* ⛔ The guard refuses the TAP, never the GRAB (operator, 2026-12-05:
+             * "as long as the mouse is within the slider anywhere it should
+             * firmly grab it"). It used to `return` here, which refused the
+             * whole press - and since s_touch_on_bandplan was then never set,
+             * the same touch's PRESSING/RELEASED fell into the SPECTRUM path
+             * below: the cyan cursor, and a retune to the waterfall x on lift.
+             * Measured with a mouse: 6 of 6 drags on the drawn strip at x 272-329
+             * logged "RELEASED tune" and never moved the window. The update
+             * label covers x ~226-554, which is exactly where the slider sits
+             * on 20 m Digi. A drag is deliberate and cannot be a miss aimed at
+             * the bar, so only the release-without-drag is dropped. */
+            s_bp_tap_guarded = (int)p.y >= (int)ba.y2 - BP_OVERSHOOT_PX && update_line_hit((int)p.x);
+        } else {
+            s_bp_tap_guarded = false;
         }
         s_touch_on_bandplan = true;
         s_bp_dragging = false;
@@ -15415,7 +15429,7 @@ static void touch_event_cb(lv_event_t *e)
             // A plain tap (never exceeded the drag threshold): jump straight
             // to the tapped position in the band, same "tap anywhere to go
             // there" feel as the spectrum's own tap-to-tune.
-            else if (s_bp_drag_band_hi > s_bp_drag_band_lo) {
+            else if (s_bp_drag_band_hi > s_bp_drag_band_lo && !s_bp_tap_guarded) {
                 // Use the clean touch-DOWN x, not the release x: touch controllers
                 // report a small coordinate jump at lift-off, which nudged the
                 // frequency right as the finger left the glass (same fix as the
@@ -15462,6 +15476,15 @@ static void touch_event_cb(lv_event_t *e)
             return;
         }
         return;  // any other event code while a bandplan touch session is active: ignore
+    }
+    /* A press on the strip or its catcher that did not open a band-plan
+     * session (refused above, or swallowed by the multitouch lockout) must not
+     * fall through to the spectrum code below - that path draws the cyan tune
+     * cursor and retunes on release. Its own branch is the only owner of these
+     * two objects. */
+    {
+        lv_obj_t *tg = lv_event_get_target(e);
+        if (tg == s_bandplan_obj || tg == s_bp_catch) return;
     }
 
     if (code == LV_EVENT_PRESSED) {
