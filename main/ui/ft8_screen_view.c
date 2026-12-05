@@ -290,7 +290,7 @@ static lv_obj_t *s_lbl_pause           = NULL;  // its label - text changes Paus
 // the TX tone button.
 static lv_obj_t *s_btn_parity   = NULL;
 static lv_obj_t *s_lbl_parity   = NULL;
-static lv_obj_t *s_btn_filter   = NULL;  // "Filter" button — opens exclude-prefix modal
+static lv_obj_t *s_btn_filter   = NULL;  // "Options" button (was "Filter") - opens ft8_filter_modal
 static lv_obj_t *s_btn_adif     = NULL;  // "ADIF-log" button - swaps to "Pileup" when ft8_pileup_count() > 0
 /* TXCQ period lives in settings (ft8_cq_parity: -1 any, 0 even, 1 odd), saved
  * across reboot since 2026-11-26. No copy here: the button, the web page and

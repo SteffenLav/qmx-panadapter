@@ -42,6 +42,7 @@ idf_component_register(
         "ui/ft8_tx_modal.c"
         "ui/ft8_cq_modal.c"
         "ui/ft8_filter_modal.c"
+        "ui/ft8_roster_modal.c"
         "ui/js8_text_modal.c"
         "ui/js8_macro_modal.c"
         "ui/webradio_modal.c"
