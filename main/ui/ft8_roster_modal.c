@@ -135,13 +135,28 @@ static void cancel_cb(lv_event_t *e)
     close_modal();
 }
 
+/* Layout (operator 2026-12-06: "crammed drop downs and boxes + Save Cancel
+ * far away from the rest"), the same treatment as the Options window:
+ *   left column   six rows at a 68 px pitch (was 54). Dropdown rows are
+ *                 50 px tall, so 54 left 4 px between the two dropdowns;
+ *                 68 leaves 18. No font is reduced.
+ *   right column  the summary on top, then Save | Cancel beside the last two
+ *                 rows, as tall as those two rows - next to the controls,
+ *                 not in the far corner.
+ * ROW_Y is a checkbox's top edge; a dropdown row is centred on the same
+ * line (50 px dropdown vs the 31 px box: -9). */
+#define RW_ROW_Y(r)  (56 + (r) * 68)
+#define RW_LBL_X     43      /* where ft8_modal_labeled_checkbox puts its text */
+#define RW_DD_X      180     /* "Wanted:" is 104.2 px at montserrat_24 */
+#define RW_RIGHT_X   480
+#define RW_RIGHT_W   380     /* 860 content width - RW_RIGHT_X */
+
 static lv_obj_t *make_dropdown(lv_obj_t *panel, const char *label, const char *opts, int y)
 {
-    const int DX = 140;   // "Wanted:" 104.2 px + gap
     lv_obj_t *dd = lv_dropdown_create(panel);
     lv_dropdown_set_options(dd, opts);
     lv_obj_set_width(dd, 260);
-    lv_obj_align(dd, LV_ALIGN_TOP_LEFT, DX, y);
+    lv_obj_align(dd, LV_ALIGN_TOP_LEFT, RW_DD_X, y - 9);
     lv_obj_set_style_text_font(dd, &lv_font_montserrat_24, 0);
     lv_obj_set_style_bg_color(dd, lv_color_hex(UI_COLOR_KEY_BG), 0);
     lv_obj_set_style_border_color(dd, lv_color_hex(UI_COLOR_BORDER), 0);
@@ -152,15 +167,18 @@ static lv_obj_t *make_dropdown(lv_obj_t *panel, const char *label, const char *o
     lv_label_set_text(l, label);
     lv_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
-    lv_obj_align_to(l, dd, LV_ALIGN_OUT_LEFT_MID, -12, 0);
+    // Left-aligned with the checkbox labels, centred on the dropdown.
+    lv_obj_align_to(l, dd, LV_ALIGN_OUT_LEFT_MID, 0, 0);
+    lv_obj_set_x(l, RW_LBL_X);
     return dd;
 }
 
-static lv_obj_t *make_button(lv_obj_t *panel, const char *text, uint32_t col, lv_event_cb_t cb, int x_from_right)
+static lv_obj_t *make_button(lv_obj_t *panel, const char *text, uint32_t col, lv_event_cb_t cb,
+                             int x, int y, int w, int h)
 {
     lv_obj_t *b = lv_btn_create(panel);
-    lv_obj_set_size(b, 180, 64);
-    lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -x_from_right, 0);
+    lv_obj_set_size(b, w, h);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, x, y);
     lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
     lv_obj_set_style_radius(b, 8, 0);
     lv_obj_set_style_border_width(b, 0, 0);
@@ -169,7 +187,7 @@ static lv_obj_t *make_button(lv_obj_t *panel, const char *text, uint32_t col, lv
     lv_obj_t *l = lv_label_create(b);
     lv_label_set_text(l, text);
     lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_32, 0);
     lv_obj_center(l);
     return b;
 }
@@ -189,7 +207,7 @@ static void build(void)
     lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t *panel = lv_obj_create(s_modal);
-    lv_obj_set_size(panel, 900, 500);
+    lv_obj_set_size(panel, 900, 480);   // last row ends at 427 + 2x20 pad + 2x2 border
     lv_obj_center(panel);
     lv_obj_set_style_bg_color(panel, lv_color_hex(0x1c2128), 0);
     lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
@@ -206,27 +224,32 @@ static void build(void)
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_obj_t *l;
-    s_cb_only = ft8_modal_labeled_checkbox(panel, "Only wanted entities", 4, 54, &l);
+    s_cb_only = ft8_modal_labeled_checkbox(panel, "Only wanted entities", 4, RW_ROW_Y(0), &l);
     lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
-    s_dd_wanted = make_dropdown(panel, "Wanted:", "New entity\nNot confirmed", 108);
-    s_dd_count  = make_dropdown(panel, "Count:",  "Mixed bands\nThis band",    162);
-    s_cb_new  = ft8_modal_labeled_checkbox(panel, "Also new calls", 4, 216, &l);
+    s_dd_wanted = make_dropdown(panel, "Wanted:", "New entity\nNot confirmed", RW_ROW_Y(1));
+    s_dd_count  = make_dropdown(panel, "Count:",  "Mixed bands\nThis band",    RW_ROW_Y(2));
+    s_cb_new  = ft8_modal_labeled_checkbox(panel, "Also new calls", 4, RW_ROW_Y(3), &l);
     lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
-    s_cb_lotw = ft8_modal_labeled_checkbox(panel, "LoTW users only", 4, 270, &l);
+    s_cb_lotw = ft8_modal_labeled_checkbox(panel, "LoTW users only", 4, RW_ROW_Y(4), &l);
     lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
     lv_obj_add_event_cb(s_cb_lotw, changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    s_cb_rr73 = ft8_modal_labeled_checkbox(panel, "RR73 counts as CQ", 4, 324, &l);
+    s_cb_rr73 = ft8_modal_labeled_checkbox(panel, "RR73 counts as CQ", 4, RW_ROW_Y(5), &l);
     lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
     s_lbl_sum = lv_label_create(panel);
-    lv_obj_set_width(s_lbl_sum, 340);
+    lv_obj_set_width(s_lbl_sum, RW_RIGHT_W);
     lv_obj_set_style_text_font(s_lbl_sum, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(s_lbl_sum, lv_color_hex(UI_COLOR_TEXT_MUTED), 0);
-    lv_obj_align(s_lbl_sum, LV_ALIGN_TOP_LEFT, 480, 54);
+    lv_obj_align(s_lbl_sum, LV_ALIGN_TOP_LEFT, RW_RIGHT_X, RW_ROW_Y(0));
     lv_label_set_text(s_lbl_sum, "");
 
-    lv_obj_t *save   = make_button(panel, "Save",   0x2e8b3a, save_cb,   200);
-    lv_obj_t *cancel = make_button(panel, "Cancel", 0x962020, cancel_cb, 0);
+    // Save | Cancel span the LoTW and RR73 rows, measured from the widgets.
+    lv_obj_update_layout(panel);
+    const int by = lv_obj_get_y(s_cb_lotw);
+    const int bh = lv_obj_get_y(s_cb_rr73) + lv_obj_get_height(s_cb_rr73) - by;
+    const int bw = (RW_RIGHT_W - 16) / 2;
+    lv_obj_t *save   = make_button(panel, "Save",   0x2e8b3a, save_cb,   RW_RIGHT_X,           by, bw, bh);
+    lv_obj_t *cancel = make_button(panel, "Cancel", 0x962020, cancel_cb, RW_RIGHT_X + bw + 16, by, bw, bh);
     ui_kbd_set_buttons(save, cancel);
 }
 
