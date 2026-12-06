@@ -824,6 +824,11 @@ static SemaphoreHandle_t s_wf_mtx;
 static volatile bool s_run;
 static TaskHandle_t  s_task;
 static TaskHandle_t  s_tx_sched_task;   /* arms the burst on the UTC grid */
+/* The cycle index (ms / WSPR_CYCLE_MS) the TX schedule task has finished
+ * deciding - armed, held or not a TX cycle. The slot loop waits for it before
+ * it reads the TX state; see the stand-down there. 32 bits so the write is one
+ * store: the index is ~1.5e7 and fits. */
+static volatile int32_t s_sched_decided_cyc = -1;
 /* ONE BUFFER PER WRITER. Capture and decode are separate tasks now and both
  * report progress; sharing a single static would tear the string. Composed on
  * read instead, which also makes the parallelism visible - "cap 45/120 | dec
@@ -2372,6 +2377,9 @@ static void wspr_tx_sched_task(void *arg)
                 s_first_tx_forced = false;
             }
             }
+            /* Published LAST, after wspr_tx_arm() has returned, so a reader
+             * that sees this cycle also sees the ARMED state it produced. */
+            s_sched_decided_cyc = (int32_t)cyc;
         }
 
         vTaskDelay(pdMS_TO_TICKS(50));
@@ -2680,13 +2688,39 @@ static void wspr_rx_task(void *arg)
          * the rule it encodes is why that task exists rather than a simpler
          * "arm one cycle ahead". What remains here is the consequence: the
          * receiver stand-down reads the burst that task armed, so it has to
-         * come after it in time - which it does, because this loop does not
-         * reach the boundary until well over a second past it.
+         * come after it in time.
+         *
+         * ⛔ "IT DOES, BECAUSE THIS LOOP ARRIVES WELL OVER A SECOND LATE" WAS
+         * FALSE, and it captured and decoded our own burst for it. After a
+         * capture the loop arrives at +1.4 s, but after a STAND-DOWN it leaves
+         * the wait when the burst ends (~110.6 s) and reaches the next
+         * boundary at +0 ms. That is the 2nd burst of every 2-tx group, which
+         * the schedule task arms at +16..+54 ms - after this loop has read
+         * IDLE and started capturing. The radio's TX loopback was in the
+         * window and decoded at the next boundary. Bryan N0LUF 2026-12-06:
+         * "slot loop arrived at +0 ms", "capturing (armed +8 ms)", "TX armed
+         * for THIS cycle at +50 ms", then "DECODED 'N0LUF' 'DM78' 27 dBm" -
+         * 17 of ~29 such bursts in his log, and a self-spot to wsprnet.
+         *
+         * So the order is now enforced, not assumed: wait until that task has
+         * decided THIS cycle. It decides every cycle the page runs, TX or not,
+         * so this costs nothing on a capture cycle (decided at ~+50 ms, we
+         * arrive at +1.4 s) and at most ~50 ms after a stand-down. The time
+         * limit covers a cycle it missed: past WSPR_TX_START_OFFSET_MS it can
+         * no longer arm for this cycle (it skips instead - see its "TX slot
+         * missed" guard), so the state read after the limit is final.
          *
          * Getting this backwards is invisible in simulation - the sim
-         * synthesizes its window instead of capturing, so nothing clashes -
-         * and live would have spent 120 s capturing our own 110 s
-         * transmission. */
+         * synthesizes its window instead of capturing, so nothing clashes. */
+        while (s_run && s_sched_decided_cyc != (int32_t)last_cycle_idx &&
+               now_ms() / WSPR_CYCLE_MS == last_cycle_idx &&
+               now_ms() % WSPR_CYCLE_MS < WSPR_TX_START_OFFSET_MS + 500) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+        if (s_sched_decided_cyc != (int32_t)last_cycle_idx)
+            ESP_LOGW(TAG, "cycle %lld: TX schedule had not decided this cycle by "
+                          "+%lld ms - reading the TX state anyway",
+                     (long long)cycle_utc, (long long)(now_ms() % WSPR_CYCLE_MS));
         char txtext[64];
 
         /* A burst still running from the previous cycle owns the radio, and so
@@ -2858,8 +2892,20 @@ static void wspr_rx_task(void *arg)
         ESP_LOGI(TAG, "cycle %lld: capturing (armed +%u ms)",
                  (long long)cycle_utc, (unsigned)start_off_ms);
 
+        bool keyed_in_window = false;
         while (s_run) {
             int got = dsp_ft8_capture_progress();
+
+            /* ⛔ A WINDOW THE RADIO TRANSMITTED THROUGH IS NOT DECODED. The
+             * stand-down above is the fix for N0LUF's self-decode; this is the
+             * backstop for any other path to the same state. The IQ stream
+             * carries the radio's own TX, so such a window decodes our own
+             * call and publishes it to wsprnet as a spot. ACTIVE only: ARMED
+             * for a far-off slot is the "receiving this cycle instead" case. */
+            if (wspr_tx_get_status(NULL, 0, NULL) == WSPR_TX_ACTIVE) {
+                keyed_in_window = true;
+                break;
+            }
 
             /* ---- LIVE WATERFALL ----
              * Every row whose samples have landed is drawn now, so the pane
@@ -2892,6 +2938,12 @@ static void wspr_rx_task(void *arg)
         }
         dsp_ft8_capture_finish(2000);
         if (!s_run) break;
+        if (keyed_in_window) {
+            ESP_LOGE(TAG, "cycle %lld: the radio keyed during this capture - window "
+                          "dropped, it holds our own signal", (long long)cycle_utc);
+            set_status("transmitting");
+            continue;   /* the stand-down at the top waits the burst out */
+        }
 
         /* A slot is claimed AFTER the capture, not before: the decoder may well
          * have freed one during those 120 s, and claiming early would drop a
