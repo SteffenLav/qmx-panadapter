@@ -61,6 +61,7 @@
 #include "ui/power_cal_modal.h"  // power_cal_list_watts - the SAME calibrated
                                  // ladder the Tab5 slider walks (out_power)
 #include "adif/award.h"       // issue 25 roster: DXCC worked/confirmed
+#include "adif/subdiv.h"      // issue 25 roster: State code of a decode row
 #include "net/state_lookup.h"   // issue 25 roster: HamQTH status
 #include "adif/lotw_act.h"    // issue 25 roster slice 2: LoTW users
 #include "adif/wavelog_pull.h" // issue 25 roster: confirmations from Wavelog
@@ -9681,6 +9682,17 @@ static esp_err_t decodes_handler(httpd_req_t *req)
         // draws those plain too).
         if (on_cur && aw != ROSTER_UNKNOWN)
             cJSON_AddStringToObject(o, "aw", award_roster_tag_name(aw));
+        /* State marker (#25 item 1), as on the Tab5: "st" the code, "as" its
+         * tag, only while the group is chased and the State is known. */
+        if (on_cur && rf.sub_groups) {
+            int sub = -1;
+            const roster_tag_t as = award_roster_sub_tag(r->call, r->last_grid, dial_hz,
+                                                         roster_band, rf.sub_groups, &sub);
+            if (as != ROSTER_UNKNOWN && sub >= 0) {
+                cJSON_AddStringToObject(o, "st", subdiv_code(sub));
+                cJSON_AddStringToObject(o, "as", award_roster_tag_name(as));
+            }
+        }
         {   // LoTW upload within 183 days; absent while the list is not loaded
             const lotw_act_t lw = lotw_act_recent(r->call);
             if (lw != LOTW_ACT_UNKNOWN) cJSON_AddBoolToObject(o, "lw", lw == LOTW_ACT_YES);

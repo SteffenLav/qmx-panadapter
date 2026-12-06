@@ -290,6 +290,13 @@ bool award_roster_wanted(roster_tag_t t, uint8_t wanted)
     }
 }
 
+roster_tag_t award_roster_more_wanted(roster_tag_t a, roster_tag_t b)
+{
+    if (a == ROSTER_UNKNOWN) return b;
+    if (b == ROSTER_UNKNOWN) return a;
+    return a < b ? a : b;     // the enum is in order of wantedness
+}
+
 const char *award_roster_tag_name(roster_tag_t t)
 {
     static const char *const N[] = {"", "new", "band", "wkd", "cfm"};

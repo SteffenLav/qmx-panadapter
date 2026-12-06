@@ -60,6 +60,9 @@ void award_set_sub_want_hook(award_sub_want_fn fn);
 // wanted: 0 = new entity / new band, 1 = anything not confirmed.
 // UNKNOWN is always wanted: a station we cannot place is never hidden.
 bool award_roster_wanted(roster_tag_t t, uint8_t wanted);
+// The more wanted of two tags (NEW_ENTITY > NEW_BAND > WORKED > CONFIRMED);
+// UNKNOWN gives way to the other. The COUNTRY cell's colour with a State.
+roster_tag_t award_roster_more_wanted(roster_tag_t a, roster_tag_t b);
 // "new", "band", "wkd", "cfm" or "" - the web list's field value.
 const char *award_roster_tag_name(roster_tag_t t);
 

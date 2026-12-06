@@ -7026,7 +7026,7 @@ function decFmt(k, r) {
   if (k === "brg") return r.brg === undefined ? "—" : r.brg + "°";
   // The device's DXCC table covers ~190 of ~340 entities, so a miss is normal
   // and honest - an em dash, never a guess at the country.
-  if (k === "cty") return r.cty === undefined ? "—" : r.cty;
+  if (k === "cty") return (r.cty === undefined ? "—" : r.cty) + (r.st ? " " + r.st : "");
   return r[k] === undefined ? "" : r[k];
 }
 function decSetSort(key) {
@@ -7122,9 +7122,16 @@ function decRenderTable() {
        device's award_roster_tag() - the one function both lists use. */
     const AW = { new: "background:#C040C0;color:#fff;", band: "color:#FFA040;",
                  wkd: "color:#fff;", cfm: "color:#909090;" };
+    /* State marker (#25 item 1), the Tab5's rule: a new entity stays magenta,
+       a new State in a worked entity is teal, otherwise the more wanted of
+       the entity tag `aw` and the State tag `as` (order new, band, wkd, cfm). */
+    const ORD = ["new", "band", "wkd", "cfm"];
+    const more = (a, b) => !a ? b : (!b ? a : (ORD.indexOf(a) <= ORD.indexOf(b) ? a : b));
+    const ctyStyle = (r.aw !== "new" && r.as === "new") ? "background:#1F8A8A;color:#fff;"
+                   : (AW[more(r.aw, r.as)] || "");
     return "<tr data-call='" + r.call.replace(/[^A-Za-z0-9/]/g, "") + "' style='cursor:pointer;" + bg + fg + "'>" + DEC_COLS.map(c =>
       '<td style="border-bottom:1px solid #222;padding:3px 6px;white-space:nowrap;'
-      + (c[0] === "cty" && AW[r.aw] ? AW[r.aw] : "") + '">'
+      + (c[0] === "cty" ? ctyStyle : "") + '">'
       + String(decFmt(c[0], r)).replace(/[&<>]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[m]))
       + "</td>").join("") + "</tr>";
   };
