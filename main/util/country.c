@@ -23,24 +23,65 @@
  * geo_coords.c had its own bad rows, which this rule would have exposed:
  * single stations stored as prefixes (KO4V* -> Hawaii) and rotated names
  * (T32 -> Somalia). They are fixed in tools/gen_geo_coords.py. */
+
+/* dxcc.c names that are NOT one DXCC entity but a parent of several. Found on
+ * bench1 2026-12-06 after #36: UB3BGF showed "Russia" (dxcc "UB", 2 chars beat
+ * geo "U", 1 char) while UB3DSR showed "European Russia" (geo "UB3D", 4) - two
+ * names for one entity in the same list. List measured by resolving every geo
+ * prefix under each dxcc.c row: only these four cover more than one entity
+ * under a name geo does not use. */
+static bool dxcc_name_is_parent(const char *d)
+{
+    static const char *const P[] = { "Russia", "Malaysia", "Kiribati", "Cook Is." };
+    for (size_t i = 0; i < sizeof P / sizeof P[0]; i++)
+        if (strcmp(d, P[i]) == 0) return true;
+    return false;
+}
+
+/* A Russian call that geo matched only on its bare "R"/"U" row: that row says
+ * European Russia for everything, so it is a guess. The area digit decides only
+ * where Uwe's rows agree: all 505 area-0 rows are Asiatic, all area 3-7 rows
+ * European. Areas 1, 2, 8, 9 are mixed (R1/RI1F Franz Josef Land, R2F
+ * Kaliningrad, R8F/R9X European) - there "Russia" stays, because it is vague
+ * but not wrong. Without this, RB0/RB8/RB9 calls read "European Russia".
+ * Returns dxcc.c's spelling of the entity, for the reason given at the end of
+ * country_full_name(). */
+static const char *russia_by_area(const char *call)
+{
+    for (const char *p = call; *p && *p != '/'; p++) {
+        if (*p < '0' || *p > '9') continue;
+        if (*p == '0') return "Russia AS";
+        if (*p >= '3' && *p <= '7') return "Russia EU";
+        return NULL;
+    }
+    return NULL;
+}
+
 const char *country_full_name(const char *call)
 {
     if (!call || !call[0]) return NULL;
     int dn = 0, gn = 0;
     const char *d = dxcc_lookup_n(call, &dn);
     const char *g = geo_coords_name_for_call_n(call, &gn);
-    if (!g || (d && gn <= dn)) return d;
-    if (d) {
-        /* Same entity, two spellings: "K1ABC" matches geo "K1" (2) over dxcc
-         * "K" (1), and without this check every US call would read "United
-         * States of America" instead of "USA". Keep dxcc's short name when
-         * geo's name IS that name, or its agreed short form is.
-         * ⚠ Not country_shorten() to dxcc's length: that cut "Asiatic Russia"
-         * to "Russia" and hid Asiatic Russia, a separate entity, again. */
-        const char *ks = country_known_short(g);
-        if (strcmp(g, d) == 0 || (ks && strcmp(ks, d) == 0)) return d;
+    if (!g) return d;
+    if (d && gn <= dn) {
+        /* geo is not more specific. A parent name is still not an entity, but
+         * geo's equally short row ("U", "9M") is a guess too: decide by area
+         * digit where that is sure, else keep the parent name. */
+        if (!dxcc_name_is_parent(d)) return d;
+        const char *r = strcmp(d, "Russia") == 0 ? russia_by_area(call) : NULL;
+        return r ? r : d;
     }
-    return g;
+    /* geo wins. Use dxcc.c's spelling of the same entity where it has one:
+     * dxcc.c answers "RA1" with "Russia EU", so geo's "European Russia" for
+     * RA6 put two names for one entity in the same web list (bench1,
+     * 2026-12-06). The agreed short form is that spelling when dxcc.c uses it
+     * ("USA", "Russia EU", "Germany"); where dxcc.c spells it long ("New
+     * Zealand", "Isle of Man") the long form stays, or the mismatch just moves.
+     * ⚠ Not country_shorten() to dxcc's length: that cut "Asiatic Russia" to
+     * "Russia" and hid Asiatic Russia, a separate entity, again. */
+    const char *ks = country_known_short(g);
+    return (ks && dxcc_has_name(ks)) ? ks : g;
 }
 
 const char *country_display(const char *call, int max_chars)

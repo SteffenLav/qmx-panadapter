@@ -544,6 +544,14 @@ const char *dxcc_lookup(const char *callsign)
     return dxcc_lookup_n(callsign, NULL);
 }
 
+bool dxcc_has_name(const char *name)
+{
+    if (!name) return false;
+    for (int i = 0; i < TBL_N; i++)
+        if (strcmp(TBL[i].name, name) == 0) return true;
+    return false;
+}
+
 const char *dxcc_lookup_n(const char *callsign, int *match_len)
 {
     if (match_len) *match_len = 0;

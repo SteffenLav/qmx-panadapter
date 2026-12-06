@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,6 +20,9 @@ extern "C" {
 const char *dxcc_lookup(const char *callsign);
 // Same, and *match_len = length of the prefix that matched (0 if none).
 const char *dxcc_lookup_n(const char *callsign, int *match_len);
+// True when some row of the table answers with exactly this name. country.c
+// uses it so geo_coords.c's answer takes dxcc.c's spelling of the same entity.
+bool dxcc_has_name(const char *name);
 
 // Copy into out the part of a slashed callsign that names the station's
 // location: "VP2V/WE9G" -> "VP2V", "G0XYZ/W3" -> "W3", "AD8LV/P" -> "AD8LV".
