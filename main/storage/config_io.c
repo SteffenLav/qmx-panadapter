@@ -13,6 +13,7 @@
 #include "rtty_rx.h"           // R019: rtty_rx_defaults() for the rtty_* keys
 #include "audio/rx_audio.h"     // rx_audio_apply_settings() - an import must be audible
 #include "adif/lotw_upload.h"   // lotw_read/store_cert/key_b64 for full backup
+#include "adif/subdiv.h"        // roster_states = US,CA
 
 static const char *TAG = "config_io";
 
@@ -160,6 +161,8 @@ char *config_io_export(size_t *out_len)
     APP("qrz_key            = %s\n", c.qrz_api_key);
     APP("qrz_lookup_user    = %s\n", c.qrz_lookup_user);
     APP("qrz_lookup_pass    = %s\n", c.qrz_lookup_pass);
+    APP("hamqth_user        = %s\n", c.hamqth_user);
+    APP("hamqth_pass        = %s\n", c.hamqth_pass);
     APP("eqsl_user          = %s\n", c.eqsl_user);
     APP("eqsl_pass          = %s\n", c.eqsl_pswd);
     APP("cloudlog_url       = %s\n", c.cloudlog_url);
@@ -272,6 +275,18 @@ char *config_io_export(size_t *out_len)
     APP("robot_skip_directed_cq = %s\n", yn(c.ft8_filters.robot_skip_directed_cq));
     APP("tap_auto_work         = %s\n", yn(c.ft8_filters.tap_auto_work));
     APP("keep_calling_busy     = %s\n", yn(c.ft8_filters.keep_calling_busy));
+    APP("roster_only_wanted    = %s\n", yn(c.ft8_filters.roster_only_wanted));
+    APP("roster_wanted         = %s\n", c.ft8_filters.roster_wanted ? "not_confirmed" : "new");
+    APP("roster_count          = %s\n", c.ft8_filters.roster_band_mode ? "band" : "mixed");
+    APP("roster_lotw_only      = %s\n", yn(c.ft8_filters.roster_lotw_only));
+    APP("roster_new_calls      = %s\n", yn(c.ft8_filters.roster_new_calls));
+    APP("roster_rr73_cq        = %s\n", yn(c.ft8_filters.roster_rr73_cq));
+    APP("roster_wavelog        = %s\n", yn(c.ft8_filters.roster_wavelog));
+    {
+        char gl[48];
+        subdiv_groups_format(c.ft8_filters.roster_sub_groups, gl, sizeof gl);
+        APP("roster_states         = %s\n", gl[0] ? gl : "none");
+    }
 
     /* ⭐ THE POWER CALIBRATION - the reason this whole audit happened.
      *
@@ -593,6 +608,8 @@ int config_io_import(char *text)
             else if (!strcasecmp(key, "qrz_key"))           settings_set_qrz_api_key(val);
             else if (!strcasecmp(key, "qrz_lookup_user"))   settings_set_qrz_lookup_user(val);
             else if (!strcasecmp(key, "qrz_lookup_pass"))   settings_set_qrz_lookup_pass(val);
+            else if (!strcasecmp(key, "hamqth_user"))       settings_set_hamqth_user(val);
+            else if (!strcasecmp(key, "hamqth_pass"))       settings_set_hamqth_pass(val);
             else if (!strcasecmp(key, "eqsl_user"))         settings_set_eqsl_user(val);
             else if (!strcasecmp(key, "eqsl_pass"))         settings_set_eqsl_pswd(val);
             else if (!strcasecmp(key, "cloudlog_url"))      settings_set_cloudlog_url(val);
@@ -697,6 +714,14 @@ int config_io_import(char *text)
             else if (!strcasecmp(key, "robot_skip_directed_cq")) { filt.robot_skip_directed_cq = b; filt_touched = true; }
             else if (!strcasecmp(key, "tap_auto_work"))         { filt.tap_auto_work = b; filt_touched = true; }
             else if (!strcasecmp(key, "keep_calling_busy"))     { filt.keep_calling_busy = b; filt_touched = true; }
+            else if (!strcasecmp(key, "roster_only_wanted"))    { filt.roster_only_wanted = b; filt_touched = true; }
+            else if (!strcasecmp(key, "roster_wanted"))  { filt.roster_wanted = !strcasecmp(val, "not_confirmed") ? 1 : 0; filt_touched = true; }
+            else if (!strcasecmp(key, "roster_count"))   { filt.roster_band_mode = !strcasecmp(val, "band") ? 1 : 0; filt_touched = true; }
+            else if (!strcasecmp(key, "roster_lotw_only"))      { filt.roster_lotw_only = b; filt_touched = true; }
+            else if (!strcasecmp(key, "roster_new_calls"))      { filt.roster_new_calls = b; filt_touched = true; }
+            else if (!strcasecmp(key, "roster_rr73_cq"))        { filt.roster_rr73_cq = b; filt_touched = true; }
+            else if (!strcasecmp(key, "roster_wavelog"))        { filt.roster_wavelog = b; filt_touched = true; }
+            else if (!strcasecmp(key, "roster_states"))  { filt.roster_sub_groups = subdiv_groups_parse(val); filt_touched = true; }
             else if (!strcasecmp(key, "include1")) { strncpy(filt.incl_text[0], val, FT8_FILTER_TEXT_LEN - 1); filt.incl_text[0][FT8_FILTER_TEXT_LEN-1]='\0'; filt_touched = true; }
             else if (!strcasecmp(key, "include2")) { strncpy(filt.incl_text[1], val, FT8_FILTER_TEXT_LEN - 1); filt.incl_text[1][FT8_FILTER_TEXT_LEN-1]='\0'; filt_touched = true; }
             else if (!strcasecmp(key, "exclude1")) { strncpy(filt.excl_text[0], val, FT8_FILTER_TEXT_LEN - 1); filt.excl_text[0][FT8_FILTER_TEXT_LEN-1]='\0'; filt_touched = true; }

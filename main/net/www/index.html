@@ -1763,6 +1763,7 @@
         <a href="/api/adif?date=today" class="subrow" id="adif-today-link" title="Just today's contacts, in a file named for the date - for filing each day's log separately">&#8627; Today only, dated file</a>
         <a href="#" id="adif-restore-link" title="Restore worked-station history from a previously downloaded ADIF file (or any logger's export) - merges in, skipping contacts already in the log. Handy after an erase-and-reinstall.">ADIF restore &#8593;</a>
         <a href="#" id="adif-restore-sd-link" class="subrow" title="Restore straight from the copy already on the microSD card - no computer needed. Contacts already in the log are skipped, so this is safe to press twice.">&#8627; Restore from SD card</a>
+        <a href="#" id="award-ref-link" title="Load your LoTW QSL report, or a Wavelog / logger ADIF export, so the decode list can show which DXCC entities are new, worked or confirmed. Only the entity table is kept on the Tab5, not the file.">DXCC confirmations &#8593;</a>
         <a href="#" id="qrz-link">QRZ upload &#8593;</a>
         <a href="#" id="qrz-creds-link" class="subrow" style="display:none" title="Replace the stored QRZ Logbook API key - after a new key is issued, or if it was typed wrongly the first time.">&#8627; Change QRZ API key</a>
         <a href="#" id="eqsl-link">eQSL upload &#8593;</a>
@@ -1804,6 +1805,11 @@
              row rather than the link+subrow "Change ..." pattern the upload
              credentials use. -->
         <a href="#" id="qrz-lookup-creds-link" title="Username and password for QRZ.com's Callsign Lookup (XML) service - used to place the skimmers that heard your own CQ (RBN self-spotting) at their real station position on the spot map. Without this they show at a rough country centroid instead.">Set QRZ Callbook login</a>
+        <!-- HamQTH (issue 25 item 1): free account, finds the State of a US
+             station callook.info has no address for, and the oblast of a
+             Russian station, for the roster's Chase States. Used only while a
+             State group is chased. HamQTH's terms ask for the credit. -->
+        <a href="#" id="hamqth-creds-link" title="Free HamQTH.com account. Used only while the FT8 roster chases States/provinces: finds the oblast of a Russian station and the State of a US station that callook.info cannot place. Data provided by HamQTH.com">Set HamQTH login</a>
         <!-- PORT.A owner. ONE control for one connector: the remote relay and
              the Unit GPS v1.1 are the same two pins (G53/G54), so they are
              mutually exclusive by hardware and the setting only says which
@@ -1917,6 +1923,7 @@
     <button type="button" class="bot-btn" id="help-btn" title="Guidance and the full user manual - served by the Tab5 itself, no internet needed">Help &#63;</button>
     <input type="file" id="cfg-up-file" accept=".txt,text/plain" style="display:none">
     <input type="file" id="adif-restore-file" accept=".adi,.adif,text/plain" style="display:none">
+    <input type="file" id="award-ref-file" accept=".adi,.adif,text/plain" style="display:none">
   </div>
 
   <!-- Antenna Tune live readout. Filled by tuneAntSync() from /api/status's
@@ -2506,6 +2513,8 @@ let serverUtcAtTick = 0;   // server epoch (s) at last /api/status
 let localAtTick     = 0;   // Date.now()/1000 when that response arrived
 let qrzKeySet        = false;
 let qrzLuCredsSet    = false;
+let hamqthCredsSet   = false;
+let hamqthState      = "";
 let eqslCredsSet     = false;
 let cloudlogSet      = false;
 let lotwReady        = false;
@@ -2976,6 +2985,10 @@ function updateCredsRows() {
   if (c) c.style.display = cloudlogSet ? "block" : "none";
   const ql = document.getElementById("qrz-lookup-creds-link");
   if (ql) ql.textContent = qrzLuCredsSet ? "Change QRZ Callbook login" : "Set QRZ Callbook login";
+  /* The login state rides in the link text: "rejected" means HamQTH refused
+     the user name or password, and nothing retries until it is changed. */
+  const hq = document.getElementById("hamqth-creds-link");
+  if (hq) hq.textContent = hamqthCredsSet ? "Change HamQTH login (" + hamqthState + ")" : "Set HamQTH login";
   /* The comment above says a hidden gesture is not the answer - and LoTW, the
      one that had the Ctrl-click, was the one row that never got a visible way
      in. A certificate expires about every three years, so this is the row most
@@ -3029,6 +3042,22 @@ async function promptQrzLookupCreds() {
 document.getElementById("qrz-lookup-creds-link").addEventListener("click", async (e) => {
   e.preventDefault();
   if (await promptQrzLookupCreds()) alert("QRZ Callbook login saved.");
+});
+
+document.getElementById("hamqth-creds-link").addEventListener("click", async (e) => {
+  e.preventDefault();
+  const user = prompt("HamQTH.com user name (a free account; used only while the roster chases States/provinces):");
+  if (!user) return;
+  const pass = prompt("HamQTH.com password:");
+  if (!pass) return;
+  await fetch("/api/hamqth_creds", {
+    method: "POST",
+    body: JSON.stringify({ user: user.trim(), pass: pass.trim() }),
+  });
+  hamqthCredsSet = true;
+  hamqthState = "not used yet";
+  updateCredsRows();
+  alert("HamQTH login saved. Data provided by HamQTH.com");
 });
 
 document.getElementById("eqsl-creds-link").addEventListener("click", async (e) => {
@@ -3568,6 +3597,46 @@ function adifImportMessage(j) {
       alert(adifImportMessage(await r.json()));
     } catch (err) {
       alert("ADIF restore failed: " + err);
+    } finally {
+      link.textContent = prev;
+      file.value = "";
+      resumeWs();
+    }
+  });
+})();
+
+/* DXCC confirmations (issue 25, Dan AD8LV): the LoTW QSL report or a logger
+   export becomes the reference the roster colours the COUNTRY cell from. The
+   device parses it in 8 KB pieces and keeps only the 4.8 KB entity table, so
+   the file is sent as-is (body: the File, not its text) and is never stored.
+   A failed upload leaves the previous reference in place. */
+(function () {
+  const link = document.getElementById("award-ref-link");
+  const file = document.getElementById("award-ref-file");
+  if (!link || !file) return;
+  link.addEventListener("click", function (e) { e.preventDefault(); file.click(); });
+  file.addEventListener("change", async function () {
+    const f = file.files[0];
+    if (!f) return;
+    const eqsl = confirm(
+      'Load DXCC confirmations from "' + f.name + '"?\n\n' +
+      "A LoTW confirmation always counts as confirmed.\n\n" +
+      "OK - also count eQSL confirmations.\n" +
+      "Cancel - LoTW (and paper QSL) only, as DXCC itself does.");
+    const prev = link.textContent;
+    link.textContent = "DXCC …";
+    pauseWs();
+    try {
+      const r = await fetch("/api/award/import" + (eqsl ? "?eqsl=1" : ""),
+        { method: "POST", headers: { "Content-Type": "text/plain" }, body: f });
+      const j = await r.json();
+      if (!j.ok) { alert("DXCC confirmations not loaded:\n" + j.error); return; }
+      alert("DXCC confirmations loaded from " + j.records + " QSOs.\n\n" +
+            "Entities worked: " + j.ref_worked + ", confirmed: " + j.ref_confirmed + ".\n" +
+            (j.no_entity ? j.no_entity + " QSOs had no DXCC entity and were not counted.\n" : "") +
+            "Your own Tab5 log is added on top of this.");
+    } catch (err) {
+      alert("DXCC confirmations upload failed: " + err);
     } finally {
       link.textContent = prev;
       file.value = "";
@@ -5282,6 +5351,26 @@ const SET_FIELDS = [
      "Decode before the slot ends so a reply can go out in the very next slot"],
   ["FT8 filters", "filters.robot_priority", "sel", "Robot picks", "",
      [["0","Strongest signal"],["1","Weakest signal"],["2","Most distant"]]],
+  /* Roster, issue 25 (Dan AD8LV). The COUNTRY cell is coloured on both
+     screens whether or not these are set; they only choose what counts and
+     what is hidden. Same three settings as the Tab5's Filters panel. */
+  ["FT8 filters", "filters.roster_only_wanted", "bool", "Only wanted entities",
+   "Hide every station whose DXCC entity you do not need. Wanted is set below. A station whose entity cannot be found is never hidden, and neither is the one you are working or anyone calling you. Load your LoTW report under QSO Logs - DXCC confirmations"],
+  ["FT8 filters", "filters.roster_wanted", "sel", "Wanted", "",
+     [["0","New entity"],["1","Not confirmed"]]],
+  ["FT8 filters", "filters.roster_band_mode", "sel", "Count", "Mixed: an entity counts once, on any band. This band: per band, so an entity worked only on 40 m is new on 20 m",
+     [["0","Mixed"],["1","This band"]]],
+  ["FT8 filters", "filters.roster_new_calls", "bool", "  Also new calls",
+   "With Only wanted entities: also show a station you have never worked, even in an entity you have"],
+  ["FT8 filters", "filters.roster_lotw_only", "bool", "LoTW users only",
+   "Hide a station that has not uploaded to LoTW in the last 6 months. Downloads ARRL's list (6 MB) once a day while this is on. A station is never hidden before the list is loaded, and a new entity (or a new band with Count: This band) is never hidden by it - a DXpedition on a local call may never upload"],
+  ["FT8 filters", "filters.roster_wavelog", "bool", "Confirmations from Wavelog",
+   "Read worked and confirmed entities from your Wavelog logbook (the Cloudlog / Wavelog URL, key and station under QSO upload) when turned on, at start and every 6 hours. Replaces an uploaded LoTW report. A failed pull keeps the last good one"],
+  ["FT8 filters", "filters.roster_sub_groups", "mask", "Chase States/provinces in",
+   "With Only wanted entities: also show a station in a State/province you need, in the countries ticked. The State comes from the call (Canada, Australia, China), the grid, your log, callook.info (US) and HamQTH (US, Russia: set the HamQTH login under QSO Logs). Japan, Mexico and Germany have no callbook source: a station there is placed only when your log or confirmations name its State. Load the LoTW report again after turning this on",
+     ["US","CA","AU","JA","RU","CN","MX","DE"]],
+  ["FT8 filters", "filters.roster_rr73_cq", "bool", "RR73 counts as CQ",
+   "With CQ only: also show a station that just sent RR73, RRR or 73 - it is free for the next call"],
 
   /* Fox/Hound and simulation mode were both already accepted by /api/settings -
      they were reachable with curl and invisible in the browser, which is the worst
@@ -5996,7 +6085,20 @@ function setBuildForm(cfg, ft8Opts) {
       html += '<label for="' + id + '" style="flex:1">' + label + "</label>";
     } else {
       html += '<label for="' + id + '" style="width:250px;color:var(--fg)">' + label + "</label>";
-      if (type === "sel") {
+      if (type === "mask") {
+        /* A bit mask (roster_sub_groups): one checkbox per bit, and a hidden
+           numeric field that carries the path, so setSave() needs no new
+           type. The boxes have no data-path; setMaskSync() keeps the hidden
+           value in step (delegated listener on #set-body). */
+        const n = Number(v) || 0;
+        html += '<input type="hidden" id="' + id + '" data-path="' + path + '" data-type="num" value="' + n + '">';
+        html += '<span style="flex:1;display:flex;flex-wrap:wrap;gap:4px 14px">';
+        opts.forEach((name, bit) => {
+          html += '<label style="white-space:nowrap"><input type="checkbox" data-mask-for="' + id +
+                  '" data-bit="' + bit + '"' + ((n >> bit) & 1 ? " checked" : "") + "> " + name + "</label>";
+        });
+        html += "</span>";
+      } else if (type === "sel") {
         html += '<select id="' + id + '" data-path="' + path + '" data-type="num" data-tintable="1" style="flex:1;background:#1e242b;color:SELTINT;border:1px solid #3a4149;border-radius:4px;padding:4px">';
         // A third element on an option is a COLOUR. Used by WSPR declared power,
         // where the top two entries are a thermal warning, not a preference.
@@ -6256,6 +6358,17 @@ async function setOpen(ft8Opts) {
     body.innerHTML = '<p style="color:#ff8080">Could not read the settings (' + e.message + ").</p>";
   }
 }
+
+/* "mask" rows (setBuildForm): each box flips its bit in the hidden field. On
+   document because the settings body is rebuilt on every open. */
+document.addEventListener("change", (e) => {
+  const cb = e.target;
+  if (!cb || !cb.dataset || !cb.dataset.maskFor) return;
+  const h = document.getElementById(cb.dataset.maskFor);
+  if (!h) return;
+  const bit = 1 << Number(cb.dataset.bit);
+  h.value = String(cb.checked ? (Number(h.value) | bit) : (Number(h.value) & ~bit));
+});
 
 async function setSave() {
   const patch = {};
@@ -6913,7 +7026,7 @@ function decFmt(k, r) {
   if (k === "brg") return r.brg === undefined ? "—" : r.brg + "°";
   // The device's DXCC table covers ~190 of ~340 entities, so a miss is normal
   // and honest - an em dash, never a guess at the country.
-  if (k === "cty") return r.cty === undefined ? "—" : r.cty;
+  if (k === "cty") return (r.cty === undefined ? "—" : r.cty) + (r.st ? " " + r.st : "");
   return r[k] === undefined ? "" : r[k];
 }
 function decSetSort(key) {
@@ -7004,8 +7117,21 @@ function decRenderTable() {
              : (r.pin ? "color:#ffc864;"
              : (r.wk  ? "color:#6a7580;"
              : (r.cq  ? "color:#8fe0a0;" : "")));
+    /* Roster (#25): ONLY the COUNTRY cell carries the DXCC state, as on the
+       Tab5, so the row colours above keep their meaning. `aw` comes from the
+       device's award_roster_tag() - the one function both lists use. */
+    const AW = { new: "background:#C040C0;color:#fff;", band: "color:#FFA040;",
+                 wkd: "color:#fff;", cfm: "color:#909090;" };
+    /* State marker (#25 item 1), the Tab5's rule: a new entity stays magenta,
+       a new State in a worked entity is teal, otherwise the more wanted of
+       the entity tag `aw` and the State tag `as` (order new, band, wkd, cfm). */
+    const ORD = ["new", "band", "wkd", "cfm"];
+    const more = (a, b) => !a ? b : (!b ? a : (ORD.indexOf(a) <= ORD.indexOf(b) ? a : b));
+    const ctyStyle = (r.aw !== "new" && r.as === "new") ? "background:#1F8A8A;color:#fff;"
+                   : (AW[more(r.aw, r.as)] || "");
     return "<tr data-call='" + r.call.replace(/[^A-Za-z0-9/]/g, "") + "' style='cursor:pointer;" + bg + fg + "'>" + DEC_COLS.map(c =>
-      '<td style="border-bottom:1px solid #222;padding:3px 6px;white-space:nowrap">'
+      '<td style="border-bottom:1px solid #222;padding:3px 6px;white-space:nowrap;'
+      + (c[0] === "cty" ? ctyStyle : "") + '">'
       + String(decFmt(c[0], r)).replace(/[&<>]/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[m]))
       + "</td>").join("") + "</tr>";
   };
@@ -9791,6 +9917,8 @@ async function tick() {
     }
     qrzKeySet    = !!s.qrz_key_set;
     qrzLuCredsSet = !!s.qrz_lu_creds_set;
+    hamqthCredsSet = !!s.hamqth_creds_set;
+    hamqthState  = s.hamqth_state || "";
     eqslCredsSet = !!s.eqsl_creds_set;
     cloudlogSet  = !!s.cloudlog_set;
     lotwReady    = !!s.lotw_ready;

@@ -2,6 +2,15 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
+
+// May this Cloudlog/Wavelog address be contacted? https always; plain http only
+// to a numeric address on our own subnet (util/net_guard.c). why = the reason
+// in operator words. Re-take it for every request, never cache it.
+bool cloudlog_address_ok(const char *url, char *why, size_t why_sz);
+
+// "<base>/index.php/api/<endpoint>", without a doubled slash.
+void cloudlog_api_url(const char *base, const char *endpoint, char *out, size_t out_sz);
 
 typedef struct {
     int  uploaded;      // records accepted this run

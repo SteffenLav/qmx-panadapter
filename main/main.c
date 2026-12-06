@@ -56,6 +56,7 @@
 #include "net/pskreporter.h"
 #include "net/spots.h"
 #include "net/qrz_coords.h"
+#include "net/state_lookup.h"
 #include "net/pskr_self.h"
 #include "net/wspr_self.h"
 #include "net/band_conditions.h"
@@ -72,6 +73,9 @@
 #include "usb_hid_mouse.h"
 #include "time_sync.h"
 #include "adif/adif_log.h"
+#include "adif/award.h"
+#include "adif/lotw_act.h"
+#include "adif/wavelog_pull.h"
 #include "util/psram_task.h"
 #include "util/usb_replug.h"
 #include "util/heap_watch.h"   /* INSTRUMENT 2026-09-26 - the 84 zero-dips */
@@ -241,6 +245,9 @@ void app_main(void)
     ft8_robot_stand_down(NULL);
     mem_channels_init();
     adif_log_init();
+    award_init();   // roster DXCC state; the own-log table fills while the roster draws
+    lotw_act_init();  // roster LoTW users list; fetches only while that filter is on
+    wavelog_pull_init();  // roster confirmations from Wavelog; pulls only while on (or asked)
 
     // === BENCH HARNESS - MUST be 0 in shipping builds ==================
     // Drives an unattended simulated QSO so FT8 exchange/logging changes can be
@@ -846,6 +853,7 @@ void app_main(void)
     psk_rx_selftest();     // attribute names still match the collector's output
     psk_rx_init();         // propagation feedback: who is hearing US (WiFi, opt-in)
     bt_hid_mouse_init();   // BLE mouse over the C6 (opt-in; Stage 1 = scan only)
+    state_lookup_start();  // roster State/province: callook.info + HamQTH, only while a State group is chased
     qrz_coords_start();    // real-station lookup fallback for RBN self-spot skimmers spothole didn't resolve (opt-in via credentials)
     pskr_self_init();      // live PSK Reporter self-spotting (MQTT) for the spot map's Digi side
     wspr_self_init();      // wsprnet.org self-spotting query for the spot map's WSPR side

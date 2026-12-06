@@ -60,6 +60,11 @@
 #include "ui/activation_modal.h" // activation_stop - ONE stop for Tab5 and web
 #include "ui/power_cal_modal.h"  // power_cal_list_watts - the SAME calibrated
                                  // ladder the Tab5 slider walks (out_power)
+#include "adif/award.h"       // issue 25 roster: DXCC worked/confirmed
+#include "adif/subdiv.h"      // issue 25 roster: State code of a decode row
+#include "net/state_lookup.h"   // issue 25 roster: HamQTH status
+#include "adif/lotw_act.h"    // issue 25 roster slice 2: LoTW users
+#include "adif/wavelog_pull.h" // issue 25 roster: confirmations from Wavelog
 #include "adif/adif_log.h"    // adif_log_count / adif_log_file_path / adif_log_clear
 #include "ft8_hop.h"          // FT8/FT4 band hopping: band names, state
 #include "adif/adif_check.h"  // #263 "check my log" - completeness pass
@@ -1402,6 +1407,8 @@ static esp_err_t status_handler(httpd_req_t *req)
         settings_load_all(&cfg);
         cJSON_AddBoolToObject(root, "qrz_key_set", cfg.qrz_api_key[0] != '\0');
         cJSON_AddBoolToObject(root, "qrz_lu_creds_set", cfg.qrz_lookup_user[0] != '\0' && cfg.qrz_lookup_pass[0] != '\0');
+        cJSON_AddBoolToObject(root, "hamqth_creds_set", cfg.hamqth_user[0] != '\0' && cfg.hamqth_pass[0] != '\0');
+        cJSON_AddStringToObject(root, "hamqth_state", state_lookup_hamqth_status());
         cJSON_AddBoolToObject(root, "eqsl_creds_set", cfg.eqsl_user[0] != '\0' && cfg.eqsl_pswd[0] != '\0');
         cJSON_AddBoolToObject(root, "cloudlog_set", cfg.cloudlog_url[0] != '\0' && cfg.cloudlog_key[0] != '\0');
         cJSON_AddBoolToObject(root, "lotw_ready", lotw_cert_present() && cfg.lotw_dxcc[0] != '\0');
@@ -5557,6 +5564,169 @@ static esp_err_t adif_import_handler(httpd_req_t *req)
     return err;
 }
 
+// POST /api/award/import[?eqsl=1] - issue 25 roster, slice 1. The body is a
+// LoTW QSL report (lotwreport.adi) or a Wavelog / logger ADIF export. It is
+// parsed as it arrives, in pieces, and only the 4.8 KB DXCC table is kept:
+// a LoTW report runs to several MB, which is why this is not /api/adif/import
+// (1 MB cap, whole body in PSRAM, and it would add the QSOs to the log).
+// POST /api/award/import?clear=1 forgets the reference.
+#define AWARD_IMPORT_MAX_BYTES (64 * 1024 * 1024)
+static esp_err_t award_reply_err(httpd_req_t *req, const char *msg)
+{
+    httpd_resp_set_status(req, "400 Bad Request");
+    httpd_resp_set_type(req, "application/json");
+    cJSON *r = cJSON_CreateObject();
+    if (!r) return httpd_resp_send_500(req);
+    cJSON_AddFalseToObject(r, "ok");
+    cJSON_AddStringToObject(r, "error", msg);
+    char *out = cJSON_PrintUnformatted(r);
+    cJSON_Delete(r);
+    if (!out) return httpd_resp_send_500(req);
+    esp_err_t e = httpd_resp_sendstr(req, out);
+    cJSON_free(out);
+    return e;
+}
+
+static esp_err_t award_import_handler(httpd_req_t *req)
+{
+    char q[48] = "", v[4];
+    unsigned flags = AWARD_CFM_DEFAULT;
+    if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK) {
+        if (httpd_query_key_value(q, "clear", v, sizeof v) == ESP_OK && v[0] == '1') {
+            award_ref_clear();
+            httpd_resp_set_type(req, "application/json");
+            return httpd_resp_sendstr(req, "{\"ok\":true,\"cleared\":true}");
+        }
+        // ?wavelog=1: pull from Wavelog now, in the background. The result is
+        // read back from GET /api/award ("wavelog"), as the roster window does.
+        if (httpd_query_key_value(q, "wavelog", v, sizeof v) == ESP_OK && v[0] == '1') {
+            wavelog_pull_request();
+            httpd_resp_set_type(req, "application/json");
+            return httpd_resp_sendstr(req, "{\"ok\":true,\"pulling\":true}");
+        }
+        if (httpd_query_key_value(q, "eqsl", v, sizeof v) == ESP_OK && v[0] == '1')
+            flags |= AWARD_CFM_EQSL;
+    }
+    int total = req->content_len;
+    if (total <= 0 || total > AWARD_IMPORT_MAX_BYTES)
+        return award_reply_err(req, "Empty or too big (64 MB maximum).");
+    award_import_t *im = award_import_begin(flags);
+    char *buf = heap_caps_malloc(8192, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!im || !buf) {
+        if (im) award_import_abort(im);
+        free(buf);
+        return httpd_resp_send_500(req);
+    }
+    int got = 0;
+    int64_t t0 = esp_timer_get_time();
+    while (got < total) {
+        int want = total - got < 8192 ? total - got : 8192;
+        int r = httpd_req_recv(req, buf, want);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;   // slow link, as in adif_import_handler
+        if (r <= 0) {
+            award_import_abort(im);
+            free(buf);
+            return award_reply_err(req, "The upload did not finish - try again. The reference is unchanged.");
+        }
+        if (!award_import_feed(im, buf, (size_t)r)) {
+            award_import_abort(im);
+            free(buf);
+            return award_reply_err(req, "This is not an ADIF log (no <EOR> in 32 KB). The reference is unchanged.");
+        }
+        got += r;
+    }
+    free(buf);
+    award_parse_stats_t st;
+    char err[96] = "";
+    if (!award_import_end(im, &st, err, sizeof err)) return award_reply_err(req, err);
+    int64_t ms = (esp_timer_get_time() - t0) / 1000;
+
+    award_summary_t sm;
+    award_summary(AWARD_BAND_ANY, &sm);
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return httpd_resp_send_500(req);
+    cJSON_AddTrueToObject(root, "ok");
+    cJSON_AddNumberToObject(root, "bytes", got);
+    cJSON_AddNumberToObject(root, "ms", (double)ms);
+    cJSON_AddNumberToObject(root, "records", st.records);
+    cJSON_AddNumberToObject(root, "added", st.added);
+    cJSON_AddNumberToObject(root, "no_entity", st.no_entity);
+    cJSON_AddNumberToObject(root, "confirmed_qsos", st.confirmed);
+    cJSON_AddNumberToObject(root, "dxcc_field", st.dxcc_field);
+    cJSON_AddNumberToObject(root, "dxcc_disagree", st.dxcc_disagree);
+    cJSON_AddNumberToObject(root, "ref_worked", sm.ref_worked);
+    cJSON_AddNumberToObject(root, "ref_confirmed", sm.ref_confirmed_e);
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!out) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t e = httpd_resp_send(req, out, HTTPD_RESP_USE_STRLEN);
+    cJSON_free(out);
+    return e;
+}
+
+// GET /api/award[?band=20m][&call=K1ABC] - entity counts (reference and own log
+// merged), how far the own-log table is, and optionally one call's state.
+static esp_err_t award_get_handler(httpd_req_t *req)
+{
+    char q[64] = "", bandv[8] = "", call[20] = "";
+    if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK) {
+        httpd_query_key_value(q, "band", bandv, sizeof bandv);
+        httpd_query_key_value(q, "call", call, sizeof call);
+    }
+    int band = bandv[0] ? award_band_index(bandv) : AWARD_BAND_ANY;
+    if (bandv[0] && band < 0) return award_reply_err(req, "Unknown band.");
+    award_tick(50000);   // a status read may spend 50 ms catching up
+    award_summary_t sm;
+    award_summary(band, &sm);
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return httpd_resp_send_500(req);
+    cJSON_AddTrueToObject(root, "ok");
+    cJSON_AddStringToObject(root, "band", band == AWARD_BAND_ANY ? "mixed" : award_band_name(band));
+    cJSON_AddNumberToObject(root, "worked", sm.worked);
+    cJSON_AddNumberToObject(root, "confirmed", sm.confirmed);
+    cJSON_AddBoolToObject(root, "own_ready", sm.own_ready);
+    cJSON_AddNumberToObject(root, "own_pairs", sm.own_pairs);
+    cJSON_AddBoolToObject(root, "ref_loaded", sm.ref_loaded);
+    if (sm.ref_loaded) {
+        cJSON_AddNumberToObject(root, "ref_records", sm.ref_records);
+        cJSON_AddNumberToObject(root, "ref_confirmed_qsos", sm.ref_confirmed);
+        cJSON_AddNumberToObject(root, "ref_worked", sm.ref_worked);
+        cJSON_AddNumberToObject(root, "ref_confirmed", sm.ref_confirmed_e);
+        cJSON_AddBoolToObject(root, "ref_eqsl", (sm.ref_flags & AWARD_CFM_EQSL) != 0);
+        cJSON_AddNumberToObject(root, "ref_time", (double)sm.ref_time);
+    }
+    {
+        wavelog_pull_status_t ws;
+        wavelog_pull_status(&ws);
+        cJSON *w = cJSON_AddObjectToObject(root, "wavelog");
+        if (w) {
+            cJSON_AddBoolToObject(w, "busy", ws.busy);
+            cJSON_AddBoolToObject(w, "ok", ws.ok);
+            cJSON_AddNumberToObject(w, "when", (double)ws.when);
+            cJSON_AddNumberToObject(w, "rows", ws.rows);
+            cJSON_AddNumberToObject(w, "worked", ws.worked);
+            cJSON_AddNumberToObject(w, "confirmed", ws.confirmed);
+            cJSON_AddStringToObject(w, "msg", ws.msg);
+        }
+    }
+    if (call[0]) {
+        static const char *const NAMES[] = {"unknown", "new", "worked", "confirmed"};
+        uint16_t dx;
+        award_state_t st = award_state_for_call(call, band, &dx);
+        cJSON_AddStringToObject(root, "call", call);
+        cJSON_AddNumberToObject(root, "dxcc", dx);
+        cJSON_AddStringToObject(root, "state", NAMES[st]);
+    }
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!out) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json");
+    esp_err_t e = httpd_resp_send(req, out, HTTPD_RESP_USE_STRLEN);
+    cJSON_free(out);
+    return e;
+}
+
 // POST /api/adif/delete?idx=<n>&call=<CALL> — delete ONE record (web ADIF
 // viewer). The call must match the record currently at idx: the browser's
 // copy of the log can be stale (a QSO may have logged since it fetched, and
@@ -6222,6 +6392,12 @@ static const httpd_uri_t uri_adif_import_sd = {
 static const httpd_uri_t uri_adif_import = {
     .uri = "/api/adif/import", .method = HTTP_POST, .handler = adif_import_handler,
 };
+static const httpd_uri_t uri_award_import = {
+    .uri = "/api/award/import", .method = HTTP_POST, .handler = award_import_handler,
+};
+static const httpd_uri_t uri_award_get = {
+    .uri = "/api/award", .method = HTTP_GET, .handler = award_get_handler,
+};
 static const httpd_uri_t uri_adif_delete = {
     .uri = "/api/adif/delete", .method = HTTP_POST, .handler = adif_delete_handler,
 };
@@ -6383,6 +6559,34 @@ static esp_err_t qrz_lookup_creds_handler(httpd_req_t *req)
 
 static const httpd_uri_t uri_qrz_lookup_creds = {
     .uri = "/api/qrz_lookup_creds", .method = HTTP_POST, .handler = qrz_lookup_creds_handler,
+};
+
+// POST /api/hamqth_creds - {"user":"...","pass":"..."}. HamQTH's free XML
+// lookup, for the roster's State/province (net/state_lookup.c): it is the
+// source for a US state callook.info does not answer and a Russian oblast.
+static esp_err_t hamqth_creds_handler(httpd_req_t *req)
+{
+    char buf[160];
+    int len = httpd_req_recv(req, buf, sizeof(buf) - 1);
+    if (len < 0) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no body");
+        return ESP_FAIL;
+    }
+    buf[len] = '\0';
+    cJSON *root = cJSON_Parse(buf);
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad json");
+        return ESP_FAIL;
+    }
+    settings_set_hamqth_user(cJSON_GetStringValue(cJSON_GetObjectItem(root, "user")));
+    settings_set_hamqth_pass(cJSON_GetStringValue(cJSON_GetObjectItem(root, "pass")));
+    cJSON_Delete(root);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static const httpd_uri_t uri_hamqth_creds = {
+    .uri = "/api/hamqth_creds", .method = HTTP_POST, .handler = hamqth_creds_handler,
 };
 static const httpd_uri_t uri_eqsl_upload = {
     .uri = "/api/eqsl_upload", .method = HTTP_POST, .handler = eqsl_upload_handler,
@@ -7356,6 +7560,14 @@ static esp_err_t settings_get_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(f, "cq_manual_pick",     c.ft8_filters.cq_manual_pick);
     cJSON_AddBoolToObject(f, "robot_en",           c.ft8_filters.robot_en);
     cJSON_AddNumberToObject(f, "robot_priority",   c.ft8_filters.robot_priority);
+    cJSON_AddBoolToObject(f, "roster_only_wanted", c.ft8_filters.roster_only_wanted);
+    cJSON_AddNumberToObject(f, "roster_wanted",    c.ft8_filters.roster_wanted);
+    cJSON_AddNumberToObject(f, "roster_band_mode", c.ft8_filters.roster_band_mode);
+    cJSON_AddBoolToObject(f, "roster_lotw_only",   c.ft8_filters.roster_lotw_only);
+    cJSON_AddBoolToObject(f, "roster_new_calls",   c.ft8_filters.roster_new_calls);
+    cJSON_AddBoolToObject(f, "roster_rr73_cq",     c.ft8_filters.roster_rr73_cq);
+    cJSON_AddBoolToObject(f, "roster_wavelog",     c.ft8_filters.roster_wavelog);
+    cJSON_AddNumberToObject(f, "roster_sub_groups", c.ft8_filters.roster_sub_groups);
 
     cJSON_AddBoolToObject(root, "spots_en",          c.spots_en);
     cJSON_AddBoolToObject(root, "rbn_en",            c.rbn_en);
@@ -8265,9 +8477,20 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
         BOOLF("auto_pileup",        auto_pileup);
         BOOLF("cq_manual_pick",     cq_manual_pick);
         BOOLF("robot_en",           robot_en);
+        BOOLF("roster_only_wanted", roster_only_wanted);
+        BOOLF("roster_lotw_only",   roster_lotw_only);
+        BOOLF("roster_new_calls",   roster_new_calls);
+        BOOLF("roster_rr73_cq",     roster_rr73_cq);
+        BOOLF("roster_wavelog",     roster_wavelog);   // off->on pulls at once (wavelog_task)
         #undef BOOLF
         if (cJSON_IsNumber(it = cJSON_GetObjectItem(f, "robot_priority")))
             nf.robot_priority = (uint8_t)it->valuedouble;
+        if (cJSON_IsNumber(it = cJSON_GetObjectItem(f, "roster_wanted")))
+            nf.roster_wanted = it->valuedouble ? 1 : 0;
+        if (cJSON_IsNumber(it = cJSON_GetObjectItem(f, "roster_band_mode")))
+            nf.roster_band_mode = it->valuedouble ? 1 : 0;
+        if (cJSON_IsNumber(it = cJSON_GetObjectItem(f, "roster_sub_groups")))
+            nf.roster_sub_groups = (uint8_t)((int)it->valuedouble & 0xFF);
         settings_set_ft8_filters(&nf);
     }
 
@@ -9364,6 +9587,18 @@ static esp_err_t decodes_handler(httpd_req_t *req)
     // Hoisted: the worked-before test is band-scoped, and the band comes from the
     // dial - not from r->last_freq, which is the station's AUDIO tone.
     const uint32_t cur_dial_hz = cat_get_frequency();
+    // Roster (#25): one bounded catch-up per request, then the per-row tag -
+    // the same award_roster_tag() the Tab5 list colours and hides by.
+    award_tick(2000);
+    const bool roster_band = qs.ft8_filters.roster_band_mode != 0;
+    const roster_filter_t rf = {
+        .only_wanted = qs.ft8_filters.roster_only_wanted,
+        .wanted      = qs.ft8_filters.roster_wanted,
+        .band_mode   = roster_band,
+        .new_calls   = qs.ft8_filters.roster_new_calls,
+        .lotw_only   = qs.ft8_filters.roster_lotw_only,
+        .sub_groups  = qs.ft8_filters.roster_sub_groups,
+    };
     /* Two passes over the sorted rows: the current band first, then every
      * other band - the order the separator needs. */
     for (int pass = 0; pass < 2; pass++)
@@ -9380,6 +9615,7 @@ static esp_err_t decodes_handler(httpd_req_t *req)
          * AA1SL could not see the stations answering his CQ with only_cq set.
          * `me` is already upper-cased above for the sort. */
         const bool mentions_me = me[0] && strstr(r->last_text, me);
+        const roster_tag_t aw = award_roster_tag(r->call, dial_hz, roster_band);
         if (!is_partner && !mentions_me) {
             if (hide_cq && strncmp(r->last_text, "CQ ", 3) == 0) continue;
             // Worked before on this band, and the operator asked for them to go
@@ -9388,7 +9624,9 @@ static esp_err_t decodes_handler(httpd_req_t *req)
             // screen filtering and the other not.
             if (qs.ft8_filters.hide_worked_before &&
                 adif_log_contains_call_on_band(r->call, dial_hz)) continue;
-            if (qs.ft8_filters.incl_cq_only && strncmp(r->last_text, "CQ ", 3) != 0) continue;
+            if (!award_roster_shown(r->call, r->last_grid, dial_hz, &rf)) continue;
+            if (qs.ft8_filters.incl_cq_only &&
+                !award_roster_calling(r->last_text, qs.ft8_filters.roster_rr73_cq)) continue;
             if (!ft8_filter_match(r->last_text, &qs.ft8_filters)) continue;
         }
 
@@ -9439,6 +9677,26 @@ static esp_err_t decodes_handler(httpd_req_t *req)
         // new band-slot and worth working - the same rule the auto-answer
         // worked-before filter uses, so the browser cannot disagree with it.
         cJSON_AddBoolToObject(o, "wk",  dial_hz ? adif_log_contains_call_on_band(r->call, dial_hz) : false);
+        // Roster tag for the COUNTRY cell: new / band / wkd / cfm. Omitted
+        // when unknown, and for a row from the band before a hop (the Tab5
+        // draws those plain too).
+        if (on_cur && aw != ROSTER_UNKNOWN)
+            cJSON_AddStringToObject(o, "aw", award_roster_tag_name(aw));
+        /* State marker (#25 item 1), as on the Tab5: "st" the code, "as" its
+         * tag, only while the group is chased and the State is known. */
+        if (on_cur && rf.sub_groups) {
+            int sub = -1;
+            const roster_tag_t as = award_roster_sub_tag(r->call, r->last_grid, dial_hz,
+                                                         roster_band, rf.sub_groups, &sub);
+            if (as != ROSTER_UNKNOWN && sub >= 0) {
+                cJSON_AddStringToObject(o, "st", subdiv_code(sub));
+                cJSON_AddStringToObject(o, "as", award_roster_tag_name(as));
+            }
+        }
+        {   // LoTW upload within 183 days; absent while the list is not loaded
+            const lotw_act_t lw = lotw_act_recent(r->call);
+            if (lw != LOTW_ACT_UNKNOWN) cJSON_AddBoolToObject(o, "lw", lw == LOTW_ACT_YES);
+        }
         cJSON_AddBoolToObject(o, "pin", pin[0] && strcmp(r->call, pin) == 0);
         {
             const char *bn = adif_log_band_for_freq(dial_hz);
@@ -10544,6 +10802,8 @@ esp_err_t webserver_start(void)
     reg(&uri_adif_check);
     reg(&uri_adif_clear);
     reg(&uri_adif_import);
+    reg(&uri_award_import);
+    reg(&uri_award_get);
     reg(&uri_adif_import_sd);
     reg(&uri_adif_delete);
     reg(&uri_adif_edit);
@@ -10570,6 +10830,7 @@ esp_err_t webserver_start(void)
     reg(&uri_manual);
     reg(&uri_eqsl_creds);
     reg(&uri_qrz_lookup_creds);
+    reg(&uri_hamqth_creds);
     reg(&uri_eqsl_upload);
     reg(&uri_cloudlog_creds);
     reg(&uri_cloudlog_upload);

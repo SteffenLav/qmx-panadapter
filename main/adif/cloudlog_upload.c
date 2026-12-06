@@ -85,8 +85,10 @@ static size_t json_escape(const char *src, char *dst, size_t dst_sz)
 }
 
 // Decides whether `url` may be contacted at all, and says why not in words the
-// operator can act on. Re-run for every upload - see the header note.
-static bool address_is_acceptable(const char *url, char *why, size_t why_sz)
+// operator can act on. Re-run for every request - see the header note. Shared
+// with the roster's confirmation pull (wavelog_pull.c), which talks to the same
+// server with the same key: one rule for both directions, not two copies.
+bool cloudlog_address_ok(const char *url, char *why, size_t why_sz)
 {
     net_scheme_t scheme;
     char host[80];
@@ -123,6 +125,14 @@ static bool address_is_acceptable(const char *url, char *why, size_t why_sz)
     return true;
 }
 
+void cloudlog_api_url(const char *base, const char *endpoint, char *out, size_t out_sz)
+{
+    snprintf(out, out_sz, "%s/index.php/api/%s", base, endpoint);
+    // Trim a trailing slash on the operator's base URL so we never send "//".
+    char *p = strstr(out, "//index.php");
+    if (p) memmove(p, p + 1, strlen(p));
+}
+
 bool cloudlog_upload_pending(cloudlog_upload_result_t *result)
 {
     if (!result) return false;
@@ -138,7 +148,7 @@ bool cloudlog_upload_pending(cloudlog_upload_result_t *result)
         return false;
     }
 
-    if (!address_is_acceptable(cfg.cloudlog_url, result->error, sizeof(result->error))) {
+    if (!cloudlog_address_ok(cfg.cloudlog_url, result->error, sizeof(result->error))) {
         ESP_LOGW(TAG, "refusing upload: %s", result->error);
         return false;
     }
@@ -148,12 +158,7 @@ bool cloudlog_upload_pending(cloudlog_upload_result_t *result)
     if ((int)start >= total) return true;    // nothing pending
 
     char url[160];
-    snprintf(url, sizeof(url), "%s/index.php/api/qso", cfg.cloudlog_url);
-    // Trim a trailing slash on the operator's base URL so we never send "//".
-    {
-        char *p = strstr(url, "//index.php");
-        if (p) memmove(p, p + 1, strlen(p));
-    }
+    cloudlog_api_url(cfg.cloudlog_url, "qso", url, sizeof url);
 
     // PSRAM: this is well over the 16 KB threshold below which IDF forces an
     // allocation into scarce internal RAM (see the malloc audit in CLAUDE.md).

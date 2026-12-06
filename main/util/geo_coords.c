@@ -111,3 +111,9 @@ const char *geo_coords_name_for_call_n(const char *call, int *match_len)
     if (match_len) *match_len = (int)n;
     return p ? ENTITIES[p->ent].name : NULL;
 }
+
+uint16_t geo_coords_dxcc_for_call(const char *call)
+{
+    const prefix_coord_t *p = lookup(call);
+    return p ? ENTITIES[p->ent].dxcc : 0;
+}

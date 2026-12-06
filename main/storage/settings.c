@@ -104,6 +104,8 @@ static const char *TAG = "settings";
 #define KEY_EQSL_PSWD    "eqsl_pswd"
 #define KEY_QRZ_LU_USER  "qrz_lu_user"
 #define KEY_QRZ_LU_PASS  "qrz_lu_pass"
+#define KEY_HQ_USER      "hamqth_user"  /* HamQTH lookup, States (issue 25) */
+#define KEY_HQ_PASS      "hamqth_pass"
 #define KEY_EQSL_UPLOADED "eqsl_upl_n"
 #define KEY_CL_URL       "cl_url"
 #define KEY_CL_KEY       "cl_key"
@@ -297,7 +299,7 @@ static const char *TAG = "settings";
  * taken every one of them while the comment still said 62. Bumped to 5 words
  * rather than land the next person on a full bitmap behind a wrong number.
  * Cost is 4 bytes. Recount before trusting this figure again. */
-#define DIRTY_WORDS      6                        /* 192 bits; highest used 168, 23 spare */
+#define DIRTY_WORDS      6                        /* 192 bits; highest used 170, 21 spare */
 #define DIRTY_BITS_MAX   (DIRTY_WORDS * 32)
 
 typedef struct { uint32_t w[DIRTY_WORDS]; } dirty_t;
@@ -522,6 +524,8 @@ static inline bool dirty_test_any(const dirty_t *d, const uint8_t *bits, size_t 
 #define DIRTY_FT8_CQPAR       166  /* TXCQ period: any / even / odd */
 #define DIRTY_FT8_HOPSPL      167  /* hop CQ split: EVEN 1st half, ODD 2nd */
 #define DIRTY_WSPR_HOPST      168  /* WSPR hop stay, 2-min cycles */
+#define DIRTY_HQ_USER         169  /* HamQTH lookup username, States (issue 25) */
+#define DIRTY_HQ_PASS         170  /* HamQTH lookup password */
 #define DIRTY_MY_STATE        144  /* US state, for the directed-CQ filter */
 #define DIRTY_SPEC_PEAK       145  /* spectrum peak-hold window (A4) */
 #define DIRTY_CW_PEAK         146  /* CW audio peak filter width (A4) */
@@ -566,7 +570,7 @@ static const uint8_t s_config_export_bits[] = {
     DIRTY_ZOOM, DIRTY_BRIGHTNESS, DIRTY_CQ_MSG0, DIRTY_CQ_MSG1,
     DIRTY_CQ_MSG2, DIRTY_CQ_SEL, DIRTY_ONBOARDED, DIRTY_FT8_FILT,
     DIRTY_WIFI_ENABLED, DIRTY_QMX_GPS, DIRTY_FREQ_KP_CALC,
-    DIRTY_QRZ_KEY, DIRTY_QRZ_LU_USER, DIRTY_QRZ_LU_PASS, DIRTY_EQSL_USER, DIRTY_EQSL_PSWD,
+    DIRTY_QRZ_KEY, DIRTY_QRZ_LU_USER, DIRTY_QRZ_LU_PASS, DIRTY_HQ_USER, DIRTY_HQ_PASS, DIRTY_EQSL_USER, DIRTY_EQSL_PSWD,
     DIRTY_CL_URL, DIRTY_CL_KEY, DIRTY_CL_STATION,
     DIRTY_WF_BLACK, DIRTY_WF_CONTRAST, DIRTY_WF_BLEND, DIRTY_WF_WINDOW,
     DIRTY_DISP_FLIP, DIRTY_QMX_VOL, DIRTY_RX_AUD_VOL, DIRTY_CHARGE_LIM_EN,
@@ -860,6 +864,8 @@ static void flush_task(void *arg)
         if (dirty_test(&dirty_local, DIRTY_EQSL_PSWD))     nvs_set_str(s_nvs, KEY_EQSL_PSWD, snap->eqsl_pswd);
         if (dirty_test(&dirty_local, DIRTY_QRZ_LU_USER))   nvs_set_str(s_nvs, KEY_QRZ_LU_USER, snap->qrz_lookup_user);
         if (dirty_test(&dirty_local, DIRTY_QRZ_LU_PASS))   nvs_set_str(s_nvs, KEY_QRZ_LU_PASS, snap->qrz_lookup_pass);
+        if (dirty_test(&dirty_local, DIRTY_HQ_USER))       nvs_set_str(s_nvs, KEY_HQ_USER, snap->hamqth_user);
+        if (dirty_test(&dirty_local, DIRTY_HQ_PASS))       nvs_set_str(s_nvs, KEY_HQ_PASS, snap->hamqth_pass);
         if (dirty_test(&dirty_local, DIRTY_EQSL_UPLOADED)) nvs_set_u32(s_nvs, KEY_EQSL_UPLOADED, snap->eqsl_uploaded_n);
         if (dirty_test(&dirty_local, DIRTY_CL_URL))      nvs_set_str(s_nvs, KEY_CL_URL, snap->cloudlog_url);
         if (dirty_test(&dirty_local, DIRTY_CL_KEY))      nvs_set_str(s_nvs, KEY_CL_KEY, snap->cloudlog_key);
@@ -1240,6 +1246,8 @@ static void load_from_nvs(qmx_settings_t *out)
     out->qrz_uploaded_n = 0;
     out->qrz_lookup_user[0] = '\0';
     out->qrz_lookup_pass[0] = '\0';
+    out->hamqth_user[0] = '\0';
+    out->hamqth_pass[0] = '\0';
     out->eqsl_user[0] = '\0';
     out->eqsl_pswd[0] = '\0';
     out->eqsl_uploaded_n = 0;
@@ -1525,6 +1533,12 @@ static void load_from_nvs(qmx_settings_t *out)
     out->qrz_lookup_pass[0] = '\0';
     sz = sizeof(out->qrz_lookup_pass);
     nvs_get_str(s_nvs, KEY_QRZ_LU_PASS, out->qrz_lookup_pass, &sz);
+    out->hamqth_user[0] = '\0';
+    sz = sizeof(out->hamqth_user);
+    nvs_get_str(s_nvs, KEY_HQ_USER, out->hamqth_user, &sz);
+    out->hamqth_pass[0] = '\0';
+    sz = sizeof(out->hamqth_pass);
+    nvs_get_str(s_nvs, KEY_HQ_PASS, out->hamqth_pass, &sz);
     out->eqsl_user[0] = '\0';
     sz = sizeof(out->eqsl_user);
     nvs_get_str(s_nvs, KEY_EQSL_USER, out->eqsl_user, &sz);
@@ -2637,6 +2651,24 @@ int settings_get_ft8_cq_parity(void)
     if (!s_ready) return -1;
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     int v = s_pending.ft8_cq_parity;
+    xSemaphoreGive(s_mutex);
+    return v;
+}
+
+bool settings_get_roster_lotw_only(void)
+{
+    if (!s_ready) return false;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    bool v = s_pending.ft8_filters.roster_lotw_only;
+    xSemaphoreGive(s_mutex);
+    return v;
+}
+
+bool settings_get_roster_wavelog(void)
+{
+    if (!s_ready) return false;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    bool v = s_pending.ft8_filters.roster_wavelog;
     xSemaphoreGive(s_mutex);
     return v;
 }
@@ -4008,6 +4040,45 @@ void settings_get_bandplan(uint8_t *region_out, char grid_out[8])
     if (region_out) *region_out = s_pending.bandplan_region;
     if (grid_out)   memcpy(grid_out, s_pending.my_grid, sizeof(s_pending.my_grid));
     xSemaphoreGive(s_mutex);
+}
+
+static void set_str_field(char *dst, size_t sz, const char *v, int bit)
+{
+    if (!s_ready) return;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    snprintf(dst, sz, "%s", v ? v : "");
+    xSemaphoreGive(s_mutex);
+    mark_dirty(bit);
+}
+
+void settings_set_hamqth_user(const char *user)
+{
+    set_str_field(s_pending.hamqth_user, sizeof s_pending.hamqth_user, user, DIRTY_HQ_USER);
+}
+
+void settings_set_hamqth_pass(const char *pass)
+{
+    set_str_field(s_pending.hamqth_pass, sizeof s_pending.hamqth_pass, pass, DIRTY_HQ_PASS);
+}
+
+void settings_get_hamqth_creds(char user[40], char pass[40])
+{
+    if (user) user[0] = '\0';
+    if (pass) pass[0] = '\0';
+    if (!s_ready) return;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    if (user) memcpy(user, s_pending.hamqth_user, sizeof(s_pending.hamqth_user));
+    if (pass) memcpy(pass, s_pending.hamqth_pass, sizeof(s_pending.hamqth_pass));
+    xSemaphoreGive(s_mutex);
+}
+
+uint8_t settings_get_roster_sub_groups(void)
+{
+    if (!s_ready) return 0;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    uint8_t v = s_pending.ft8_filters.roster_sub_groups;
+    xSemaphoreGive(s_mutex);
+    return v;
 }
 
 void settings_get_qrz_lookup_creds(char user[40], char pass[40])

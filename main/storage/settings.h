@@ -303,6 +303,24 @@ typedef struct {
      * Auto-work-pileup keep moving on: they chose the target off a list.
      * Appended - an old NVS blob reads back 0 (off). */
     bool    keep_calling_busy;
+    /* --- DXCC roster (issue 25, Dan AD8LV) - appended; an old NVS blob reads
+     * back 0: show everyone, wanted = new entity, count Mixed. The COUNTRY
+     * cell's colour is unconditional (award.c); these only filter the list. */
+    bool    roster_only_wanted;  // display only: hide rows whose entity is not wanted
+    uint8_t roster_wanted;       // 0 = new entity (or new band in band mode), 1 = not confirmed
+    uint8_t roster_band_mode;    // 0 = Mixed (any band), 1 = the band the row was heard on
+    /* Slice 2 - appended, an old blob reads back 0 (off). */
+    bool    roster_lotw_only;    // hide calls with no LoTW upload in 183 days. Never hides
+                                 // a new entity / new band (the DXpedition exemption,
+                                 // award_roster_shown) or while the list is not loaded.
+    bool    roster_new_calls;    // a call never worked on any band is also wanted
+    bool    roster_rr73_cq;      // CQ only: a station signing off (RR73/RRR/73) counts as calling
+    /* Slice 3 - appended, an old blob reads back 0 (off). */
+    bool    roster_wavelog;      // pull confirmations from Wavelog (the Cloudlog URL/key/
+                                 // station) at start and every 6 h - wavelog_pull.h
+    /* States (issue 25 item 1) - appended, an old blob reads back 0 (none). */
+    uint8_t roster_sub_groups;   // bit g = also want a State/province of subdiv group g
+                                 // (subdiv.h: 0 US, 1 CA, 2 AU, 3 JA, 4 RU, 5 CN, 6 MX, 7 DE)
 } ft8_filters_t;
 
 // Power calibration ("Calibrate Power" WSPR-drawer button, main/ui/
@@ -516,6 +534,11 @@ typedef struct {
     // the XML Callsign Lookup service.
     char     qrz_lookup_user[40];
     char     qrz_lookup_pass[40];
+    // HamQTH.com XML lookup (free account), for net/state_lookup.c: the
+    // State/province of a station the roster cannot place from call or grid.
+    // Typed by the operator on the web page; sent nowhere but HamQTH.
+    char     hamqth_user[40];
+    char     hamqth_pass[40];
     uint32_t eqsl_uploaded_n; // count of ADIF records already uploaded to eQSL
     // Cloudlog / Wavelog (#171). Self-hosted, so the ADDRESS is the operator's -
     // the only upload target here whose host is not hardcoded. May be plain http
@@ -1236,6 +1259,8 @@ bool     settings_get_ft8_hop_cq_split(void);   // narrow
 bool     settings_get_ft8_auto_pileup(void);    // narrow: ft8_filters.auto_pileup
 uint8_t  settings_get_wspr_hop_stay_cycles(void); // narrow, 1..30
 bool settings_get_ft8_robot_en(void);     // narrow: ft8_filters.robot_en, same reason
+bool settings_get_roster_lotw_only(void); // narrow: the LoTW list is fetched only while on
+bool settings_get_roster_wavelog(void);   // narrow: the Wavelog pull runs only while on
 void settings_set_kbd_bindings(const kbd_bindings_t *b);
 
 // RX audio output: enable demodulated audio on the Tab5 speaker/headphone
@@ -1704,6 +1729,13 @@ void settings_set_qrz_lookup_pass(const char *pass);
 // Narrow getter for net/qrz_coords.c's background task - see the "targeted
 // getters, for code on a small stack" note above settings_get_wifi_static().
 void settings_get_qrz_lookup_creds(char user[40], char pass[40]);
+
+// HamQTH lookup credentials (net/state_lookup.c). NULL or "" clears.
+void settings_set_hamqth_user(const char *user);
+void settings_set_hamqth_pass(const char *pass);
+void settings_get_hamqth_creds(char user[40], char pass[40]);
+// Narrow: the roster's chased State/province groups (ft8_filters_t).
+uint8_t settings_get_roster_sub_groups(void);
 
 // Count of ADIF records already uploaded to eQSL (offset into the log file
 // for the next upload batch). Debounced flush.
