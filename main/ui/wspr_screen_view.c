@@ -2809,6 +2809,18 @@ void wspr_screen_view_tick(void)
             settings_load_all(&ms);
             const uint32_t want = ms.wspr_dial_hz;
             const uint32_t have = cat_get_frequency();
+            /* ⚠ AND NOT RIGHT AFTER ANY RETUNE OF THE PAGE'S DIAL. Only the
+             * entry push armed the settle below, so every band hop (and the
+             * web's wspr_dial_hz) logged a false mismatch 5 ms after its own
+             * FA write: 708 of them in Mark N8MH's logs (2026-12-06), one
+             * per hop, every one "old band vs new band". Arm the settle when
+             * the page's dial CHANGES, whoever changed it. */
+            static uint32_t s_seen_want = 0;
+            if (want != s_seen_want) {
+                s_seen_want = want;
+                const int64_t until = esp_timer_get_time() + 3000000;
+                if (until > s_dial_settle_us) s_dial_settle_us = until;
+            }
             /* ⚠ NOT WHILE OUR OWN PUSH IS STILL IN FLIGHT. cat_get_frequency()
              * reports the last FA POLL, which lags a write by up to ~150 ms, so
              * without this the check fires on the push it was triggered by and
