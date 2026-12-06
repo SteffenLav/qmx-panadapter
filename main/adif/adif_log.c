@@ -104,6 +104,11 @@ typedef struct {
     uint32_t hash;                  // of call only; a prefilter, never a match
     char call[ADIF_CALL_MAX];
     char band[ADIF_BAND_MAX];
+    // The roster's State/province (#25): the record's STATE and the first 4
+    // characters of its GRIDSQUARE, from the FIRST record of the pair. 9 bytes
+    // per pair; award.c turns them into a subdivision.
+    char state[4];
+    char grid[5];
 } worked_entry_t;
 
 // FNV-1a over the callsign. The scan runs per decode row and per spot row
@@ -198,7 +203,18 @@ static bool cache_grow(void)
 
 // Add a (callsign, band) pair to the worked cache (deduplicates on the pair,
 // grows on demand). band may be NULL/"" (e.g. an out-of-band log entry).
-static void cache_add(const char *call, const char *band)
+// state and grid may be NULL: the record had none.
+static adif_state_fn s_state_hook;
+void adif_log_set_state_hook(adif_state_fn fn) { s_state_hook = fn; }
+
+static void copy_short(char *dst, size_t cap, const char *src)
+{
+    size_t n = 0;
+    if (src) for (; src[n] && n < cap - 1; n++) dst[n] = src[n];
+    dst[n] = '\0';
+}
+
+static void cache_add(const char *call, const char *band, const char *state, const char *grid)
 {
     if (!call || !call[0]) return;
     if (!band) band = "";
@@ -214,6 +230,8 @@ static void cache_add(const char *call, const char *band)
     s_worked[s_worked_count].call[ADIF_CALL_MAX - 1] = '\0';
     strncpy(s_worked[s_worked_count].band, band, ADIF_BAND_MAX - 1);
     s_worked[s_worked_count].band[ADIF_BAND_MAX - 1] = '\0';
+    copy_short(s_worked[s_worked_count].state, sizeof s_worked[0].state, state);
+    copy_short(s_worked[s_worked_count].grid, sizeof s_worked[0].grid, grid);
     s_worked_count++;
 }
 
@@ -260,10 +278,12 @@ static void load_from_file(void)
         }
         if (!strstr(line, "<EOR>")) continue;
         count++;
-        char call[ADIF_CALL_MAX], band[ADIF_BAND_MAX];
+        char call[ADIF_CALL_MAX], band[ADIF_BAND_MAX], st[8], gr[12];
         if (adif_log_extract_field(line, "CALL", call, sizeof(call))) {
             if (!adif_log_extract_field(line, "BAND", band, sizeof(band))) band[0] = '\0';
-            cache_add(call, band);
+            if (!adif_log_extract_field(line, "STATE", st, sizeof st)) st[0] = '\0';
+            if (!adif_log_extract_field(line, "GRIDSQUARE", gr, sizeof gr)) gr[0] = '\0';
+            cache_add(call, band, st, gr);
         }
     }
 
@@ -717,6 +737,7 @@ static void write_record(FILE *f, const adif_qso_t *qso)
     write_field(f, "STATION_CALLSIGN", qso->my_call);
     write_field(f, "MY_GRIDSQUARE", qso->my_grid);
     write_field(f, "GRIDSQUARE",   qso->their_grid);
+    write_field(f, "STATE",        qso->their_state);
     if (qso->their_arrl_section && qso->their_arrl_section[0]) {
         // Standard ADIF fields for a Field Day-style contest exchange.
         // STX_STRING/SRX_STRING carry the literal "<class> <section>" text;
@@ -925,6 +946,17 @@ bool adif_log_record(const adif_qso_t *qso)
     // ⛔ NOT "free the diag log and retry". The first version of this fix did
     // that; in the replay it pushed the log into the spare blocks and the next
     // failed append corrupted it. A refused QSO is reported; nothing retries.
+    // Their State/province (#25 roster), when the caller did not give one: only
+    // a callbook answer the hook already holds. A state worked out from the
+    // call or the grid is NOT written - award.c works it out again on read,
+    // and a guess stored in the log would travel with every upload.
+    char state[8] = "";
+    adif_qso_t q = *qso;
+    if ((!q.their_state || !q.their_state[0]) && s_state_hook &&
+        s_state_hook(q.their_call, state, sizeof state))
+        q.their_state = state;
+    qso = &q;
+
     int  err = 0;
     bool admitted = false, write_ok = false;
     spiffs_guard_take();
@@ -965,7 +997,7 @@ bool adif_log_record(const adif_qso_t *qso)
  * update_check.c and ft8_status.c already guard this way; these did not. */
     if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY);
     s_count++;
-    cache_add(qso->their_call, freq_to_band(qso->freq_hz));
+    cache_add(qso->their_call, freq_to_band(qso->freq_hz), qso->their_state, qso->their_grid);
     if (s_lock) xSemaphoreGive(s_lock);
 
     ESP_LOGI(TAG, "Logged QSO #%d: %s @ %.4f MHz (%s/%s)",
@@ -1036,6 +1068,8 @@ int adif_log_worked_snapshot(int start, adif_worked_pair_t *out, int max, uint32
     for (int i = start; i >= 0 && i < s_worked_count && n < max; i++, n++) {
         memcpy(out[n].call, s_worked[i].call, sizeof out[n].call);
         memcpy(out[n].band, s_worked[i].band, sizeof out[n].band);
+        memcpy(out[n].state, s_worked[i].state, sizeof out[n].state);
+        memcpy(out[n].grid, s_worked[i].grid, sizeof out[n].grid);
     }
     if (s_lock) xSemaphoreGive(s_lock);
     return n;
@@ -1784,7 +1818,10 @@ static int import_ex_admitted(const char *adif_text, adif_import_result_t *res)
                 band[sizeof(band) - 1] = '\0';
             }
         }
-        cache_add(call, band);
+        char st[8], gr[12];
+        if (!adif_log_extract_field(norm, "STATE", st, sizeof st)) st[0] = '\0';
+        if (!adif_log_extract_field(norm, "GRIDSQUARE", gr, sizeof gr)) gr[0] = '\0';
+        cache_add(call, band, st, gr);
         added++;
         res->added++;
 
@@ -2407,6 +2444,7 @@ static int index_segment_insert(const widx_ent_t *e, int n)
             worked_entry_t *w = &s_worked[s_idx_count + i];
             memcpy(w->call, e[i].call, ADIF_CALL_MAX); w->call[ADIF_CALL_MAX - 1] = '\0';
             memcpy(w->band, e[i].band, ADIF_BAND_MAX); w->band[ADIF_BAND_MAX - 1] = '\0';
+            w->state[0] = w->grid[0] = '\0';   // the card index keeps call + band only
             w->hash = call_hash(w->call);
         }
         s_idx_count += n;

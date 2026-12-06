@@ -20,11 +20,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "subdiv.h"
+
 #define AWARD_DXCC_MAX 600      // ADIF DXCC numbers run 0..522 (2026)
 
+// The same two masks per State/province (subdiv.h index). A subdivision is
+// CONFIRMED only when the confirming record itself carries the STATE: that is
+// what WAS, RAC and the others credit. A state worked out from the call, the
+// grid or a callbook marks it worked, never confirmed.
 typedef struct {
     uint32_t wkd[AWARD_DXCC_MAX];   // bit = band index (award_band_index)
     uint32_t cfm[AWARD_DXCC_MAX];
+    uint32_t sub_wkd[SUBDIV_MAX];
+    uint32_t sub_cfm[SUBDIV_MAX];
 } award_idx_t;
 
 // Which received-QSL fields count as a confirmation.
@@ -56,6 +64,17 @@ void award_idx_clear(award_idx_t *ix);
 // One QSO. dxcc 0 = unknown (ignored). band -1 = unknown: counts for Mixed
 // only, so it is stored on a reserved bit.
 void award_idx_add(award_idx_t *ix, uint16_t dxcc, int band, bool confirmed);
+// One QSO's subdivision. sub -1 = unknown (ignored).
+void award_idx_add_sub(award_idx_t *ix, int sub, int band, bool confirmed);
+
+// The subdivision of a record: STATE field, else the call, else a unique grid,
+// else the callbook hook. *from_state tells whether the STATE field gave it.
+int award_idx_subdiv_of(uint16_t dxcc, const char *call, const char *state,
+                        const char *grid, bool *from_state);
+// A callbook answer for a call (net/state_lookup.c), consulted last. NULL = none.
+// Must be cheap: it runs once per record of a several-MB import.
+typedef int (*award_subdiv_fn)(uint16_t dxcc, const char *call);
+void award_idx_set_subdiv_hook(award_subdiv_fn fn);
 
 typedef struct {
     int records;        // <EOR> seen
@@ -65,6 +84,9 @@ typedef struct {
     int dxcc_prefix;    // entity from the callsign prefix
     int dxcc_disagree;  // record had DXCC AND the prefix gave a different one
     int confirmed;      // records that counted as confirmed
+    int sub_state;      // subdivision from the STATE field
+    int sub_derived;    // ... from call, grid or callbook
+    int sub_unknown;    // tracked entity, subdivision not found
 } award_parse_stats_t;
 
 // Parse ADIF text (header optional, any field order, any tag case, records on
@@ -93,7 +115,10 @@ int award_idx_parse_part(award_idx_t *ix, const char *text, size_t len,
 void award_idx_merge(award_idx_t *dst, const award_idx_t *src);
 
 award_state_t award_idx_state(const award_idx_t *ix, uint16_t dxcc, int band);
+award_state_t award_idx_sub_state(const award_idx_t *ix, int sub, int band);
 
 // Entity counts, for the summary line and for the host test against a
 // reference count. band = AWARD_BAND_ANY for Mixed.
 void award_idx_counts(const award_idx_t *ix, int band, int *worked, int *confirmed);
+// The same over one subdivision group (subdiv.h), e.g. 0 = US.
+void award_idx_sub_counts(const award_idx_t *ix, int group, int band, int *worked, int *confirmed);

@@ -5,8 +5,9 @@
 //     confirmed - the own log carries no QSL fields. Kept current in small
 //     time-bounded steps (award_tick), never in one long pass.
 //   * REF: from an uploaded LoTW QSL report or a Wavelog / logger export.
-//     Saved to SPIFFS (4.8 KB + header), read back at boot. The upload is
+//     Saved to SPIFFS (7.3 KB + header), read back at boot. The upload is
 //     parsed in pieces: the file itself is never stored.
+// Both also hold worked / confirmed per State/province (subdiv.h).
 #pragma once
 
 #include <stdbool.h>
@@ -42,6 +43,20 @@ typedef enum {
 // Does NOT advance the OWN table: call award_tick() once per redraw first.
 // Returns ROSTER_UNKNOWN until the OWN table has caught up with the log.
 roster_tag_t award_roster_tag(const char *call, uint32_t dial_hz, bool band_mode);
+// The State/province tag for one decode row (subdiv.h), with the same meaning:
+// NEW_ENTITY = a subdivision never worked, NEW_BAND = not on this band.
+// sub_groups: bit g = chase subdivision group g (bit 0 = US). grid: the grid
+// in the decode, "" if none. *sub_out (may be NULL) = the subdivision or -1.
+// ROSTER_UNKNOWN when the group is not chased, the subdivision is not known
+// (a callbook lookup is asked for then), OWN has not caught up, or the
+// reference was saved without states (load it again).
+roster_tag_t award_roster_sub_tag(const char *call, const char *grid, uint32_t dial_hz,
+                                  bool band_mode, uint8_t sub_groups, int *sub_out);
+// Called with a call whose subdivision is not known, from the roster path only
+// (never from an import): the callbook lookup queues it. Must not block.
+typedef void (*award_sub_want_fn)(uint16_t dxcc, const char *call);
+void award_set_sub_want_hook(award_sub_want_fn fn);
+
 // wanted: 0 = new entity / new band, 1 = anything not confirmed.
 // UNKNOWN is always wanted: a station we cannot place is never hidden.
 bool award_roster_wanted(roster_tag_t t, uint8_t wanted);
@@ -57,10 +72,15 @@ typedef struct {
     bool    new_calls;     // a call never worked on any band is also wanted
     bool    lotw_only;     // hide calls with no LoTW upload in 183 days -
                            // except a new entity / new band (DXpeditions)
+    uint8_t sub_groups;    // States: bit g = a wanted subdivision of group g
+                           // is wanted too (same Wanted / Count rules); 0 = off
 } roster_filter_t;
 // dial_hz = the band the row was heard on (0 = unknown). Never hides on what
 // is not known: no entity, OWN not caught up, LoTW list not loaded.
-bool award_roster_shown(const char *call, uint32_t dial_hz, const roster_filter_t *f);
+// grid = the grid in the decode ("" or NULL if none), for the States rule.
+// A station whose subdivision is not known is judged on its entity alone.
+bool award_roster_shown(const char *call, const char *grid, uint32_t dial_hz,
+                        const roster_filter_t *f);
 
 // "CQ only" with "RR73 as CQ": a CQ, or - when rr73_as_cq - a sign-off
 // "DEST SRC RR73|RRR|73", which says SRC is free again (Dan's GridTracker
@@ -78,6 +98,9 @@ typedef struct {
     int64_t  ref_time;         // unix time of the import, 0 unknown
     int      worked, confirmed;          // merged, for the band asked
     int      ref_worked, ref_confirmed_e; // reference alone, same band
+    bool     ref_has_sub;      // reference carries states (saved by this table)
+    int      sub_worked[SUBDIV_GROUPS], sub_confirmed[SUBDIV_GROUPS];  // merged
+    int      ref_sub_state;    // reference records whose STATE gave the subdivision
 } award_summary_t;
 void award_summary(int band, award_summary_t *out);
 

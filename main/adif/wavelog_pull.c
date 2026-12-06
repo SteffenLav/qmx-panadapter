@@ -106,11 +106,15 @@ static bool pull_once(void)
         }
 
     // fetchfromid 0 + a limit no log reaches = the whole log in one reply.
-    // The fields list is what lets Wavelog drop duplicate rows.
-    char body[320];
+    // The fields list is what lets Wavelog drop duplicate rows. STATE is the
+    // roster's State/province (Wavelog fills it from its callbook); CALL and
+    // GRIDSQUARE are left out on purpose: either makes nearly every QSO a row
+    // of its own, and a record without STATE has nothing a call rule would add
+    // for a confirmation (subdiv.h: only the STATE field confirms).
+    char body[384];
     int blen = snprintf(body, sizeof body,
         "{\"key\":\"%s\",\"station_id\":%s,\"fetchfromid\":0,\"limit\":10000000,"
-        "\"output_format\":\"json\",\"fields\":[\"DXCC\",\"BAND\",\"LOTW_QSL_RCVD\",\"QSL_RCVD\"]}",
+        "\"output_format\":\"json\",\"fields\":[\"DXCC\",\"BAND\",\"STATE\",\"LOTW_QSL_RCVD\",\"QSL_RCVD\"]}",
         key, stn);
     if (blen < 0 || blen >= (int)sizeof body) { finish(false, 0, "request too long"); return false; }
 

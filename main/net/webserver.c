@@ -7535,6 +7535,7 @@ static esp_err_t settings_get_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(f, "roster_new_calls",   c.ft8_filters.roster_new_calls);
     cJSON_AddBoolToObject(f, "roster_rr73_cq",     c.ft8_filters.roster_rr73_cq);
     cJSON_AddBoolToObject(f, "roster_wavelog",     c.ft8_filters.roster_wavelog);
+    cJSON_AddNumberToObject(f, "roster_sub_groups", c.ft8_filters.roster_sub_groups);
 
     cJSON_AddBoolToObject(root, "spots_en",          c.spots_en);
     cJSON_AddBoolToObject(root, "rbn_en",            c.rbn_en);
@@ -8456,6 +8457,8 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
             nf.roster_wanted = it->valuedouble ? 1 : 0;
         if (cJSON_IsNumber(it = cJSON_GetObjectItem(f, "roster_band_mode")))
             nf.roster_band_mode = it->valuedouble ? 1 : 0;
+        if (cJSON_IsNumber(it = cJSON_GetObjectItem(f, "roster_sub_groups")))
+            nf.roster_sub_groups = (uint8_t)((int)it->valuedouble & 0xFF);
         settings_set_ft8_filters(&nf);
     }
 
@@ -9562,6 +9565,7 @@ static esp_err_t decodes_handler(httpd_req_t *req)
         .band_mode   = roster_band,
         .new_calls   = qs.ft8_filters.roster_new_calls,
         .lotw_only   = qs.ft8_filters.roster_lotw_only,
+        .sub_groups  = qs.ft8_filters.roster_sub_groups,
     };
     /* Two passes over the sorted rows: the current band first, then every
      * other band - the order the separator needs. */
@@ -9588,7 +9592,7 @@ static esp_err_t decodes_handler(httpd_req_t *req)
             // screen filtering and the other not.
             if (qs.ft8_filters.hide_worked_before &&
                 adif_log_contains_call_on_band(r->call, dial_hz)) continue;
-            if (!award_roster_shown(r->call, dial_hz, &rf)) continue;
+            if (!award_roster_shown(r->call, r->last_grid, dial_hz, &rf)) continue;
             if (qs.ft8_filters.incl_cq_only &&
                 !award_roster_calling(r->last_text, qs.ft8_filters.roster_rr73_cq)) continue;
             if (!ft8_filter_match(r->last_text, &qs.ft8_filters)) continue;

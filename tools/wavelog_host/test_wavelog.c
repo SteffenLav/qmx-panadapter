@@ -1,7 +1,7 @@
 /* Host test for main/adif/wavelog_parse.c - issue 25 (roster), Wavelog pull.
  *
  *   gcc -O1 -Wall -I main/adif -o build_wavelog.exe \
- *       tools/wavelog_host/test_wavelog.c main/adif/wavelog_parse.c main/adif/award_idx.c
+ *       tools/wavelog_host/test_wavelog.c main/adif/wavelog_parse.c main/adif/award_idx.c  *       main/adif/subdiv.c
  *
  *   build_wavelog.exe              unit tests, exit 1 on a failure
  *   build_wavelog.exe REPLY.json   parse a saved reply (curl -d ... > REPLY.json)

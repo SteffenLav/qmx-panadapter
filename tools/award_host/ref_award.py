@@ -16,6 +16,9 @@ in both counts and they are not an independent check.
 """
 import collections, json, re, subprocess, sys
 
+SUB_GROUP = {291: "US", 6: "US", 110: "US", 1: "CA", 150: "AU", 339: "JA",
+             54: "RU", 15: "RU", 318: "CN", 50: "MX", 230: "DE"}
+
 TAG = re.compile(rb"<([A-Za-z0-9_]+)(?::(\d+)(?::[^>]*)?)?>")
 
 
@@ -43,6 +46,9 @@ def main():
     exe = sys.argv[2] if len(sys.argv) > 2 else "build_award.exe"
     data = open(path, "rb").read()
     cfm = collections.defaultdict(set)       # band -> dxcc set (confirmed, DXCC field)
+    # Confirmed State/province per group: only a confirmed record's own STATE
+    # counts (subdiv.h). Russia's two merged regions read as their new codes.
+    sub_cfm = collections.defaultdict(set)
     with_dxcc, n = [], 0
     for r in records(data):
         n += 1
@@ -55,6 +61,14 @@ def main():
             b = r.get("BAND", "").lower()
             cfm[b].add(dx)
             cfm["*"].add(dx)
+            g = SUB_GROUP.get(dx)
+            st = r.get("STATE", "").strip().upper()
+            if g and st:
+                if g == "JA" and len(st) == 1:
+                    st = "0" + st
+                if g == "RU":
+                    st = {"OB": "IR", "TM": "KK"}.get(st, st)
+                sub_cfm[g].add(st)
 
     out = json.loads(subprocess.run([exe, path], capture_output=True, text=True, check=True).stdout)
     print("records: ref %d, C %d" % (n, out["records"]))
@@ -67,6 +81,13 @@ def main():
         print("  %-6s confirmed ref %4d  C %4d%s" % (b, r, c, flag))
     if len(cfm["*"]) != out["mixed"]["confirmed"]:
         bad += 1
+    for g, v in out["subdiv"].items():
+        if not isinstance(v, list):
+            continue
+        r = len(sub_cfm.get(g, ()))
+        flag = "" if r == v[1] else "   <-- DIFFERS"
+        bad += bool(flag)
+        print("  %-3s states confirmed ref %3d  C %3d of %d%s" % (g, r, v[1], v[2], flag))
     print("records with DXCC field: %d; prefix disagrees on %d (C harness count)"
           % (out["dxcc_field"], out["dxcc_disagree"]))
     print("RESULT:", "AGREE" if not bad and n == out["records"] else "DIFFER")

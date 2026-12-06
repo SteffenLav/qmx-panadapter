@@ -13,6 +13,7 @@
 #include "rtty_rx.h"           // R019: rtty_rx_defaults() for the rtty_* keys
 #include "audio/rx_audio.h"     // rx_audio_apply_settings() - an import must be audible
 #include "adif/lotw_upload.h"   // lotw_read/store_cert/key_b64 for full backup
+#include "adif/subdiv.h"        // roster_states = US,CA
 
 static const char *TAG = "config_io";
 
@@ -279,6 +280,11 @@ char *config_io_export(size_t *out_len)
     APP("roster_new_calls      = %s\n", yn(c.ft8_filters.roster_new_calls));
     APP("roster_rr73_cq        = %s\n", yn(c.ft8_filters.roster_rr73_cq));
     APP("roster_wavelog        = %s\n", yn(c.ft8_filters.roster_wavelog));
+    {
+        char gl[48];
+        subdiv_groups_format(c.ft8_filters.roster_sub_groups, gl, sizeof gl);
+        APP("roster_states         = %s\n", gl[0] ? gl : "none");
+    }
 
     /* ⭐ THE POWER CALIBRATION - the reason this whole audit happened.
      *
@@ -711,6 +717,7 @@ int config_io_import(char *text)
             else if (!strcasecmp(key, "roster_new_calls"))      { filt.roster_new_calls = b; filt_touched = true; }
             else if (!strcasecmp(key, "roster_rr73_cq"))        { filt.roster_rr73_cq = b; filt_touched = true; }
             else if (!strcasecmp(key, "roster_wavelog"))        { filt.roster_wavelog = b; filt_touched = true; }
+            else if (!strcasecmp(key, "roster_states"))  { filt.roster_sub_groups = subdiv_groups_parse(val); filt_touched = true; }
             else if (!strcasecmp(key, "include1")) { strncpy(filt.incl_text[0], val, FT8_FILTER_TEXT_LEN - 1); filt.incl_text[0][FT8_FILTER_TEXT_LEN-1]='\0'; filt_touched = true; }
             else if (!strcasecmp(key, "include2")) { strncpy(filt.incl_text[1], val, FT8_FILTER_TEXT_LEN - 1); filt.incl_text[1][FT8_FILTER_TEXT_LEN-1]='\0'; filt_touched = true; }
             else if (!strcasecmp(key, "exclude1")) { strncpy(filt.excl_text[0], val, FT8_FILTER_TEXT_LEN - 1); filt.excl_text[0][FT8_FILTER_TEXT_LEN-1]='\0'; filt_touched = true; }

@@ -1429,6 +1429,7 @@ static void rebuild_list(void)
         .band_mode   = s_roster_band_mode,
         .new_calls   = qs.ft8_filters.roster_new_calls,
         .lotw_only   = qs.ft8_filters.roster_lotw_only,
+        .sub_groups  = qs.ft8_filters.roster_sub_groups,
     };
     uint32_t wanted_freq  = (rf.only_wanted || rf.lotw_only) ? cat_get_frequency() : 0;
 
@@ -1503,7 +1504,7 @@ static void rebuild_list(void)
             if (hide_wb && adif_log_contains_call_on_band(snap[i].call,
                                snap[i].dial_hz ? snap[i].dial_hz : hide_wb_freq)) continue;
             /* Roster (#25): the same award_roster_shown() the web list calls. */
-            if (!award_roster_shown(snap[i].call,
+            if (!award_roster_shown(snap[i].call, snap[i].last_grid,
                     snap[i].dial_hz ? snap[i].dial_hz : wanted_freq, &rf)) continue;
             if (cq_hide_our_parity) {
                 // Same nearest-slot parity rounding as the per-row E/O indicator.

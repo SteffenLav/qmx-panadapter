@@ -1,6 +1,7 @@
 // DXCC worked / confirmed state for the FT8 roster - see award.h.
 #include "award.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -18,23 +19,33 @@ static const char *TAG = "award";
 
 #define REF_PATH "/spiffs/award_ref.bin"
 #define REF_TMP  "/spiffs/award_ref.tmp"
-#define REF_MAGIC "AWDREF1"
+#define REF_MAGIC  "AWDREF2"
+#define REF_MAGIC1 "AWDREF1"   // before States: DXCC part only
 
 // The file: this header, then one award_idx_t. The band bit order of
-// award_idx.c is part of the format (BANDS[] must never be reordered).
+// award_idx.c is part of the format (BANDS[] must never be reordered), and so
+// is the subdivision table order: table_id says which table wrote it.
 typedef struct {
     char     magic[8];
     uint32_t size;          // sizeof(award_idx_t), a guard against a changed AWARD_DXCC_MAX
     uint32_t flags;
     int32_t  records, added, confirmed;
     int64_t  time;
+    uint32_t table_id;      // subdiv_table_id() when saved
+    int32_t  sub_state;     // records whose STATE gave the subdivision
 } ref_hdr_t;
+// The AWDREF1 file: the same header without the last two fields, then the
+// DXCC part (wkd + cfm) only.
+#define REF1_HDR_SIZE offsetof(ref_hdr_t, table_id)
+#define REF1_IDX_SIZE (2 * AWARD_DXCC_MAX * sizeof(uint32_t))
 
 // Both tables in PSRAM: 2 x 4.8 KB is not worth internal RAM (see the
 // internal RAM audit - nothing here is latency- or DMA-critical).
 static award_idx_t      *s_own, *s_ref;
 static ref_hdr_t         s_ref_hdr;
 static bool              s_ref_loaded;
+static bool              s_ref_has_sub;   // the saved table has states from THIS subdiv table
+static award_sub_want_fn s_sub_want;
 static SemaphoreHandle_t s_mx;
 
 // OWN progress through adif_log's worked table.
@@ -54,13 +65,33 @@ static bool ref_load(const char *path)
 {
     FILE *f = fopen(path, "rb");
     if (!f) return false;
-    ref_hdr_t h;
-    bool ok = fread(&h, 1, sizeof h, f) == sizeof h &&
-              !memcmp(h.magic, REF_MAGIC, 8) && h.size == sizeof(award_idx_t) &&
-              fread(s_ref, 1, sizeof *s_ref, f) == sizeof *s_ref;
+    ref_hdr_t h = {0};
+    award_idx_clear(s_ref);
+    bool ok = false, has_sub = false;
+    if (fread(&h, 1, REF1_HDR_SIZE, f) == REF1_HDR_SIZE) {
+        if (!memcmp(h.magic, REF_MAGIC, 8) && h.size == sizeof(award_idx_t) &&
+            fread(&h.table_id, 1, sizeof h - REF1_HDR_SIZE, f) == sizeof h - REF1_HDR_SIZE &&
+            fread(s_ref, 1, sizeof *s_ref, f) == sizeof *s_ref) {
+            ok = true;
+            has_sub = h.table_id == subdiv_table_id();
+            if (!has_sub) {
+                // Another subdivision table wrote it: its indexes mean other
+                // states. Keep the DXCC part, which does not depend on it.
+                memset(s_ref->sub_wkd, 0, sizeof s_ref->sub_wkd);
+                memset(s_ref->sub_cfm, 0, sizeof s_ref->sub_cfm);
+            }
+        } else if (!memcmp(h.magic, REF_MAGIC1, 8) && h.size == REF1_IDX_SIZE &&
+                   fread(s_ref->wkd, 1, sizeof s_ref->wkd, f) == sizeof s_ref->wkd &&
+                   fread(s_ref->cfm, 1, sizeof s_ref->cfm, f) == sizeof s_ref->cfm) {
+            ok = true;   // saved before States existed
+            h.table_id = 0;
+            h.sub_state = 0;
+        }
+    }
     fclose(f);
     if (!ok) { award_idx_clear(s_ref); return false; }
     s_ref_hdr = h;
+    s_ref_has_sub = has_sub;
     return true;
 }
 
@@ -82,8 +113,9 @@ void award_init(void)
         rename(REF_TMP, REF_PATH);
     }
     if (s_ref_loaded)
-        ESP_LOGI(TAG, "reference: %d records, %d confirmed QSOs, flags 0x%x",
-                 (int)s_ref_hdr.records, (int)s_ref_hdr.confirmed, (unsigned)s_ref_hdr.flags);
+        ESP_LOGI(TAG, "reference: %d records, %d confirmed QSOs, flags 0x%x, states %s",
+                 (int)s_ref_hdr.records, (int)s_ref_hdr.confirmed, (unsigned)s_ref_hdr.flags,
+                 s_ref_has_sub ? "yes" : "no (load it again)");
 }
 
 int award_band_for_hz(uint32_t hz)
@@ -122,16 +154,23 @@ bool award_tick(int64_t budget_us)
         }
         if (n == 0) { ready = true; break; }
         uint16_t dx[32];
-        int band[32];
+        int band[32], sub[32];
         for (int i = 0; i < n; i++) {
             buf[i].call[sizeof buf[i].call - 1] = '\0';
             buf[i].band[sizeof buf[i].band - 1] = '\0';
+            buf[i].state[sizeof buf[i].state - 1] = '\0';
+            buf[i].grid[sizeof buf[i].grid - 1] = '\0';
             dx[i]   = geo_coords_dxcc_for_call(buf[i].call);
             band[i] = award_band_index(buf[i].band);
+            // OWN is never confirmed, so where the state came from does not matter.
+            sub[i]  = award_idx_subdiv_of(dx[i], buf[i].call, buf[i].state, buf[i].grid, NULL);
         }
         lock();
         if (ep == s_own_epoch) {
-            for (int i = 0; i < n; i++) award_idx_add(s_own, dx[i], band[i], false);
+            for (int i = 0; i < n; i++) {
+                award_idx_add(s_own, dx[i], band[i], false);
+                award_idx_add_sub(s_own, sub[i], band[i], false);
+            }
             s_own_done += n;
         }
         unlock();
@@ -196,6 +235,50 @@ roster_tag_t award_roster_tag(const char *call, uint32_t dial_hz, bool band_mode
     return b == AWARD_CONFIRMED ? ROSTER_CONFIRMED : ROSTER_WORKED;
 }
 
+void award_set_sub_want_hook(award_sub_want_fn fn) { s_sub_want = fn; }
+
+// Merged OWN + REF state of one subdivision. Caller holds the lock.
+static award_state_t sub_state_locked(int sub, int band)
+{
+    award_state_t a = award_idx_sub_state(s_own, sub, band);
+    award_state_t b = s_ref_loaded && s_ref_has_sub ? award_idx_sub_state(s_ref, sub, band)
+                                                    : AWARD_NEW;
+    return a > b ? a : b;
+}
+
+roster_tag_t award_roster_sub_tag(const char *call, const char *grid, uint32_t dial_hz,
+                                  bool band_mode, uint8_t sub_groups, int *sub_out)
+{
+    if (sub_out) *sub_out = -1;
+    if (!call || !call[0] || !s_own || !sub_groups) return ROSTER_UNKNOWN;
+    lock();
+    bool ready = s_own_ready;
+    // A reference loaded WITHOUT states (an AWDREF1 file, or another table)
+    // would make every confirmed state read as new. Say nothing until it is
+    // loaded again.
+    bool ref_ok = !s_ref_loaded || s_ref_has_sub;
+    unlock();
+    if (!ready || !ref_ok) return ROSTER_UNKNOWN;
+    uint16_t dx = geo_coords_dxcc_for_call(call);
+    int g = dx ? subdiv_group_of_dxcc(dx) : -1;
+    if (g < 0 || !(sub_groups & (1u << g))) return ROSTER_UNKNOWN;
+    // The decode carries no STATE field: call, grid, then the callbook cache.
+    int sub = award_idx_subdiv_of(dx, call, "", grid ? grid : "", NULL);
+    if (sub_out) *sub_out = sub;
+    if (sub < 0) {
+        if (s_sub_want) s_sub_want(dx, call);
+        return ROSTER_UNKNOWN;
+    }
+    int band = band_mode ? award_band_for_hz(dial_hz) : AWARD_BAND_ANY;
+    lock();
+    award_state_t m = sub_state_locked(sub, AWARD_BAND_ANY);
+    award_state_t b = band != AWARD_BAND_ANY ? sub_state_locked(sub, band) : m;
+    unlock();
+    if (m == AWARD_NEW) return ROSTER_NEW_ENTITY;
+    if (b == AWARD_NEW) return ROSTER_NEW_BAND;
+    return b == AWARD_CONFIRMED ? ROSTER_CONFIRMED : ROSTER_WORKED;
+}
+
 bool award_roster_wanted(roster_tag_t t, uint8_t wanted)
 {
     switch (t) {
@@ -236,6 +319,14 @@ void award_summary(int band, award_summary_t *out)
         award_state_t s = a > b ? a : b;
         if (s >= AWARD_WORKED) out->worked++;
         if (s == AWARD_CONFIRMED) out->confirmed++;
+    }
+    out->ref_has_sub = s_ref_loaded && s_ref_has_sub;
+    out->ref_sub_state = s_ref_loaded ? s_ref_hdr.sub_state : 0;
+    for (int i = 0; i < subdiv_count(); i++) {
+        int g = subdiv_group(i);
+        award_state_t s = sub_state_locked(i, band);
+        if (s >= AWARD_WORKED) out->sub_worked[g]++;
+        if (s == AWARD_CONFIRMED) out->sub_confirmed[g]++;
     }
     unlock();
 }
@@ -303,6 +394,8 @@ bool award_import_end(award_import_t *im, award_parse_stats_t *stats, char *err,
     h.records = im->st.records;
     h.added = im->st.added;
     h.confirmed = im->st.confirmed;
+    h.table_id = subdiv_table_id();
+    h.sub_state = im->st.sub_state;
     time_t now = time(NULL);
     h.time = now > 1700000000 ? (int64_t)now : 0;
 
@@ -321,10 +414,13 @@ bool award_import_end(award_import_t *im, award_parse_stats_t *stats, char *err,
     memcpy(s_ref, &im->ix, sizeof *s_ref);
     s_ref_hdr = h;
     s_ref_loaded = true;
+    s_ref_has_sub = true;
     unlock();
     ESP_LOGI(TAG, "reference imported: %d records, %d added, %d no entity, %d confirmed QSOs, "
-                  "%d by DXCC field (%d disagree with prefix)", im->st.records, im->st.added,
-             im->st.no_entity, im->st.confirmed, im->st.dxcc_field, im->st.dxcc_disagree);
+                  "%d by DXCC field (%d disagree with prefix); states %d from STATE, %d derived, "
+                  "%d unknown", im->st.records, im->st.added,
+             im->st.no_entity, im->st.confirmed, im->st.dxcc_field, im->st.dxcc_disagree,
+             im->st.sub_state, im->st.sub_derived, im->st.sub_unknown);
     award_import_abort(im);
     return true;
 }
@@ -334,12 +430,14 @@ void award_ref_clear(void)
     lock();
     if (s_ref) award_idx_clear(s_ref);
     s_ref_loaded = false;
+    s_ref_has_sub = false;
     memset(&s_ref_hdr, 0, sizeof s_ref_hdr);
     unlock();
     remove(REF_PATH);
 }
 
-bool award_roster_shown(const char *call, uint32_t dial_hz, const roster_filter_t *f)
+bool award_roster_shown(const char *call, const char *grid, uint32_t dial_hz,
+                        const roster_filter_t *f)
 {
     if (!f || !call || !call[0]) return true;
     roster_tag_t tag = ROSTER_UNKNOWN;
@@ -360,6 +458,12 @@ bool award_roster_shown(const char *call, uint32_t dial_hz, const roster_filter_
     if (!f->only_wanted) return true;
     if (!tagged) tag = award_roster_tag(call, dial_hz, f->band_mode);
     if (award_roster_wanted(tag, f->wanted)) return true;
+    // A wanted State/province in a worked entity. An unknown subdivision does
+    // not show the row: the entity alone has decided it above.
+    if (f->sub_groups) {
+        roster_tag_t st = award_roster_sub_tag(call, grid, dial_hz, f->band_mode, f->sub_groups, NULL);
+        if (st != ROSTER_UNKNOWN && award_roster_wanted(st, f->wanted)) return true;
+    }
     // New calls: a station never worked on any band, even in a worked entity.
     return f->new_calls && !adif_log_contains_call(call);
 }

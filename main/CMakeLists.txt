@@ -201,6 +201,7 @@ idf_component_register(
         "wspr_sim.c"
         "adif/adif_log.c"
         "adif/award_idx.c"
+        "adif/subdiv.c"
         "adif/award.c"
         "adif/lotw_act.c"
         "adif/lotw_act_fetch.c"

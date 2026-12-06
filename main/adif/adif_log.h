@@ -39,7 +39,16 @@ typedef struct {
     const char *name;             // NAME
     const char *qth;              // QTH
     const char *comment;          // COMMENT
+    // Their State/province as an ADIF STATE code ("NY", "ON", "01"). NULL =
+    // ask the state hook below; nothing is written when neither has one.
+    const char *their_state;
 } adif_qso_t;
+
+// Where adif_log_record() gets STATE when the caller gave none: a callbook
+// answer already held (net/state_lookup.c). Must not block or do network I/O.
+// Returns true and writes the code when it has one.
+typedef bool (*adif_state_fn)(const char *call, char *out, size_t out_sz);
+void adif_log_set_state_hook(adif_state_fn fn);
 
 // Byte caps for the three free-text fields, terminator included. Measured
 // 2026-11-10: a plain record is 190 bytes; a contest QSO inside an activation
@@ -89,7 +98,8 @@ bool adif_log_contains_call_on_band(const char *call, uint32_t freq_hz);
 // table (issue 25 roster: award.c turns them into a DXCC index). Copies up to
 // max pairs from index start and returns how many. *epoch changes whenever the
 // table changed in any way other than an append - start again from 0 then.
-typedef struct { char call[16]; char band[6]; } adif_worked_pair_t;
+// state/grid: the pair's STATE and 4-char GRIDSQUARE when its first record had them.
+typedef struct { char call[16]; char band[6]; char state[4]; char grid[5]; } adif_worked_pair_t;
 int adif_log_worked_snapshot(int start, adif_worked_pair_t *out, int max, uint32_t *epoch);
 
 // Erase all logged QSOs and reset the worked-call cache.

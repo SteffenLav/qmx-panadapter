@@ -52,11 +52,43 @@ void award_idx_add(award_idx_t *ix, uint16_t dxcc, int band, bool confirmed)
     if (confirmed) ix->cfm[dxcc] |= bit;
 }
 
+static uint32_t band_bit(int band)
+{
+    return 1u << ((band >= 0 && band < N_BANDS) ? band : BAND_UNKNOWN_BIT);
+}
+
+void award_idx_add_sub(award_idx_t *ix, int sub, int band, bool confirmed)
+{
+    if (sub < 0 || sub >= SUBDIV_MAX) return;
+    ix->sub_wkd[sub] |= band_bit(band);
+    if (confirmed) ix->sub_cfm[sub] |= band_bit(band);
+}
+
+static award_subdiv_fn s_sub_hook;
+void award_idx_set_subdiv_hook(award_subdiv_fn fn) { s_sub_hook = fn; }
+
+int award_idx_subdiv_of(uint16_t dxcc, const char *call, const char *state,
+                        const char *grid, bool *from_state)
+{
+    if (from_state) *from_state = false;
+    if (subdiv_group_of_dxcc(dxcc) < 0) return -1;
+    int s = state && state[0] ? subdiv_index(dxcc, state) : -1;
+    if (s >= 0) { if (from_state) *from_state = true; return s; }
+    s = subdiv_from_call(dxcc, call);
+    if (s < 0 && grid && grid[0]) s = subdiv_from_grid(dxcc, grid);
+    if (s < 0 && s_sub_hook && call && call[0]) s = s_sub_hook(dxcc, call);
+    return s;
+}
+
 void award_idx_merge(award_idx_t *dst, const award_idx_t *src)
 {
     for (int i = 0; i < AWARD_DXCC_MAX; i++) {
         dst->wkd[i] |= src->wkd[i];
         dst->cfm[i] |= src->cfm[i];
+    }
+    for (int i = 0; i < SUBDIV_MAX; i++) {
+        dst->sub_wkd[i] |= src->sub_wkd[i];
+        dst->sub_cfm[i] |= src->sub_cfm[i];
     }
 }
 
@@ -71,10 +103,37 @@ award_state_t award_idx_state(const award_idx_t *ix, uint16_t dxcc, int band)
     return AWARD_NEW;
 }
 
+static uint32_t band_mask(int band)
+{
+    return (band == AWARD_BAND_ANY) ? 0xFFFFFFFFu
+         : (band >= 0 && band < N_BANDS) ? (1u << band) : 0;
+}
+
+award_state_t award_idx_sub_state(const award_idx_t *ix, int sub, int band)
+{
+    uint32_t m = band_mask(band);
+    if (sub < 0 || sub >= SUBDIV_MAX || !m) return AWARD_UNKNOWN;
+    if (ix->sub_cfm[sub] & m) return AWARD_CONFIRMED;
+    if (ix->sub_wkd[sub] & m) return AWARD_WORKED;
+    return AWARD_NEW;
+}
+
+void award_idx_sub_counts(const award_idx_t *ix, int group, int band, int *worked, int *confirmed)
+{
+    uint32_t m = band_mask(band);
+    int w = 0, c = 0;
+    for (int i = 0; i < subdiv_count(); i++) {
+        if (subdiv_group(i) != group) continue;
+        if (ix->sub_wkd[i] & m) w++;
+        if (ix->sub_cfm[i] & m) c++;
+    }
+    if (worked) *worked = w;
+    if (confirmed) *confirmed = c;
+}
+
 void award_idx_counts(const award_idx_t *ix, int band, int *worked, int *confirmed)
 {
-    uint32_t m = (band == AWARD_BAND_ANY) ? 0xFFFFFFFFu
-               : (band >= 0 && band < N_BANDS) ? (1u << band) : 0;
+    uint32_t m = band_mask(band);
     int w = 0, c = 0;
     for (int i = 1; i < AWARD_DXCC_MAX; i++) {
         if (ix->wkd[i] & m) w++;
@@ -92,7 +151,7 @@ void award_idx_counts(const award_idx_t *ix, int band, int *worked, int *confirm
 // other loggers lower case.
 
 typedef struct {
-    char call[24], band[8], dxcc[8], lotw[4], qsl[4], eqsl[4];
+    char call[24], band[8], dxcc[8], lotw[4], qsl[4], eqsl[4], state[8], grid[12];
     double mhz;
 } rec_t;
 
@@ -130,6 +189,16 @@ static void finish(award_idx_t *ix, const rec_t *r, unsigned cfm_flags,
     if (cfm) st->confirmed++;
     award_idx_add(ix, dx, band, cfm);
     st->added++;
+
+    if (subdiv_group_of_dxcc(dx) >= 0) {
+        bool from_state = false;
+        int sub = award_idx_subdiv_of(dx, r->call, r->state, r->grid, &from_state);
+        if (sub < 0) st->sub_unknown++;
+        else {
+            if (from_state) st->sub_state++; else st->sub_derived++;
+            award_idx_add_sub(ix, sub, band, cfm && from_state);
+        }
+    }
 }
 
 int award_idx_parse_part(award_idx_t *ix, const char *text, size_t len,
@@ -174,6 +243,8 @@ int award_idx_parse_part(award_idx_t *ix, const char *text, size_t len,
         else if (!strcasecmp(tag, "LOTW_QSL_RCVD")) copy_val(r.lotw, sizeof r.lotw, v, vlen);
         else if (!strcasecmp(tag, "QSL_RCVD"))      copy_val(r.qsl,  sizeof r.qsl,  v, vlen);
         else if (!strcasecmp(tag, "EQSL_QSL_RCVD")) copy_val(r.eqsl, sizeof r.eqsl, v, vlen);
+        else if (!strcasecmp(tag, "STATE"))         copy_val(r.state, sizeof r.state, v, vlen);
+        else if (!strcasecmp(tag, "GRIDSQUARE"))    copy_val(r.grid, sizeof r.grid, v, vlen);
         else if (!strcasecmp(tag, "FREQ")) {
             char f[24];
             copy_val(f, sizeof f, v, vlen);

@@ -318,6 +318,9 @@ typedef struct {
     /* Slice 3 - appended, an old blob reads back 0 (off). */
     bool    roster_wavelog;      // pull confirmations from Wavelog (the Cloudlog URL/key/
                                  // station) at start and every 6 h - wavelog_pull.h
+    /* States (issue 25 item 1) - appended, an old blob reads back 0 (none). */
+    uint8_t roster_sub_groups;   // bit g = also want a State/province of subdiv group g
+                                 // (subdiv.h: 0 US, 1 CA, 2 AU, 3 JA, 4 RU, 5 CN, 6 MX, 7 DE)
 } ft8_filters_t;
 
 // Power calibration ("Calibrate Power" WSPR-drawer button, main/ui/

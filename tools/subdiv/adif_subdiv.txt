@@ -1,0 +1,279 @@
+1|NS|Nova Scotia
+1|QC|Quebec
+1|ON|Ontario
+1|MB|Manitoba
+1|SK|Saskatchewan
+1|AB|Alberta
+1|BC|British Columbia
+1|NT|Northwest Territories
+1|NB|New Brunswick
+1|NL|Newfoundland and Labrador
+1|YT|Yukon
+1|PE|Prince Edward Island
+1|NU|Nunavut
+6|AK|Alaska
+110|HI|Hawaii
+291|CT|Connecticut
+291|ME|Maine
+291|MA|Massachusetts
+291|NH|New Hampshire
+291|RI|Rhode Island
+291|VT|Vermont
+291|NJ|New Jersey
+291|NY|New York
+291|DE|Delaware
+291|DC|District of Columbia
+291|MD|Maryland
+291|PA|Pennsylvania
+291|AL|Alabama
+291|FL|Florida
+291|GA|Georgia
+291|KY|Kentucky
+291|NC|North Carolina
+291|SC|South Carolina
+291|TN|Tennessee
+291|VA|Virginia
+291|AR|Arkansas
+291|LA|Louisiana
+291|MS|Mississippi
+291|NM|New Mexico
+291|OK|Oklahoma
+291|TX|Texas
+291|CA|California
+291|AZ|Arizona
+291|ID|Idaho
+291|MT|Montana
+291|NV|Nevada
+291|OR|Oregon
+291|UT|Utah
+291|WA|Washington
+291|WY|Wyoming
+291|MI|Michigan
+291|OH|Ohio
+291|WV|West Virginia
+291|IL|Illinois
+291|IN|Indiana
+291|WI|Wisconsin
+291|CO|Colorado
+291|IA|Iowa
+291|KS|Kansas
+291|MN|Minnesota
+291|MO|Missouri
+291|NE|Nebraska
+291|ND|North Dakota
+291|SD|South Dakota
+150|ACT|Australian Capital Territory
+150|NSW|New South Wales
+150|VIC|Victoria
+150|QLD|Queensland
+150|SA|South Australia
+150|WA|Western Australia
+150|TAS|Tasmania
+150|NT|Northern Territory
+339|01|Hokkaido
+339|02|Aomori
+339|03|Iwate
+339|04|Akita
+339|05|Yamagata
+339|06|Miyagi
+339|07|Fukushima
+339|08|Niigata
+339|09|Nagano
+339|10|Tokyo
+339|11|Kanagawa
+339|12|Chiba
+339|13|Saitama
+339|14|Ibaraki
+339|15|Tochigi
+339|16|Gunma
+339|17|Yamanashi
+339|18|Shizuoka
+339|19|Gifu
+339|20|Aichi
+339|21|Mie
+339|22|Kyoto
+339|23|Shiga
+339|24|Nara
+339|25|Osaka
+339|26|Wakayama
+339|27|Hyogo
+339|28|Toyama
+339|29|Fukui
+339|30|Ishikawa
+339|31|Okayama
+339|32|Shimane
+339|33|Yamaguchi
+339|34|Tottori
+339|35|Hiroshima
+339|36|Kagawa
+339|37|Tokushima
+339|38|Ehime
+339|39|Kochi
+339|40|Fukuoka
+339|41|Saga
+339|42|Nagasaki
+339|43|Kumamoto
+339|44|Oita
+339|45|Miyazaki
+339|46|Kagoshima
+339|47|Okinawa
+54|SP|St. Petersburg
+54|LO|Leningrad obl.
+54|KL|Karelia
+54|AR|Arkhangelsk
+54|NO|Nenets AO
+54|VO|Vologda
+54|NV|Novgorod
+54|PS|Pskov
+54|MU|Murmansk
+54|MA|Moscow city
+54|MO|Moscow obl.
+54|OR|Oryol
+54|LP|Lipetsk
+54|TV|Tver
+54|SM|Smolensk
+54|YR|Yaroslavl
+54|KS|Kostroma
+54|TL|Tula
+54|VR|Voronezh
+54|TB|Tambov
+54|RA|Ryazan
+54|NN|Nizhny Novgorod
+54|IV|Ivanovo
+54|VL|Vladimir
+54|KU|Kursk
+54|KG|Kaluga
+54|BR|Bryansk
+54|BO|Belgorod
+54|VG|Volgograd
+54|SA|Saratov
+54|PE|Penza
+54|SR|Samara
+54|UL|Ulyanovsk
+54|KI|Kirov
+54|TA|Tatarstan
+54|MR|Mari El
+54|MD|Mordovia
+54|UD|Udmurtia
+54|CU|Chuvashia
+54|KR|Krasnodar
+54|KC|Karachay-Cherkessia
+54|ST|Stavropol
+54|KM|Kalmykia
+54|SO|North Ossetia
+54|RO|Rostov
+54|CN|Chechnya
+54|IN|Ingushetia
+54|AO|Astrakhan
+54|DA|Dagestan
+54|KB|Kabardino-Balkaria
+54|AD|Adygea
+15|CB|Chelyabinsk
+15|SV|Sverdlovsk
+15|PM|Perm
+15|TO|Tomsk
+15|HM|Khanty-Mansi AO
+15|YN|Yamalo-Nenets AO
+15|TN|Tyumen
+15|OM|Omsk
+15|NS|Novosibirsk
+15|KN|Kurgan
+15|KE|Kemerovo
+15|BA|Bashkortostan
+15|KO|Komi
+15|AL|Altai Krai
+15|GA|Altai Republic
+15|KK|Krasnoyarsk
+15|HK|Khabarovsk
+15|EA|Jewish AO
+15|SL|Sakhalin
+15|MG|Magadan
+15|AM|Amur
+15|CK|Chukotka
+15|PK|Primorsky
+15|BU|Buryatia
+15|YA|Sakha
+15|IR|Irkutsk
+15|CT|Zabaykalsky
+15|HA|Khakassia
+15|TU|Tuva
+15|KT|Kamchatka
+318|AH|Anhui
+318|BJ|Beijing
+318|CQ|Chongqing
+318|FJ|Fujian
+318|GD|Guangdong
+318|GS|Gansu
+318|GX|Guangxi
+318|GZ|Guizhou
+318|HA|Henan
+318|HB|Hubei
+318|HE|Hebei
+318|HI|Hainan
+318|HL|Heilongjiang
+318|HN|Hunan
+318|JL|Jilin
+318|JS|Jiangsu
+318|JX|Jiangxi
+318|LN|Liaoning
+318|NM|Nei Mongol
+318|NX|Ningxia
+318|QH|Qinghai
+318|SC|Sichuan
+318|SD|Shandong
+318|SH|Shanghai
+318|SN|Shaanxi
+318|SX|Shanxi
+318|TJ|Tianjin
+318|XJ|Xinjiang
+318|XZ|Xizang
+318|YN|Yunnan
+318|ZJ|Zhejiang
+50|COL|Colima
+50|CMX|Mexico City
+50|MEX|Mexico
+50|GUA|Guanajuato
+50|HID|Hidalgo
+50|JAL|Jalisco
+50|MIC|Michoacan
+50|MOR|Morelos
+50|NAY|Nayarit
+50|PUE|Puebla
+50|QUE|Queretaro
+50|TLA|Tlaxcala
+50|VER|Veracruz
+50|AGU|Aguascalientes
+50|BCN|Baja California
+50|BCS|Baja California Sur
+50|CHH|Chihuahua
+50|COA|Coahuila
+50|DUR|Durango
+50|NLE|Nuevo Leon
+50|SLP|San Luis Potosi
+50|SIN|Sinaloa
+50|SON|Sonora
+50|TAM|Tamaulipas
+50|ZAC|Zacatecas
+50|CAM|Campeche
+50|CHP|Chiapas
+50|GRO|Guerrero
+50|OAX|Oaxaca
+50|ROO|Quintana Roo
+50|TAB|Tabasco
+50|YUC|Yucatan
+230|BB|Brandenburg
+230|BE|Berlin
+230|BW|Baden-Wuerttemberg
+230|BY|Bayern
+230|HB|Bremen
+230|HE|Hessen
+230|HH|Hamburg
+230|MV|Mecklenburg-Vorpommern
+230|NI|Niedersachsen
+230|NW|Nordrhein-Westfalen
+230|RP|Rheinland-Pfalz
+230|SL|Saarland
+230|SH|Schleswig-Holstein
+230|SN|Sachsen
+230|ST|Sachsen-Anhalt
+230|TH|Thueringen

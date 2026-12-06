@@ -178,11 +178,21 @@ int main(int argc, char **argv)
         tot.records += st.records; tot.added += st.added; tot.no_entity += st.no_entity;
         tot.dxcc_field += st.dxcc_field; tot.dxcc_prefix += st.dxcc_prefix;
         tot.dxcc_disagree += st.dxcc_disagree; tot.confirmed += st.confirmed;
+        tot.sub_state += st.sub_state; tot.sub_derived += st.sub_derived;
+        tot.sub_unknown += st.sub_unknown;
         free(b);
     }
     int w, c;
     award_idx_counts(&ix, AWARD_BAND_ANY, &w, &c);
-    printf("{\"records\":%d,\"added\":%d,\"no_entity\":%d,\"dxcc_field\":%d,"
+    printf("{\"subdiv\":{\"from_state\":%d,\"derived\":%d,\"unknown\":%d",
+           tot.sub_state, tot.sub_derived, tot.sub_unknown);
+    for (int g = 0; g < SUBDIV_GROUPS; g++) {
+        int sw, sc;   /* not w/c: they hold the Mixed counts printed next */
+        award_idx_sub_counts(&ix, g, AWARD_BAND_ANY, &sw, &sc);
+        printf(",\"%s\":[%d,%d,%d]", subdiv_group_name(g), sw, sc, subdiv_group_size(g));
+    }
+    printf("},");
+    printf("\"records\":%d,\"added\":%d,\"no_entity\":%d,\"dxcc_field\":%d,"
            "\"dxcc_prefix\":%d,\"dxcc_disagree\":%d,\"confirmed_qsos\":%d,"
            "\"mixed\":{\"worked\":%d,\"confirmed\":%d},\"bands\":{",
            tot.records, tot.added, tot.no_entity, tot.dxcc_field, tot.dxcc_prefix,
