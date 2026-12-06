@@ -1954,7 +1954,19 @@ static esp_err_t try_open_qmx(void)
     };
     err = cdc_acm_host_line_coding_set(s_cdc_dev, &lc);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "line_coding_set failed: 0x%x", err);
+        /* CLOSE what we opened. Until 2026-12-06 this returned with the device
+         * still open: link_task retried every 2 s, every retry found the leaked
+         * entry in the driver's device list and failed "Could not claim
+         * interface", and when the radio was finally unplugged or powered off
+         * that entry still held the freed USB device handle - the next open
+         * walked the list and crashed (Load access fault in usbh_dev_get_info,
+         * cdc_acm_host.c:329, task cat_link). Seen on another radio 2026-12-06: its USB
+         * hung at a WSPR key-down, the reopen got this far, and pulling the
+         * radio's power then rebooted the Tab5. Same code path for a QMX. */
+        ESP_LOGE(TAG, "line_coding_set failed: 0x%x - closing the half-open port", err);
+        cdc_acm_dev_hdl_t dev = s_cdc_dev;
+        s_cdc_dev = NULL;
+        cdc_acm_host_close(dev);
         return err;
     }
 
