@@ -55,7 +55,8 @@ typedef struct {
     uint8_t wanted;        // 0 new entity / new band, 1 not confirmed
     bool    band_mode;     // Count: This band
     bool    new_calls;     // a call never worked on any band is also wanted
-    bool    lotw_only;     // hide calls with no LoTW upload in 183 days
+    bool    lotw_only;     // hide calls with no LoTW upload in 183 days -
+                           // except a new entity / new band (DXpeditions)
 } roster_filter_t;
 // dial_hz = the band the row was heard on (0 = unknown). Never hides on what
 // is not known: no entity, OWN not caught up, LoTW list not loaded.

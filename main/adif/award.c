@@ -342,10 +342,24 @@ void award_ref_clear(void)
 bool award_roster_shown(const char *call, uint32_t dial_hz, const roster_filter_t *f)
 {
     if (!f || !call || !call[0]) return true;
-    // LoTW first: it is the cheaper test and does not depend on the entity.
-    if (f->lotw_only && lotw_act_recent(call) == LOTW_ACT_NO) return false;
+    roster_tag_t tag = ROSTER_UNKNOWN;
+    bool tagged = false;
+    // LoTW first: it is the cheaper test. A non-user is hidden UNLESS the station
+    // is a new entity (or a new band in band mode). That is the DXpedition case
+    // (#25, Dan): an operation on a local call that has never uploaded to LoTW.
+    // A first QSO with a new entity is worth having even if it confirms by paper
+    // or not at all. The exemption is NOT the Wanted setting: with "Not confirmed"
+    // that would spare every unconfirmed entity, which is exactly the set the
+    // LoTW filter is meant to thin. UNKNOWN (no entity, OWN not caught up) gets
+    // no exemption - LoTW alone decides.
+    if (f->lotw_only && lotw_act_recent(call) == LOTW_ACT_NO) {
+        tag = award_roster_tag(call, dial_hz, f->band_mode);
+        tagged = true;
+        if (tag != ROSTER_NEW_ENTITY && tag != ROSTER_NEW_BAND) return false;
+    }
     if (!f->only_wanted) return true;
-    if (award_roster_wanted(award_roster_tag(call, dial_hz, f->band_mode), f->wanted)) return true;
+    if (!tagged) tag = award_roster_tag(call, dial_hz, f->band_mode);
+    if (award_roster_wanted(tag, f->wanted)) return true;
     // New calls: a station never worked on any band, even in a worked entity.
     return f->new_calls && !adif_log_contains_call(call);
 }
