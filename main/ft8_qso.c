@@ -1447,6 +1447,22 @@ static void relocate_tone_if_clashing(bool is_cq)
              is_cq ? "CQ" : "TX", old_freq, new_freq);
 }
 
+// The tone as it is NOW. ft8_qso_advance() copies s_freq_hz into a local at the
+// top; relocate_tone_if_clashing() then changes s_freq_hz. A refresh built from
+// the stale local re-armed the OLD tone over the relocated request, so the move
+// was undone for that burst and only took effect on the NEXT message.
+// bench1 2026-12-06, HB9EKJ: "moving to 1250 Hz", then '+04' still went out at
+// 1500 Hz (the busy tone), and the tone jump landed on our RR73 instead. He
+// heard both reports at 1500 Hz and never acknowledged seven RR73s at 1250 Hz.
+// The two refresh-after-relocate sites re-read the tone through this.
+static int qso_freq_now(void)
+{
+    lock();
+    int f = s_freq_hz;
+    unlock();
+    return f;
+}
+
 // --- Broken-QSO resume (operator request 2026-07-16) -----------------------
 // When an exchange is abandoned (timeout, or a manual abort mid-exchange) the
 // essentials are kept for QSO_RESUME_WINDOW_SEC so a partner who faded and
@@ -4216,6 +4232,7 @@ static void ft8_qso_advance_body(int64_t slot_sec)
             // relocate_tone_if_clashing(): at most QSO_MIDQSO_MOVE_MAX_HZ, at
             // most QSO_MIDQSO_MOVE_LIMIT times, never during a burst.
             relocate_tone_if_clashing(false);
+            freq = qso_freq_now();   // the move above is undone otherwise - see qso_freq_now()
             // Skip-TX1 opens with a report, so this message can carry one
             // even here; refresh it if we re-heard them this slot.
             if (!fd_mode) refresh_report_from_heard(false, target, freq, slot_sec);
@@ -4316,6 +4333,7 @@ static void ft8_qso_advance_body(int64_t slot_sec)
             // #219: same as WAIT_RPT - stepped on and getting nowhere is when a
             // WSJT-X operator moves, so do it here too, under the same bounds.
             relocate_tone_if_clashing(false);
+            freq = qso_freq_now();   // the move above is undone otherwise - see qso_freq_now()
             // THE reported case: we answered their CQ with a report and
             // they have not come back to us. Re-send with this slot's
             // measurement rather than the one from when we first called.
