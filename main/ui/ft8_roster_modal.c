@@ -21,6 +21,7 @@
 #include "settings.h"
 #include "adif/award.h"
 #include "adif/lotw_act.h"
+#include "adif/wavelog_pull.h"
 #include "cat/cat.h"
 #include "lvgl.h"
 #include "esp_log.h"
@@ -36,6 +37,7 @@ static lv_obj_t   *s_dd_count;
 static lv_obj_t   *s_cb_new;
 static lv_obj_t   *s_cb_lotw;
 static lv_obj_t   *s_cb_rr73;
+static lv_obj_t   *s_cb_wavelog;
 static lv_obj_t   *s_lbl_sum;
 static lv_timer_t *s_timer;     // refreshes the summary while open (list loading)
 static bool        s_open;
@@ -63,9 +65,11 @@ static void summary_refresh(int64_t catch_up_us)
         time_t t = (time_t)sm.ref_time;
         struct tm tm;
         gmtime_r(&t, &tm);
-        strftime(src, sizeof src, "LoTW report %d %b", &tm);
+        strftime(src, sizeof src, (sm.ref_flags & AWARD_SRC_WAVELOG) ? "Wavelog %d %b"
+                                                                     : "LoTW report %d %b", &tm);
     } else if (sm.ref_loaded) {
-        snprintf(src, sizeof src, "LoTW report loaded");
+        snprintf(src, sizeof src, (sm.ref_flags & AWARD_SRC_WAVELOG) ? "Wavelog loaded"
+                                                                     : "LoTW report loaded");
     } else {
         snprintf(src, sizeof src, "No LoTW report");
     }
@@ -80,12 +84,27 @@ static void summary_refresh(int64_t catch_up_us)
     else if (ls.error[0])                   snprintf(users, sizeof users, "LoTW users: failed");
     else                                    snprintf(users, sizeof users, "LoTW users: loading");
 
+    /* Wavelog, by the same rule as the LoTW line: the checkbox, then the saved
+     * setting, then the last attempt. A failure prints the reason itself
+     * (wraps to up to three lines in the 380 px column): "failed" alone would
+     * leave the operator guessing whether it is the URL, key or station. */
+    char wl[128];
+    wavelog_pull_status_t ws;
+    wavelog_pull_status(&ws);
+    bool wl_ticked = lv_obj_has_state(s_cb_wavelog, LV_STATE_CHECKED);
+    if (ws.busy)                             snprintf(wl, sizeof wl, "Wavelog: pulling");
+    else if (ws.when && !ws.ok)              snprintf(wl, sizeof wl, "Wavelog failed: %s", ws.msg);
+    else if (!wl_ticked)                     snprintf(wl, sizeof wl, "Wavelog: off");
+    else if (!settings_get_roster_wavelog()) snprintf(wl, sizeof wl, "Wavelog: save");
+    else if (ws.when)                        snprintf(wl, sizeof wl, "Wavelog: %d rows", ws.rows);
+    else                                     snprintf(wl, sizeof wl, "Wavelog: waiting");
+
     const char *scope = band_mode ? "This band" : "All bands";
     if (!sm.own_ready)
-        lv_label_set_text_fmt(s_lbl_sum, "%s\nReading log...\n\n%s\n%s", scope, src, users);
+        lv_label_set_text_fmt(s_lbl_sum, "%s\nReading log...\n\n%s\n%s\n%s", scope, src, users, wl);
     else
-        lv_label_set_text_fmt(s_lbl_sum, "%s\n%d worked\n%d confirmed\n%s\n%s",
-                              scope, sm.worked, sm.confirmed, src, users);
+        lv_label_set_text_fmt(s_lbl_sum, "%s\n%d worked\n%d confirmed\n%s\n%s\n%s",
+                              scope, sm.worked, sm.confirmed, src, users, wl);
 }
 
 static void changed_cb(lv_event_t *e)
@@ -122,10 +141,14 @@ static void save_cb(lv_event_t *e)
     f.roster_new_calls   = lv_obj_has_state(s_cb_new, LV_STATE_CHECKED);
     f.roster_lotw_only   = lv_obj_has_state(s_cb_lotw, LV_STATE_CHECKED);
     f.roster_rr73_cq     = lv_obj_has_state(s_cb_rr73, LV_STATE_CHECKED);
+    f.roster_wavelog     = lv_obj_has_state(s_cb_wavelog, LV_STATE_CHECKED);
     settings_set_ft8_filters(&f);
-    ESP_LOGI(TAG, "saved roster: only_wanted=%d wanted=%d band_mode=%d new_calls=%d lotw_only=%d rr73_cq=%d",
+    // Save with the box ticked pulls now, also when it was on already: Save is
+    // how the operator refreshes after logging QSOs elsewhere.
+    if (f.roster_wavelog) wavelog_pull_request();
+    ESP_LOGI(TAG, "saved roster: only_wanted=%d wanted=%d band_mode=%d new_calls=%d lotw_only=%d rr73_cq=%d wavelog=%d",
              f.roster_only_wanted, f.roster_wanted, f.roster_band_mode,
-             f.roster_new_calls, f.roster_lotw_only, f.roster_rr73_cq);
+             f.roster_new_calls, f.roster_lotw_only, f.roster_rr73_cq, f.roster_wavelog);
     close_modal();
 }
 
@@ -137,7 +160,7 @@ static void cancel_cb(lv_event_t *e)
 
 /* Layout (operator 2026-12-06: "crammed drop downs and boxes + Save Cancel
  * far away from the rest"), the same treatment as the Options window:
- *   left column   six rows at a 68 px pitch (was 54). Dropdown rows are
+ *   left column   seven rows at a 68 px pitch (was 54). Dropdown rows are
  *                 50 px tall, so 54 left 4 px between the two dropdowns;
  *                 68 leaves 18. No font is reduced.
  *   right column  the summary on top, then Save | Cancel beside the last two
@@ -207,7 +230,7 @@ static void build(void)
     lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t *panel = lv_obj_create(s_modal);
-    lv_obj_set_size(panel, 900, 480);   // last row ends at 427 + 2x20 pad + 2x2 border
+    lv_obj_set_size(panel, 900, 548);   // row 6 ends at 495 + 2x20 pad + 2x2 border
     lv_obj_center(panel);
     lv_obj_set_style_bg_color(panel, lv_color_hex(0x1c2128), 0);
     lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
@@ -235,6 +258,10 @@ static void build(void)
     lv_obj_add_event_cb(s_cb_lotw, changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
     s_cb_rr73 = ft8_modal_labeled_checkbox(panel, "RR73 counts as CQ", 4, RW_ROW_Y(5), &l);
     lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
+    // 353.8 px at montserrat_24: ends at x=397, the right column starts at 480.
+    s_cb_wavelog = ft8_modal_labeled_checkbox(panel, "Confirmations from Wavelog", 4, RW_ROW_Y(6), &l);
+    lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
+    lv_obj_add_event_cb(s_cb_wavelog, changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     s_lbl_sum = lv_label_create(panel);
     lv_obj_set_width(s_lbl_sum, RW_RIGHT_W);
@@ -243,10 +270,11 @@ static void build(void)
     lv_obj_align(s_lbl_sum, LV_ALIGN_TOP_LEFT, RW_RIGHT_X, RW_ROW_Y(0));
     lv_label_set_text(s_lbl_sum, "");
 
-    // Save | Cancel span the LoTW and RR73 rows, measured from the widgets.
+    // Save | Cancel span the last two rows (RR73, Wavelog), measured from the
+    // widgets. That leaves the summary rows 0-4 (340 px, ~11 lines).
     lv_obj_update_layout(panel);
-    const int by = lv_obj_get_y(s_cb_lotw);
-    const int bh = lv_obj_get_y(s_cb_rr73) + lv_obj_get_height(s_cb_rr73) - by;
+    const int by = lv_obj_get_y(s_cb_rr73);
+    const int bh = lv_obj_get_y(s_cb_wavelog) + lv_obj_get_height(s_cb_wavelog) - by;
     const int bw = (RW_RIGHT_W - 16) / 2;
     lv_obj_t *save   = make_button(panel, "Save",   0x2e8b3a, save_cb,   RW_RIGHT_X,           by, bw, bh);
     lv_obj_t *cancel = make_button(panel, "Cancel", 0x962020, cancel_cb, RW_RIGHT_X + bw + 16, by, bw, bh);
@@ -265,6 +293,7 @@ void ft8_roster_modal_show(void)
     SETCB(s_cb_new,  f->roster_new_calls);
     SETCB(s_cb_lotw, f->roster_lotw_only);
     SETCB(s_cb_rr73, f->roster_rr73_cq);
+    SETCB(s_cb_wavelog, f->roster_wavelog);
     #undef SETCB
     lv_dropdown_set_selected(s_dd_wanted, f->roster_wanted ? 1 : 0);
     lv_dropdown_set_selected(s_dd_count,  f->roster_band_mode ? 1 : 0);

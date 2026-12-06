@@ -32,6 +32,9 @@ typedef struct {
 #define AWARD_CFM_QSL   0x02    // QSL_RCVD = Y/V (paper; LoTW's own report also uses it)
 #define AWARD_CFM_EQSL  0x04    // EQSL_QSL_RCVD = Y/V
 #define AWARD_CFM_DEFAULT (AWARD_CFM_LOTW | AWARD_CFM_QSL)
+// Not a confirmation rule: where the reference came from, kept in the saved
+// header's flags so the roster can say "Wavelog" rather than "LoTW report".
+#define AWARD_SRC_WAVELOG 0x100
 
 typedef enum {
     AWARD_UNKNOWN = 0,   // no entity for this call (prefix not matched)

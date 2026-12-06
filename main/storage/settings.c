@@ -2650,6 +2650,15 @@ bool settings_get_roster_lotw_only(void)
     return v;
 }
 
+bool settings_get_roster_wavelog(void)
+{
+    if (!s_ready) return false;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    bool v = s_pending.ft8_filters.roster_wavelog;
+    xSemaphoreGive(s_mutex);
+    return v;
+}
+
 bool settings_get_ft8_robot_en(void)
 {
     if (!s_ready) return false;

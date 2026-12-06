@@ -310,11 +310,14 @@ typedef struct {
     uint8_t roster_wanted;       // 0 = new entity (or new band in band mode), 1 = not confirmed
     uint8_t roster_band_mode;    // 0 = Mixed (any band), 1 = the band the row was heard on
     /* Slice 2 - appended, an old blob reads back 0 (off). */
-    bool    roster_lotw_only;    // hide calls with no LoTW upload in 183 days. Turning it
-                                 // off is Dan's one-tap DXpedition bypass. Never hides
-                                 // while the list is not loaded (lotw_act.h).
+    bool    roster_lotw_only;    // hide calls with no LoTW upload in 183 days. Never hides
+                                 // a new entity / new band (the DXpedition exemption,
+                                 // award_roster_shown) or while the list is not loaded.
     bool    roster_new_calls;    // a call never worked on any band is also wanted
     bool    roster_rr73_cq;      // CQ only: a station signing off (RR73/RRR/73) counts as calling
+    /* Slice 3 - appended, an old blob reads back 0 (off). */
+    bool    roster_wavelog;      // pull confirmations from Wavelog (the Cloudlog URL/key/
+                                 // station) at start and every 6 h - wavelog_pull.h
 } ft8_filters_t;
 
 // Power calibration ("Calibrate Power" WSPR-drawer button, main/ui/
@@ -1249,6 +1252,7 @@ bool     settings_get_ft8_auto_pileup(void);    // narrow: ft8_filters.auto_pile
 uint8_t  settings_get_wspr_hop_stay_cycles(void); // narrow, 1..30
 bool settings_get_ft8_robot_en(void);     // narrow: ft8_filters.robot_en, same reason
 bool settings_get_roster_lotw_only(void); // narrow: the LoTW list is fetched only while on
+bool settings_get_roster_wavelog(void);   // narrow: the Wavelog pull runs only while on
 void settings_set_kbd_bindings(const kbd_bindings_t *b);
 
 // RX audio output: enable demodulated audio on the Tab5 speaker/headphone

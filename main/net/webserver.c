@@ -62,6 +62,7 @@
                                  // ladder the Tab5 slider walks (out_power)
 #include "adif/award.h"       // issue 25 roster: DXCC worked/confirmed
 #include "adif/lotw_act.h"    // issue 25 roster slice 2: LoTW users
+#include "adif/wavelog_pull.h" // issue 25 roster: confirmations from Wavelog
 #include "adif/adif_log.h"    // adif_log_count / adif_log_file_path / adif_log_clear
 #include "ft8_hop.h"          // FT8/FT4 band hopping: band names, state
 #include "adif/adif_check.h"  // #263 "check my log" - completeness pass
@@ -5592,6 +5593,13 @@ static esp_err_t award_import_handler(httpd_req_t *req)
             httpd_resp_set_type(req, "application/json");
             return httpd_resp_sendstr(req, "{\"ok\":true,\"cleared\":true}");
         }
+        // ?wavelog=1: pull from Wavelog now, in the background. The result is
+        // read back from GET /api/award ("wavelog"), as the roster window does.
+        if (httpd_query_key_value(q, "wavelog", v, sizeof v) == ESP_OK && v[0] == '1') {
+            wavelog_pull_request();
+            httpd_resp_set_type(req, "application/json");
+            return httpd_resp_sendstr(req, "{\"ok\":true,\"pulling\":true}");
+        }
         if (httpd_query_key_value(q, "eqsl", v, sizeof v) == ESP_OK && v[0] == '1')
             flags |= AWARD_CFM_EQSL;
     }
@@ -5683,6 +5691,20 @@ static esp_err_t award_get_handler(httpd_req_t *req)
         cJSON_AddNumberToObject(root, "ref_confirmed", sm.ref_confirmed_e);
         cJSON_AddBoolToObject(root, "ref_eqsl", (sm.ref_flags & AWARD_CFM_EQSL) != 0);
         cJSON_AddNumberToObject(root, "ref_time", (double)sm.ref_time);
+    }
+    {
+        wavelog_pull_status_t ws;
+        wavelog_pull_status(&ws);
+        cJSON *w = cJSON_AddObjectToObject(root, "wavelog");
+        if (w) {
+            cJSON_AddBoolToObject(w, "busy", ws.busy);
+            cJSON_AddBoolToObject(w, "ok", ws.ok);
+            cJSON_AddNumberToObject(w, "when", (double)ws.when);
+            cJSON_AddNumberToObject(w, "rows", ws.rows);
+            cJSON_AddNumberToObject(w, "worked", ws.worked);
+            cJSON_AddNumberToObject(w, "confirmed", ws.confirmed);
+            cJSON_AddStringToObject(w, "msg", ws.msg);
+        }
     }
     if (call[0]) {
         static const char *const NAMES[] = {"unknown", "new", "worked", "confirmed"};
@@ -7512,6 +7534,7 @@ static esp_err_t settings_get_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(f, "roster_lotw_only",   c.ft8_filters.roster_lotw_only);
     cJSON_AddBoolToObject(f, "roster_new_calls",   c.ft8_filters.roster_new_calls);
     cJSON_AddBoolToObject(f, "roster_rr73_cq",     c.ft8_filters.roster_rr73_cq);
+    cJSON_AddBoolToObject(f, "roster_wavelog",     c.ft8_filters.roster_wavelog);
 
     cJSON_AddBoolToObject(root, "spots_en",          c.spots_en);
     cJSON_AddBoolToObject(root, "rbn_en",            c.rbn_en);
@@ -8425,6 +8448,7 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
         BOOLF("roster_lotw_only",   roster_lotw_only);
         BOOLF("roster_new_calls",   roster_new_calls);
         BOOLF("roster_rr73_cq",     roster_rr73_cq);
+        BOOLF("roster_wavelog",     roster_wavelog);   // off->on pulls at once (wavelog_task)
         #undef BOOLF
         if (cJSON_IsNumber(it = cJSON_GetObjectItem(f, "robot_priority")))
             nf.robot_priority = (uint8_t)it->valuedouble;

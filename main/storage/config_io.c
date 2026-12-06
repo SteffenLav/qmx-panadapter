@@ -278,6 +278,7 @@ char *config_io_export(size_t *out_len)
     APP("roster_lotw_only      = %s\n", yn(c.ft8_filters.roster_lotw_only));
     APP("roster_new_calls      = %s\n", yn(c.ft8_filters.roster_new_calls));
     APP("roster_rr73_cq        = %s\n", yn(c.ft8_filters.roster_rr73_cq));
+    APP("roster_wavelog        = %s\n", yn(c.ft8_filters.roster_wavelog));
 
     /* ⭐ THE POWER CALIBRATION - the reason this whole audit happened.
      *
@@ -709,6 +710,7 @@ int config_io_import(char *text)
             else if (!strcasecmp(key, "roster_lotw_only"))      { filt.roster_lotw_only = b; filt_touched = true; }
             else if (!strcasecmp(key, "roster_new_calls"))      { filt.roster_new_calls = b; filt_touched = true; }
             else if (!strcasecmp(key, "roster_rr73_cq"))        { filt.roster_rr73_cq = b; filt_touched = true; }
+            else if (!strcasecmp(key, "roster_wavelog"))        { filt.roster_wavelog = b; filt_touched = true; }
             else if (!strcasecmp(key, "include1")) { strncpy(filt.incl_text[0], val, FT8_FILTER_TEXT_LEN - 1); filt.incl_text[0][FT8_FILTER_TEXT_LEN-1]='\0'; filt_touched = true; }
             else if (!strcasecmp(key, "include2")) { strncpy(filt.incl_text[1], val, FT8_FILTER_TEXT_LEN - 1); filt.incl_text[1][FT8_FILTER_TEXT_LEN-1]='\0'; filt_touched = true; }
             else if (!strcasecmp(key, "exclude1")) { strncpy(filt.excl_text[0], val, FT8_FILTER_TEXT_LEN - 1); filt.excl_text[0][FT8_FILTER_TEXT_LEN-1]='\0'; filt_touched = true; }

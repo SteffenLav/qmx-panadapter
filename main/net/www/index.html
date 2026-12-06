@@ -5336,7 +5336,9 @@ const SET_FIELDS = [
   ["FT8 filters", "filters.roster_new_calls", "bool", "  Also new calls",
    "With Only wanted entities: also show a station you have never worked, even in an entity you have"],
   ["FT8 filters", "filters.roster_lotw_only", "bool", "LoTW users only",
-   "Hide a station that has not uploaded to LoTW in the last 6 months. Downloads ARRL's list (6 MB) once a day while this is on. A station is never hidden before the list is loaded"],
+   "Hide a station that has not uploaded to LoTW in the last 6 months. Downloads ARRL's list (6 MB) once a day while this is on. A station is never hidden before the list is loaded, and a new entity (or a new band with Count: This band) is never hidden by it - a DXpedition on a local call may never upload"],
+  ["FT8 filters", "filters.roster_wavelog", "bool", "Confirmations from Wavelog",
+   "Read worked and confirmed entities from your Wavelog logbook (the Cloudlog / Wavelog URL, key and station under QSO upload) when turned on, at start and every 6 hours. Replaces an uploaded LoTW report. A failed pull keeps the last good one"],
   ["FT8 filters", "filters.roster_rr73_cq", "bool", "RR73 counts as CQ",
    "With CQ only: also show a station that just sent RR73, RRR or 73 - it is free for the next call"],
 
