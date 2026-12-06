@@ -1,5 +1,6 @@
 #include "qmx_term_view.h"
 #include "qmx_term.h"
+#include "cat.h"                // cat_qmx_usb_serial_ports() - see help_text()
 #include "ui.h"                 // ui_help_overlay_changed(), ui_toast()
 #include "ui_theme.h"
 
@@ -375,6 +376,37 @@ static void repaint(void)
     s_fg_used = fg_n;
 }
 
+/* The no-second-port panel. The CAT link-up sets the radio's "USB serial
+ * ports" to 2 by itself (operator, 2026-12-06: set it, do not ask the user
+ * to), and the radio offers the port only after a power cycle - measured: the
+ * value read back 2 while Windows still listed one port. So with the value at
+ * 2 the only step left for the operator is the power cycle. The by-hand path
+ * stays for a firmware that does not report the item.
+ * ⚠ Montserrat 24 from HEADER_H + 40: about 18 lines fit above the bottom
+ * edge. The earlier single text was at that limit - keep each one short. */
+static const char *help_text(void)
+{
+    if (cat_qmx_usb_serial_ports() == 2)
+        return
+        "This needs the radio's SECOND USB serial port.\n\n"
+        "The panadapter has switched it on in the radio. The radio offers the\n"
+        "new port only after a restart:\n\n"
+        "    POWER-CYCLE the QMX once, then reopen this screen.\n\n"
+        "You only do this once; the setting survives a power cycle.\n\n"
+        "Done that already? Check the radio is on and connected. Just after\n"
+        "plugging a cable in it may not be ready yet: wait for the frequency\n"
+        "on the main screen, then try again.";
+    return
+        "This needs the radio's SECOND USB serial port, which is off by default.\n\n"
+        "On the QMX, set:\n\n"
+        "    System config -> GPS & Ser. ports -> USB serial ports -> 2\n\n"
+        "Then POWER-CYCLE the QMX - the radio only offers the new port after a\n"
+        "restart. Then reopen this screen. You only do this once.\n\n"
+        "Already set it to 2? Check the radio is on and connected. Just after\n"
+        "plugging a cable in it may not be ready yet: wait for the frequency\n"
+        "on the main screen, then try again.";
+}
+
 static void poll_cb(lv_timer_t *t)
 {
     (void)t;
@@ -390,7 +422,10 @@ static void poll_cb(lv_timer_t *t)
     case ST_NO_PORT:
         // Short: the buttons start at x=380 and the panel below carries the detail.
         set_state("no second port", 0xFF6050);
-        if (s_help) lv_obj_clear_flag(s_help, LV_OBJ_FLAG_HIDDEN);
+        if (s_help) {
+            lv_label_set_text(s_help, help_text());
+            lv_obj_clear_flag(s_help, LV_OBJ_FLAG_HIDDEN);
+        }
         return;
     default:
         break;
@@ -772,22 +807,7 @@ static void build(void)
     kb_set_shown(false);            /* also paints the toggle's idle colour */
 
     s_help = lv_label_create(s_overlay);
-    lv_label_set_text(s_help,
-        "This needs the radio's SECOND USB serial port, which is off by default.\n\n"
-        "On the QMX, set:\n\n"
-        "    System config\n"
-        "      -> GPS & Ser. ports\n"
-        "        -> USB serial ports\n"
-        "          -> 2\n\n"
-        "Then POWER-CYCLE the QMX - the radio only offers the new port after a\n"
-        "restart. Then reopen this screen.\n\n"
-        "You only have to do this once; the setting itself survives a power cycle.\n\n"
-        "The panadapter keeps working while you are in the radio's menus, because\n"
-        "they run on different ports.\n\n"
-        "Already set it to 2? Then check the radio is switched on and connected -\n"
-        "this same screen appears whenever the second port cannot be opened, and\n"
-        "just after plugging a cable in the radio may not be ready yet. Wait for\n"
-        "the frequency to appear on the main screen, then try again.");
+    lv_label_set_text(s_help, "");   /* worded when shown - help_text() */
     lv_obj_set_style_text_font(s_help, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(s_help, lv_color_hex(0xFFC060), 0);
     lv_obj_set_pos(s_help, (LV_HOR_RES - GRID_W) / 2, HEADER_H + 40);

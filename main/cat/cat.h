@@ -305,6 +305,11 @@ bool cat_qmx_gps_source_internal(void);
  * that would CHANGE the radio's state on the strength of "no GPS" must wait for
  * this, because "no" and "not yet" are otherwise indistinguishable. */
 bool cat_qmx_gps_source_known(void);
+
+/* The radio's "USB serial ports" (1 or 2) after the link-up step, which sets
+ * a 1 to 2 for the radio menus. -1 = not reported. A 2 with no second port
+ * means the radio has not been power-cycled since the write. */
+int cat_qmx_usb_serial_ports(void);
 /**
  * @brief True once VOX has been confirmed OFF (Q3; readback == 0) for the
  * current connection. The panadapter keys the QMX via CAT (TX;/TA;/RX;), never

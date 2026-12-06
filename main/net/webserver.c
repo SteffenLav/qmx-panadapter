@@ -10371,9 +10371,14 @@ static esp_err_t term_post_handler(httpd_req_t *req)
 
     if (!strcmp(action, "open")) {
         ok = qmx_term_open();
-        if (!ok) err = "The radio did not offer a second serial port. Set "
-                       "System config > GPS & Ser. ports > USB serial ports to 2, "
-                       "then power-cycle the QMX.";
+        /* The CAT link-up sets "USB serial ports" to 2 by itself; the radio
+         * offers the port only after a power cycle (measured 2026-12-06). */
+        if (!ok) err = cat_qmx_usb_serial_ports() == 2
+            ? "The radio is set to 2 USB serial ports, but it offers the second "
+              "port only after a restart. Power-cycle the QMX once."
+            : "The radio did not offer a second serial port. Set "
+              "System config > GPS & Ser. ports > USB serial ports to 2, "
+              "then power-cycle the QMX.";
     } else if (!strcmp(action, "close")) {
         qmx_term_close();
         ok = true;

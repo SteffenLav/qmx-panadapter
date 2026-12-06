@@ -639,8 +639,9 @@ bool qmx_term_open(void)
         // is better than guessing wrong in the direction of "go change your menus".
         if (cat_is_ready())
             ESP_LOGW(TAG, "port 2 (interface %d) would not open (0x%x) after %d tries - "
-                          "is the radio set to 2 USB serial ports?",
-                     QMX_TERM_INTERFACE, e, QMX_TERM_OPEN_ATTEMPTS);
+                          "radio USB serial ports = %d%s",
+                     QMX_TERM_INTERFACE, e, QMX_TERM_OPEN_ATTEMPTS, cat_qmx_usb_serial_ports(),
+                     cat_qmx_usb_serial_ports() == 2 ? " (set, not power-cycled since)" : "");
         else
             ESP_LOGW(TAG, "port 2 (interface %d) would not open (0x%x) after %d tries, "
                           "and CAT is not up either - the radio is not connected or is "

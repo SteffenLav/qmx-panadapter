@@ -314,6 +314,10 @@ static bool s_qmx_gps_source_internal = false;
  * of a session, before the query had landed. See push_to_qmx() in time_sync.c. */
 static bool s_qmx_gps_source_known = false;
 
+/* "USB serial ports" on the radio (1 or 2), read at link-up and set to 2 when
+ * it says 1 - see the link-up step. -1 = not asked, or not reported. */
+static int s_qmx_usb_ports = -1;
+
 /* Position from the last GP reply we understood. 0,0 is a real place in the
  * Atlantic, so "never had one" is a flag, not a magic value. */
 static double s_qmx_gps_lat, s_qmx_gps_lon;
@@ -878,6 +882,7 @@ void cat_sidetone_mirror_from_af_gain(uint16_t ag)
 int cat_get_cw_offset_hz(void) { return s_cw_offset_hz; }
 bool cat_qmx_gps_source_internal(void) { return s_qmx_gps_source_internal; }
 bool cat_qmx_gps_source_known(void)    { return s_qmx_gps_source_known; }
+int  cat_qmx_usb_serial_ports(void)    { return s_qmx_usb_ports; }
 const char *cat_get_qmx_fw(void) { return s_qmx_fw; }
 const char *cat_get_qmx_uid(void) { return s_qmx_uid; }
 bool cat_get_iq_mode_confirmed(void) { return s_iq_mode_confirmed; }
@@ -4085,6 +4090,45 @@ static void link_task(void *arg)
                 } else {
                     ESP_LOGW(TAG, "Failed to query GPS source: 0x%x", gerr);
                 }
+            }
+            /* RADIO MENUS NEED THE SECOND USB SERIAL PORT - SET IT HERE.
+             *
+             * The radio menus (qmx_term.c) run on the QMX's second CDC port,
+             * which exists only with "USB serial ports" = 2, and the radio
+             * ships with 1. The operator (2026-12-06): the panadapter must set
+             * it, not ask the user to. One EEPROM write per radio, ever: it is
+             * written only when the radio answers 1.
+             *
+             * Measured on the operator's QMX 2026-12-06: the write is stored
+             * (read back MM2;) but USB does NOT change - Windows still listed
+             * one port 20 s later. The radio offers the new port only after a
+             * power cycle, so the menus views say that, by this value.
+             *
+             * No MU; after it: the setting matters only at the next USB
+             * enumeration, and MU; drops IQ mode (see the PA-voltage write). */
+            {
+                const char *uq = "MMSystem config|GPS & Ser. ports|USB serial ports;";
+                s_qmx_usb_ports = -1;
+                s_mm_resp_len = 0;
+                if (cat_tx(uq, strlen(uq), 200) == ESP_OK && mm_answer_wait(150)) {
+                    s_qmx_usb_ports = atoi(s_mm_resp + 2);
+                    if (s_qmx_usb_ports == 1) {
+                        const char *uw = "MMSystem config|GPS & Ser. ports|USB serial ports=2;";
+                        cat_tx(uw, strlen(uw), 200);
+                        vTaskDelay(pdMS_TO_TICKS(150));
+                        s_mm_resp_len = 0;
+                        if (cat_tx(uq, strlen(uq), 200) == ESP_OK && mm_answer_wait(150))
+                            s_qmx_usb_ports = atoi(s_mm_resp + 2);
+                        ESP_LOGW(TAG, "USB serial ports was 1 - set to 2 for the radio menus "
+                                      "(read back %d); the radio offers the port after its next "
+                                      "power cycle", s_qmx_usb_ports);
+                    } else {
+                        ESP_LOGI(TAG, "QMX USB serial ports: %d", s_qmx_usb_ports);
+                    }
+                } else {
+                    ESP_LOGI(TAG, "USB serial ports not reported by this firmware");
+                }
+                s_rx_len = 0;
             }
             // Query band list from QMX band config (up to 16 slots).
             // Right after CAT link-up (especially after a cold QMX power-on)
