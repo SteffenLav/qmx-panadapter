@@ -68,10 +68,11 @@ void ft8_qso_advance(int64_t slot_sec);
 void ft8_qso_slot_late_look(int64_t slot_sec);
 
 /* Look at a slot again after the WSJT-X piece pass added rows to it (issue
- * #33). Only the two resume checks - a dropped partner's sign-off or comeback
- * - run here; like the late look it never steps an exchange, and it arms a
- * transmission only through the re-call path the advance already uses. Call
- * once per slot that gained decodes, from the decode task. */
+ * #33): the pile-up, the two resume checks (a dropped partner's sign-off or
+ * comeback) and, in CQ, the answer scan. Like the late look it never steps an
+ * exchange, and it arms a transmission only through the re-call and CQ-answer
+ * paths the advance already uses. Call once per slot that gained decodes,
+ * from the decode task. */
 void ft8_qso_piece_look(int64_t slot_sec);
 
 /* Close a QSO whose final message has finished transmitting, without waiting

@@ -3801,11 +3801,33 @@ static void resume_check(int64_t slot_sec, bool late)
     }
 }
 
+/* Rows the WSJT-X piece pass decoded after the slot's advance (#33).
+ *
+ * Second miss of the same cause, Dan AD8LV 2026-12-05 16:55Z: during his CQ
+ * run 'AD8LV EB1EHT IN73' was a piece decode at +18.2 s. Only resume_check()
+ * looked at piece rows, so the CQ picker and the pile-up never saw it; the CQ
+ * loop carried on and EB1EHT moved on after one call. So the piece look now
+ * does what the end-of-slot late look does: pile-up, then the CQ answer scan.
+ * It is not a second advance - cq_listen_for_answers() with late_look = true
+ * answers only from CQ and skips the no-answer housekeeping. The answer is
+ * armed ~18 s after slot_sec, so it goes out a slot later than a main-pass
+ * answer would; the caller usually repeats, so it is still a contact.
+ *
+ * Runs on the decode task (64 KB stack) after decode_slot() has returned; the
+ * two table snapshots on the stack are the ones the advance already takes
+ * there, one level deeper. */
 void ft8_qso_piece_look(int64_t slot_sec)
 {
+    capture_pileup_callers(slot_sec);
     if (s_adv_lock) xSemaphoreTake(s_adv_lock, portMAX_DELAY);
     resume_check(slot_sec, true);
     if (s_adv_lock) xSemaphoreGive(s_adv_lock);
+
+    lock();
+    ft8_qso_state_t st = s_state;
+    int freq = s_freq_hz;
+    unlock();
+    if (st == FT8_QSO_CQ) cq_listen_for_answers(slot_sec, freq, true);
 }
 
 void ft8_qso_slot_late_look(int64_t slot_sec)
