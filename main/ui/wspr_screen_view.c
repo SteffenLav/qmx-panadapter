@@ -599,6 +599,7 @@ static int64_t   s_dial_settle_us = 0;
  * the tick. The S column is drawn from wspr_rx_mark_for_freq(), so a new set of
  * marks makes every row stale. */
 static uint32_t  s_rows_marks_seq = 0;
+static bool      s_rows_tx = false;
 static lv_obj_t *s_bp_panel;                 /* NULL when closed */
 static lv_obj_t *s_bp_row[N_BANDS];
 static int       s_bp_n;
@@ -3336,10 +3337,19 @@ void wspr_screen_view_tick(void)
      * carpet above showed A and B perfectly. Caught on the bench 2026-09-08 in
      * the first cycle that decoded anything. */
     const uint32_t mk_now = wspr_rx_marks_seq();
-    if (n == s_last_spot_count && mi_now == s_rows_miles && mk_now == s_rows_marks_seq)
+    /* ⛔ AND THE TX STATE IS A FOURTH (Mark N8MH, 2026-12-06, photo): the empty
+     * list below reads it to choose "Transmitting - not receiving this cycle",
+     * but the guard did not key on it. When a burst ended with no new spot, the
+     * text stayed for a whole receive cycle, until the next decode moved the
+     * marks sequence - "it cleared next round". */
+    char tjs[48];
+    const bool tx_now = wspr_tx_get_status(tjs, sizeof(tjs), NULL) == WSPR_TX_ACTIVE;
+    if (n == s_last_spot_count && mi_now == s_rows_miles && mk_now == s_rows_marks_seq &&
+        tx_now == s_rows_tx)
         return;
     s_rows_miles = mi_now;
     s_rows_marks_seq = mk_now;
+    s_rows_tx = tx_now;
     s_last_spot_count = n;
 
     /* BOTH numbers, because one of them alone is misread. "Heard 12 stations"
@@ -3382,11 +3392,8 @@ void wspr_screen_view_tick(void)
          * and the status line says "transmitting" - so "Listening" was the one
          * part of the screen making a false statement, and it was doing it next
          * to a button reading TX ON AIR. Say what the radio is actually doing. */
-        char txt[64];
-        wspr_tx_state_t tst = wspr_tx_get_status(txt, sizeof(txt), NULL);
         lv_label_set_text(s_lbl_rows,
-            tst == WSPR_TX_ACTIVE ? "Transmitting - not receiving this cycle"
-                                  : "Listening...");
+            tx_now ? "Transmitting - not receiving this cycle" : "Listening...");
         return;
     }
 
