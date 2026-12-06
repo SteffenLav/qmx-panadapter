@@ -352,6 +352,7 @@ add_custom_command(
     TARGET ${COMPONENT_LIB} PRE_BUILD
     COMMAND ${CMAKE_COMMAND} -E env "IDF_PATH=$ENV{IDF_PATH}"
             ${PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_patches.py"
+            --build-dir "${CMAKE_BINARY_DIR}"
     COMMENT "Checking standing patches (managed_components + IDF tree)"
     VERBATIM
 )

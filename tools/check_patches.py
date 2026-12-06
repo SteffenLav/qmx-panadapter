@@ -303,9 +303,65 @@ def marker_present(path, marker):
     return " ".join(marker.split()) in squash
 
 
+def stale_component_objects(repo, build_dir):
+    """Objects in <build>/esp-idf/<component> that are OLDER than the
+    managed_components/<component> folder they were compiled from.
+
+    2026-12-06: main moved usb_host_cdc_acm 2.4.0 -> 2.4.1 by deleting the
+    folder and re-fetching. The component manager writes the files with the
+    ARCHIVE's timestamps (2026-09-04), older than the 2.4.0 objects, so ninja
+    rebuilt only cdc_acm_host.c (the standing patch had touched it). The other
+    three objects stayed 2.4.0. 2.4.1 adds a bool to struct cdc_dev_s, so the
+    stale cdc_host_acm_compliant.c read notif.intf_desc 4 bytes off, sent
+    SET_LINE_CODING with a garbage wIndex, and the QMX STALLed every one:
+    no CAT at all, 398 STALLs over three enumerations on bench1. A source
+    timestamp cannot be trusted after a re-fetch; the folder's creation
+    time can."""
+    mc = os.path.join(repo, "managed_components")
+    out = []
+    if not build_dir or not os.path.isdir(mc):
+        return out
+    for name in sorted(os.listdir(mc)):
+        cdir = os.path.join(mc, name)
+        odir = os.path.join(build_dir, "esp-idf", name)
+        if not os.path.isdir(cdir) or not os.path.isdir(odir):
+            continue
+        st = os.stat(cdir)
+        created = getattr(st, "st_birthtime", st.st_ctime)   # ctime = creation on Windows
+        old = 0
+        for dp, _, files in os.walk(odir):
+            for f in files:
+                if f.endswith(".obj") or f.endswith(".o"):
+                    if os.path.getmtime(os.path.join(dp, f)) < created:
+                        old += 1
+        if old:
+            out.append((name, old, odir))
+    return out
+
+
 def main():
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     idf = os.environ.get("IDF_PATH", "")
+
+    build_dir = ""
+    if "--build-dir" in sys.argv:
+        build_dir = sys.argv[sys.argv.index("--build-dir") + 1]
+    stale = stale_component_objects(repo, build_dir)
+    if stale:
+        print("")
+        print("=" * 78)
+        print("check_patches: %d COMPONENT(S) HAVE OBJECTS OLDER THAN THEIR SOURCE FOLDER"
+              " - refusing to build" % len(stale))
+        print("=" * 78)
+        for name, n, odir in stale:
+            print("  %s: %d object(s) predate the re-fetch" % (name, n))
+            print("     fix: delete %s and build again" % odir)
+        print("")
+        print("  A re-fetched component keeps its archive timestamps, so ninja does")
+        print("  not recompile it. A version change then links old and new objects")
+        print("  together (cdc_acm 2.4.1, 2026-12-06: QMX CAT dead).")
+        print("")
+        return 1
 
     missing, absent = [], []
     for script, root, rel, marker, why in PATCHES:
