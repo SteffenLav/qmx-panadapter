@@ -1264,8 +1264,16 @@ static void handle_cdc_event(const cdc_acm_host_dev_event_data_t *event, void *u
          * did nothing at all, which is the gap. It is not fixed HERE, though -
          * one transient error is not proof of a dead link, and this callback
          * cannot know. The watchdog in poll_task decides, on the only evidence
-         * that settles it: whether bytes are still arriving. */
-        ESP_LOGE(TAG, "CDC-ACM error: %d - watching for RX to stop", event->data.error);
+         * that settles it: whether bytes are still arriving.
+         *
+         * 2026-12-06, CAUSE FOUND: stock in_xfer_cb() returned after the
+         * error and never polled IN again, so receive was dead by
+         * construction. Mark N8MH's radio proved it: 3 queued "Q91" replies
+         * arrived at once on reopen. apply_cdc_acm_in_error_rearm.ps1 now
+         * re-arms the poll right after this callback returns; the watchdog
+         * stays as the backstop for a re-arm that fails or is rate-limited. */
+        ESP_LOGE(TAG, "CDC-ACM error: %d - IN poll re-armed by the driver patch, "
+                      "watchdog still armed", event->data.error);
         break;
     case CDC_ACM_HOST_DEVICE_DISCONNECTED:
         ESP_LOGW(TAG, "QMX disconnected");

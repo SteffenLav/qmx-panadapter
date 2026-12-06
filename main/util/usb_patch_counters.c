@@ -14,19 +14,27 @@ static const char *TAG = "usbpatch";
 volatile uint32_t g_qmx_usb_chan_err_no_halt     = 0;
 volatile uint32_t g_qmx_usb_pipe_event_unexpected = 0;
 volatile uint32_t g_qmx_usb_buffer_parse_no_urb    = 0;
+// Written by the CDC-ACM client task (apply_cdc_acm_in_error_rearm.ps1), not an ISR.
+volatile uint32_t g_qmx_cdc_in_rearm        = 0;
+volatile uint32_t g_qmx_cdc_in_rearm_failed = 0;
 
 void usb_patch_counters_report(void)
 {
     static uint32_t last_no_halt = 0;
     static uint32_t last_unexpected = 0;
     static uint32_t last_no_urb = 0;
+    static uint32_t last_rearm = 0;
+    static uint32_t last_rearm_failed = 0;
 
     uint32_t no_halt     = g_qmx_usb_chan_err_no_halt;
     uint32_t unexpected  = g_qmx_usb_pipe_event_unexpected;
     uint32_t no_urb      = g_qmx_usb_buffer_parse_no_urb;
+    uint32_t rearm       = g_qmx_cdc_in_rearm;
+    uint32_t rearm_fail  = g_qmx_cdc_in_rearm_failed;
 
     if (no_halt == last_no_halt && unexpected == last_unexpected &&
-        no_urb == last_no_urb) return;
+        no_urb == last_no_urb && rearm == last_rearm &&
+        rearm_fail == last_rearm_failed) return;
 
     // WARN, not INFO: each of these is an abort() that standing patches #7/#8
     // converted into a survivable error. The device is fine - that is the point -
@@ -36,8 +44,17 @@ void usb_patch_counters_report(void)
                   "unexpected-pipe-event=%u (patch #8)  buffer-parse-no-urb=%u "
                   "(patch #9)  - handled, device stayed up",
              (unsigned)no_halt, (unsigned)unexpected, (unsigned)no_urb);
+    // A re-arm is the CAT receive path coming back after a bus error without
+    // a reconnect. "failed" means the cat.c watchdog will reconnect instead.
+    if (rearm != last_rearm || rearm_fail != last_rearm_failed) {
+        ESP_LOGW(TAG, "CDC IN re-armed after a transfer error: %u, re-arm refused "
+                      "or failed: %u (cdc-in-rearm patch)",
+                 (unsigned)rearm, (unsigned)rearm_fail);
+    }
 
     last_no_halt = no_halt;
     last_unexpected = unexpected;
     last_no_urb = no_urb;
+    last_rearm = rearm;
+    last_rearm_failed = rearm_fail;
 }
