@@ -1622,7 +1622,16 @@ static void resume_record_drop_locked(const char *call)
 // normal advance() flow then processes whatever the partner sends next (an
 // R-report/RR73 heard this very slot advances immediately). One-shot: the
 // record is consumed. Caller ensures the machine is idle/interruptible.
-static void resume_restore(int k)
+/* heard_slot: the slot the partner was JUST decoded in, or 0 when unknown.
+ *
+ * ⛔ THE SAVED PARITY IS STALE. A record keeps the request we were sending
+ * when we dropped the partner, with that moment's slot parity. A partner who
+ * has since swapped parity - 4O4A went from even to odd between the timeout
+ * and the tap (issue #35, Dan AD8LV, 2026-12-05) - then gets every one of our
+ * bursts on top of their own: 14 in a row. Every resume is triggered by a
+ * fresh decode of the partner, so the parity is re-derived from it here, for
+ * the manual tap, the comeback and the re-call alike. */
+static void resume_restore(int k, int64_t heard_slot)
 {
     if (k < 0 || k >= QSO_RESUME_MAX) return;
     lock();
@@ -1631,6 +1640,13 @@ static void resume_restore(int k)
     s_target[sizeof(s_target) - 1] = '\0';
     s_state        = r->state;
     s_cur_req      = r->req;
+    bool swapped = false, want_even = false;
+    if (heard_slot > 0) {
+        want_even = !slot_is_even(heard_slot, s_cur_req.protocol);
+        swapped   = s_cur_req.use_parity && s_cur_req.want_even_slot != want_even;
+        s_cur_req.use_parity     = true;
+        s_cur_req.want_even_slot = want_even;
+    }
     s_have_cur     = true;
     memcpy(s_rst_sent, r->rst_sent, sizeof(s_rst_sent));
     memcpy(s_rst_rcvd, r->rst_rcvd, sizeof(s_rst_rcvd));
@@ -1644,6 +1660,9 @@ static void resume_restore(int k)
     s_min_scan_utc = 0;             // partner is audible NOW - scan immediately
     r->call[0]     = '\0';
     unlock();
+    if (swapped)
+        ESP_LOGI(TAG, "resume: %s changed slot parity - calling in %s slots now",
+                 s_target, want_even ? "even" : "odd");
 }
 
 // Did the abandoned partner transmit a message addressed to us THIS slot?
@@ -1924,7 +1943,21 @@ bool ft8_qso_start(const ft8_tx_request_t *tx1_req, char *err, size_t err_len)
         char who[FT8_CALL_MAX_LEN];
         strncpy(who, s_resume[rk].call, sizeof(who) - 1);
         who[sizeof(who) - 1] = '\0';
-        resume_restore(rk);
+        resume_restore(rk, 0);
+        /* The tap's own request was built from the decode the operator tapped
+         * (ft8_tx.c: opposite of target_last_utc), so its parity is the fresh
+         * one - see resume_restore(). Issue #35. */
+        if (tx1_req->use_parity) {
+            lock();
+            bool swapped = s_cur_req.use_parity &&
+                           s_cur_req.want_even_slot != tx1_req->want_even_slot;
+            s_cur_req.use_parity     = true;
+            s_cur_req.want_even_slot = tx1_req->want_even_slot;
+            unlock();
+            if (swapped)
+                ESP_LOGI(TAG, "resume (manual): %s changed slot parity - calling in %s slots now",
+                         who, tx1_req->want_even_slot ? "even" : "odd");
+        }
         ft8_pileup_remove(who);
         arm_current_if_idle();
         ft8_status_set("QSO %s: resuming where we left off", who);
@@ -3736,7 +3769,7 @@ static void resume_check(int64_t slot_sec, bool late)
     strncpy(who, s_resume[k].call, sizeof(who) - 1);
     who[sizeof(who) - 1] = '\0';
     if (st0 == FT8_QSO_CQ) ft8_tx_disarm();
-    resume_restore(k);
+    resume_restore(k, slot_sec);   // the partner was decoded in slot_sec (#35)
 
     if (rk >= 0 && !late) {
         /* An armed CQ is cancelled exactly like cqrun_answer() does for a
