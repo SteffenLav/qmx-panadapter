@@ -9599,6 +9599,7 @@ static esp_err_t decodes_handler(httpd_req_t *req)
         .lotw_only   = qs.ft8_filters.roster_lotw_only,
         .sub_groups  = qs.ft8_filters.roster_sub_groups,
     };
+    const bool js8_list = ft8_op_mode_get() == FT8_OP_MODE_JS8;
     /* Two passes over the sorted rows: the current band first, then every
      * other band - the order the separator needs. */
     for (int pass = 0; pass < 2; pass++)
@@ -9624,8 +9625,10 @@ static esp_err_t decodes_handler(httpd_req_t *req)
             // screen filtering and the other not.
             if (qs.ft8_filters.hide_worked_before &&
                 adif_log_contains_call_on_band(r->call, dial_hz)) continue;
-            if (!award_roster_shown(r->call, r->last_grid, dial_hz, &rf)) continue;
-            if (qs.ft8_filters.incl_cq_only &&
+            // Roster hunting filters: NOT in JS8, same exemption and reason as
+            // the Tab5 list (ft8_screen_view.c, operator 2026-12-06).
+            if (!js8_list && !award_roster_shown(r->call, r->last_grid, dial_hz, &rf)) continue;
+            if (!js8_list && qs.ft8_filters.incl_cq_only &&
                 !award_roster_calling(r->last_text, qs.ft8_filters.roster_rr73_cq)) continue;
             if (!ft8_filter_match(r->last_text, &qs.ft8_filters)) continue;
         }

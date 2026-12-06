@@ -1529,6 +1529,7 @@ static void rebuild_list(void)
          * filter did not use it. A message addressed to us can never be an
          * answer to "who is worth looking at". */
         const bool mentions_me = s_my_call[0] && strstr(snap[i].last_text, s_my_call);
+        const bool js8_list = js8_mode_now();
         if (!is_partner && !mentions_me) {
             if (hide_cq && strncmp(snap[i].last_text, "CQ ", 3) == 0) continue;
             /* Worked before on THIS band, and the operator asked for them to
@@ -1538,15 +1539,21 @@ static void rebuild_list(void)
              * operator who leaves this off still sees. */
             if (hide_wb && adif_log_contains_call_on_band(snap[i].call,
                                snap[i].dial_hz ? snap[i].dial_hz : hide_wb_freq)) continue;
-            /* Roster (#25): the same award_roster_shown() the web list calls. */
-            if (!award_roster_shown(snap[i].call, snap[i].last_grid,
+            /* Roster (#25): the same award_roster_shown() the web list calls.
+             * ⛔ NOT in JS8 (operator 2026-12-06). The filters live in the
+             * shared qs.ft8_filters, so an FT8 hunting setup (CQ only, Only
+             * wanted, LoTW, New calls, States) emptied the JS8 Stations table:
+             * JS8 stations rarely send "CQ", and the list is people to talk
+             * to, not entities to chase. The COUNTRY tag and worked-before
+             * stay. The web list (/api/decodes) makes the same exemption. */
+            if (!js8_list && !award_roster_shown(snap[i].call, snap[i].last_grid,
                     snap[i].dial_hz ? snap[i].dial_hz : wanted_freq, &rf)) continue;
             if (cq_hide_our_parity) {
                 // Same nearest-slot parity rounding as the per-row E/O indicator.
                 int64_t sidx = ((int64_t)snap[i].last_utc * 1000 + cq_per_ms / 2) / cq_per_ms;
                 if (((sidx % 2) == 0) == cq_tx_even) continue;
             }
-            if (qs.ft8_filters.incl_cq_only &&
+            if (!js8_list && qs.ft8_filters.incl_cq_only &&
                 !award_roster_calling(snap[i].last_text, qs.ft8_filters.roster_rr73_cq)) continue;
             if (!ft8_filter_match(snap[i].last_text, &qs.ft8_filters)) continue;
         }
