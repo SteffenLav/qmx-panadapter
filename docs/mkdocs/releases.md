@@ -4,7 +4,43 @@ All releases are available on [GitHub Releases](https://github.com/SteffenLav/qm
 
 ## Latest Release
 
-**v2.2.1** - 2026-12-04
+**v2.3.0** - 2026-12-06
+
+**An FT8 Roster for DXCC, States and LoTW users, and a rebuilt FT8 Options window.**
+
+- **FT8/FT4 Roster** *(Dan AD8LV)*. The COUNTRY cell now shows the DXCC state of each station, on the Tab5 and in the browser: **magenta** for a new entity, **orange** text for new on this band, **white** for worked, **grey** for confirmed. It is always on. See [Roster](guide/ft8-rx.md#roster-v230).
+- **Roster window**: FT8 page → **Options** → **Roster**. All of it is off by default.
+    - **Only wanted entities**, where *wanted* is a new entity or one not confirmed, counted over all bands or per band. **Also new calls** adds any call you have never worked.
+    - **LoTW users only** hides a station that has not uploaded to LoTW in the last 6 months. A new entity or a new band is always let through, so a DXpedition that never uploads still shows. The list comes from ARRL once a day, only while the box is ticked.
+    - **RR73 counts as CQ**: with *Show only CQ callers*, a station that just signed off shows too.
+    - **Chase States/provinces** in US, CA, AU, JA, RU, CN, MX and DE. A new State in a worked entity gets a teal cell and its code, for example `USA TX`. The State comes from the call, the grid, your log, callook.info (US) and HamQTH (US, Russia, with your own free login).
+    - A summary shows how many entities you have worked and confirmed, and the state of each download.
+    - The station you are working and anyone calling you are never hidden.
+- **Confirmations** come from your LoTW QSL report or a logger's ADIF export, loaded in the browser under **QSO Logs → DXCC confirmations ↑**, or from your own **Wavelog** server, read at start and every 6 hours. LoTW and paper QSLs count; eQSL counts only if you say so. Only a table of entities is kept on the Tab5, not the file.
+- **The FT8 Options window is rebuilt.** It fills the screen: the four include and exclude filters at the top, Save, Cancel, Sync Time and Roster beside them, and the options in three columns of five rows. See [FT8 Options](guide/ft8-rx.md#3-ft8-options).
+- **JS8 ignores the roster filters.** JS8 stations seldom send CQ, so the filters emptied the Stations list. The COUNTRY colours and *Hide worked-before* stay.
+- **An answer to your CQ found by the second decode pass is answered** *(Dan AD8LV)*. Before, only a re-call followed such a decode. The reply goes out one slot later than for a first-pass decode. A nonstandard call shown as `<...>` in such a decode now resolves.
+- **A resumed partner is called in the right slot** *(Dan AD8LV)*: opposite to the slot they were last heard in, not the one saved when they were dropped.
+- **The more specific prefix names the country** *(Dan AD8LV)*. EC6DX is Balearic Is., KG4ABC stays USA, T32 is E. Kiribati, and IT9 is Italy (Sicily is not a DXCC entity). 9W is West Malaysia.
+- **A browser action the Tab5 could not take now says so** *(Dan AD8LV)*. 16 of 20 browser zooms were dropped while the answer said ok. Zoom is now queued and always applied; help, drawer and the other display actions answer `ok:false` when refused.
+- **Browser Tune works while the display is busy.** Before, every press could answer "display busy - press again".
+- **A long press on BW in the browser zero-beats**, as on the Tab5.
+- **The band-plan slider grabs anywhere on its strip.** A drag at the bottom of the strip moved the spectrum cursor and retuned instead.
+- **WSPR band hopping sends on every band** *(Mark N8MH)*. With some stay and TX settings every burst after the first went out on the same band.
+- **Only the FT8 page hops** *(Mark N8MH)*. A page change at the wrong moment let an FT8 hop retune the radio under the WSPR page.
+- **RTTY opens on the panadapter's band** *(Mark N8MH)*, not the band of the page you just left.
+- **The browser shows "paused"** during a diagnostic download, not a red "reconnecting" *(Mark N8MH)*.
+
+**Known, not fixed**
+
+- The Wavelog pull and the HamQTH lookup are built but have not run against a real Wavelog server or a HamQTH account here.
+- An answer found by the second decode pass, and a resume that changes slot, have not happened on the air yet.
+
+**What can key the radio** - no new arming site. An answer from the second decode pass joins the existing pile-up, which the [unattended-TX inventory](https://github.com/SteffenLav/qmx-panadapter/blob/main/docs/unattended-tx-inventory.md) already covers.
+
+Commits: `v2.2.1..v2.3.0`.
+
+### v2.2.1 - 2026-12-04
 
 **FT8 Fox/Hound and re-call fixes, the right country for a slashed call, and WSPR that reports every decode.**
 
@@ -1493,7 +1529,7 @@ Every goal on the original roadmap is met in v2.0.0. What remains is proof on th
 
 - **Source code:** [GitHub Repository](https://github.com/SteffenLav/qmx-panadapter)
 - **Releases:** [GitHub Releases](https://github.com/SteffenLav/qmx-panadapter/releases)
-- **User Guide:** [PDF](QMX-Panadapter-UserGuide-v2.2.1.pdf) or [Web](quick-start.md)
+- **User Guide:** [PDF](QMX-Panadapter-UserGuide-v2.3.0.pdf) or [Web](quick-start.md)
 - **Build Guide:** [Build from Source](build/build.md)
 - **Technical Details:** [CLAUDE.md](https://github.com/SteffenLav/qmx-panadapter/blob/main/CLAUDE.md)
 

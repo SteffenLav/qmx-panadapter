@@ -12,13 +12,13 @@ The QMX exposes I/Q audio over USB UAC plus CAT control over USB CDC-ACM. The Ta
 
 *40 m CW, zoomed x2 around 7.019.470 MHz, with RBN/DXC spots labelled directly on the trace (v1.16.7). The spectrum trace tracks a per-bin noise floor so real signals pop sharp above a calm baseline. Top bar: band, mode, bandwidth, centre freq, S-meter, zoom. Bottom bar: battery, SD, firmware version, UTC clock, WiFi, callsign, IP. The same view streams live to any browser on the LAN — see [Web UI](#web-ui).*
 
-> **Release — v2.2.1.** v2.2.1 fixes FT8 Fox/Hound and re-calls - pending re-calls show on the Tab5 and in the browser, and Cancel clears them - gives a slashed call such as VP2V/WE9G the right country, and reports every WSPR decode to wsprnet, as WSJT-X does. v2.2.0 puts the QMX, a USB mouse and a USB keyboard on one port through any USB hub, so Bluetooth can stay off - see [USB Hub, Mouse & Keyboard](#usb-hub-mouse--keyboard). FT8 and FT4 can hop between bands on a schedule, Radio menus never press Enter on a menu they cannot see, and a tap on the battery gives Power off and Restart. v2.1.2 makes WSPR receive again after v2.1.1 ran it out of memory, and "Who has heard me" keeps the whole day of PSK Reporter reports. v2.1.1 brings a busy-dropped FT8 pounce back - it resumes if the station answers within 5 minutes, and calls again when they finish - plus Tap to Auto-work, a draggable spectrum/waterfall boundary, stereo binaural CW in the browser, and a Bluetooth mouse wheel that no longer breaks up the audio. v2.1.0 decodes about 20% more FT8 stations per cycle - a second decode pass works through the signals the first pass could not resolve, measured on the air over 1213 cycles. The spectrum no longer breaks up on a busy band, live spots work again, and a new chapter covers reaching the Tab5 from outside your home. v2.0.2 logs RTTY contacts on the Tab5 and in the browser, lets the log window move out of the way, and replaces the web radio's MP3 decoder for licence reasons. Every goal set at the start of the project is met. A complete, self-contained station for the QMX: spectrum and waterfall, the digital modes **FT8, FT4, JS8, RTTY and WSPR** and a CW page - each one a page of its own in the left drawer - with on-device decode and transmit, automatic QSOs, ADIF logging, and upload to **four logbooks — QRZ, eQSL, ARRL LoTW and your own Cloudlog or Wavelog** — with no PC in the loop. It runs offline for POTA/SOTA, streams to any browser on the LAN, and carries its own user manual inside the firmware. **v2.0.0 adds MODE: RTTY**: decoded and sent on the Tab5 and in the browser, with Auto speed, shift and polarity, CQ, Answer, Exch and 73 in one press, or typed live - see [RTTY](#rtty). **Receive audio no longer breaks up or drifts in pitch on a busy band.** **No page is a beta any more**: where a limit remains, the guide states it. v1.26.3 made the QSO log safe when it fills up, and v1.26.0 gave the browser noise reduction and an auto-notch - see [docs/mkdocs/releases.md](docs/mkdocs/releases.md) for every release.
+> **Release — v2.3.0.** v2.3.0 adds an FT8 Roster *(Dan AD8LV)*: the COUNTRY cell shows whether an entity is new, worked or confirmed, and a Roster window can hide all but the stations you need - wanted entities, States and provinces, LoTW users - with confirmations from your LoTW report or your own Wavelog server. The FT8 Options window is rebuilt - see [FT8 Receive](#ft8-receive). v2.2.1 fixes FT8 Fox/Hound and re-calls - pending re-calls show on the Tab5 and in the browser, and Cancel clears them - gives a slashed call such as VP2V/WE9G the right country, and reports every WSPR decode to wsprnet, as WSJT-X does. v2.2.0 puts the QMX, a USB mouse and a USB keyboard on one port through any USB hub, so Bluetooth can stay off - see [USB Hub, Mouse & Keyboard](#usb-hub-mouse--keyboard). FT8 and FT4 can hop between bands on a schedule, Radio menus never press Enter on a menu they cannot see, and a tap on the battery gives Power off and Restart. v2.1.2 makes WSPR receive again after v2.1.1 ran it out of memory, and "Who has heard me" keeps the whole day of PSK Reporter reports. v2.1.1 brings a busy-dropped FT8 pounce back - it resumes if the station answers within 5 minutes, and calls again when they finish - plus Tap to Auto-work, a draggable spectrum/waterfall boundary, stereo binaural CW in the browser, and a Bluetooth mouse wheel that no longer breaks up the audio. v2.1.0 decodes about 20% more FT8 stations per cycle - a second decode pass works through the signals the first pass could not resolve, measured on the air over 1213 cycles. The spectrum no longer breaks up on a busy band, live spots work again, and a new chapter covers reaching the Tab5 from outside your home. v2.0.2 logs RTTY contacts on the Tab5 and in the browser, lets the log window move out of the way, and replaces the web radio's MP3 decoder for licence reasons. Every goal set at the start of the project is met. A complete, self-contained station for the QMX: spectrum and waterfall, the digital modes **FT8, FT4, JS8, RTTY and WSPR** and a CW page - each one a page of its own in the left drawer - with on-device decode and transmit, automatic QSOs, ADIF logging, and upload to **four logbooks — QRZ, eQSL, ARRL LoTW and your own Cloudlog or Wavelog** — with no PC in the loop. It runs offline for POTA/SOTA, streams to any browser on the LAN, and carries its own user manual inside the firmware. **v2.0.0 adds MODE: RTTY**: decoded and sent on the Tab5 and in the browser, with Auto speed, shift and polarity, CQ, Answer, Exch and 73 in one press, or typed live - see [RTTY](#rtty). **Receive audio no longer breaks up or drifts in pitch on a busy band.** **No page is a beta any more**: where a limit remains, the guide states it. v1.26.3 made the QSO log safe when it fills up, and v1.26.0 gave the browser noise reduction and an auto-notch - see [docs/mkdocs/releases.md](docs/mkdocs/releases.md) for every release.
 >
 > ⚠ **Switch your QMX on only after the Tab5 has settled** — once the spectrum is running and WiFi shows a network. Powering the radio while the Tab5 is still starting leaves it short of memory for the whole session, which can make the web interface unreachable. See [Quick Start](docs/mkdocs/quick-start.md).
 >
 > **What changed in earlier releases** is in **[docs/version-history.md](docs/version-history.md)** — every release from v0.1.0 onward, newest last. The section below describes what the firmware does **today**, not what any one release added.
 
-Prefer a single printable file? [Download the User Guide PDF](docs/QMX-Panadapter-UserGuide-v2.2.1.pdf).
+Prefer a single printable file? [Download the User Guide PDF](docs/QMX-Panadapter-UserGuide-v2.3.0.pdf).
 
 <!-- USERGUIDE:START -->
 
@@ -983,6 +983,30 @@ with its country, distance, bearing and signal report.
 
 FT4 is the same screen: pick it from the preset list and the slots become 7.5
 seconds.
+
+**The Options window** *(rebuilt in v2.3.0)* fills the screen: four include and
+exclude text filters at the top, Save, Cancel, Sync Time and Roster beside them,
+and the receive and transmit options in three columns of five rows below.
+
+**The Roster** *(v2.3.0, Dan AD8LV)* shows which stations are worth working for
+DXCC. The COUNTRY cell is coloured on the Tab5 and in the browser: **magenta** for
+a new entity, **orange** text for new on this band, **white** for worked, **grey**
+for confirmed, and **teal** for a new State or province. **Options → Roster** can
+hide the rest:
+
+- **Only wanted entities**, where *wanted* is a new entity or one not confirmed,
+  counted over all bands or per band, optionally with any call never worked.
+- **LoTW users only** - stations that uploaded to LoTW in the last 6 months. A
+  new entity or new band is always let through, so a DXpedition that never
+  uploads still shows.
+- **RR73 counts as CQ** with *Show only CQ callers*.
+- **Chase States/provinces** in US, CA, AU, JA, RU, CN, MX and DE, from the call,
+  the grid, your log, callook.info and HamQTH.
+
+Confirmations come from your LoTW QSL report or a logger export, loaded in the
+browser under **QSO Logs → DXCC confirmations ↑**, or from your own Wavelog
+server every 6 hours. The station you work and anyone calling you are never
+hidden. In JS8 the roster filters are skipped; the colours stay.
 
 Full chapter: [tab5.lav.dk/guide/ft8-rx](https://tab5.lav.dk/guide/ft8-rx/)
 

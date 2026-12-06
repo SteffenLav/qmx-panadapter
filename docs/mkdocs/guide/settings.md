@@ -776,6 +776,23 @@ It does nothing at all until both your **callsign and grid** are set, and it is 
 
 **FT8 Filters** — Include/exclude stations, set auto-reply priority, enable robot mode, grey-listing (see [FT8 Receive](ft8-rx.md) for details).
 
+**FT8 Roster** *(v2.3.0)* — DXCC, State, LoTW and new-call filters, in their own window: FT8 page → **Options** → **Roster**. See [Roster](ft8-rx.md#roster-v230). In the config file:
+
+| Key | Values | Meaning |
+|---|---|---|
+| `roster_only_wanted` | `yes` / `no` | Only wanted entities |
+| `roster_wanted` | `new` / `not_confirmed` | Wanted: New entity, or Not confirmed |
+| `roster_count` | `mixed` / `band` | Count: Mixed bands, or This band |
+| `roster_new_calls` | `yes` / `no` | Also new calls |
+| `roster_lotw_only` | `yes` / `no` | LoTW users only |
+| `roster_rr73_cq` | `yes` / `no` | RR73 counts as CQ |
+| `roster_wavelog` | `yes` / `no` | Confirmations from Wavelog |
+| `roster_states` | e.g. `US,CA`, or `none` | Chase States/provinces in: any of `US`, `CA`, `AU`, `JA`, `RU`, `CN`, `MX`, `DE` |
+| `only_cq` | `yes` / `no` | Show only CQ callers (Options window) |
+| `hamqth_user`, `hamqth_pass` | text | HamQTH.com login for the State lookup. Set it in the browser: **QSO Logs → Set HamQTH login** |
+
+The loaded DXCC confirmations are not in the config file. Load them again on a new Tab5.
+
 **Keyboard** — M5Stack Tab5 snap-on keyboard support (if connected). See
 [The snap-on keyboard](#the-snap-on-keyboard) below for everything it can do.
 

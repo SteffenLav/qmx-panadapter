@@ -34,6 +34,14 @@ right pane shows all three at once, top to bottom *(Ryan KK6DZB)*:
 Rows are tappable in both lists. The browser shows the same three panes, so you
 can watch a conversation from a laptop while the Tab5 sits with the radio.
 
+**The FT8 roster does not filter the Stations list (v2.3.0).** In JS8 the
+Stations list, on the Tab5 and in the browser, ignores *Show only CQ callers*,
+*RR73 counts as CQ*, *Only wanted entities*, *Also new calls*, *LoTW users only*
+and the *Chase States/provinces* buttons. JS8 stations seldom send `CQ`, and
+those filters were made for FT8 hunting, so with them on the list was nearly
+empty. The COUNTRY colours and *Hide worked-before* still apply. See
+[Roster](ft8-rx.md#roster-v230).
+
 The **Stations** and **Conversation** tabs are gone — there is nothing left to
 switch between. **Flush** stays, because it is an action rather than a view: it
 empties the conversation list and does not touch your log.

@@ -151,6 +151,13 @@ you, then CQ calls, then strongest signal) and your Options-window settings are
 applied to it. The station being worked is highlighted, and anything carrying your
 own callsign stands out, as on the Tab5.
 
+**The COUNTRY cell is coloured by DXCC state (v2.3.0)**, with the same colours as
+the Tab5: magenta fill for a new entity, orange text for new on this band, white
+for worked, grey for confirmed, and a teal fill for a new State or province. The
+roster settings that hide stations (*Only wanted entities*, *LoTW users only* and
+the rest) are in **Settings → FT8 filters** and apply to this list as they do on
+the Tab5. See [Roster](ft8-rx.md#roster-v230) in FT8 Receive *(Dan AD8LV)*.
+
 **Click a station to work it** (at the operator's own
 request). The confirm dialog states what will happen, and then the browser runs
 the **same intelligent Transmit a Tab5 row-tap runs**: anything that opens an
@@ -456,6 +463,10 @@ things you *type* - which is exactly what the Tab5's touchscreen is worst at:
   downloading the config file, editing it and uploading it back.
 - **The three CQ messages**, which preset is active, and the CQ stop limit.
 - **The FT8 include/exclude filter terms** (both pairs) and the filter toggles.
+- **The FT8 roster (v2.3.0)** under *FT8 filters*: Only wanted entities, Wanted,
+  Count, Also new calls, LoTW users only, Confirmations from Wavelog, the eight
+  *Chase States/provinces in* boxes, and RR73 counts as CQ. The same settings as
+  the Tab5's Roster window. Hover a row for what it does.
 - **Everyday switches**: POTA and RBN spots, PSK Reporter, grey-listing, distance
   units, I/Q balance, band-plan region, and the QMX volume in dB.
 - **WiFi**: add another network from a laptop. The Tab5 remembers up to six, and
@@ -595,7 +606,9 @@ The bottom bar groups its actions into four popup menus, plus a battery indicato
 - **↳ Change eQSL login** — same, for the eQSL username and password
 - **LoTW setup** / **LoTW ↑** — upload ADIF to ARRL's Logbook of The World (see [LoTW Upload](#lotw-upload) below)
 - **Cloudlog upload ↑** — upload to your own Cloudlog or Wavelog. Asks for the server address, your API key and the station profile ID on first use. Plain `http://` is accepted for a server on the same network as the Tab5, given as a numeric address such as `http://192.168.1.20`; anything else needs `https://`. The check is repeated at every upload, so away from home the upload refuses instead of sending your key across someone else's network. If the server is on your own LAN this is the only upload that needs no internet at all *(Mark G4MEM)*
-- **↳ Change Cloudlog server** — appears once a server is stored, and replaces the address, key and station profile
+- **↳ Change Cloudlog server** — appears once a server is stored, and replaces the address, key and station profile. The FT8 roster's *Confirmations from Wavelog* reads from the same server, key and station
+- **DXCC confirmations ↑** (v2.3.0) — loads your confirmed DXCC entities for the FT8 [Roster](ft8-rx.md#roster-v230): pick your LoTW QSL report (an ADIF file with QSL details, from the LoTW site) or an ADIF export from your logger. A QSO counts as confirmed with `LOTW_QSL_RCVD:Y` or `QSL_RCVD:Y`; a second prompt asks whether eQSL (`EQSL_QSL_RCVD:Y`) counts too. The answer tells you how many QSOs were read and how many entities are worked and confirmed. Only a table of entities and States is kept on the Tab5, not the file, and a new load replaces the old one *(Dan AD8LV)*
+- **Set HamQTH login** (v2.3.0) — a free HamQTH.com account, used only while the roster chases States/provinces: it finds the oblast of a Russian station and the State of a US station that callook.info cannot place. Once set, the item reads **Change HamQTH login** with its state in brackets. Data provided by HamQTH.com
 - **Check log** — looks through the log for records that are missing something a programme will want: a callsign, a date that is not in the right form, no station callsign, a reference that does not look like a reference, or — if you say you were activating — no reference of your own. It asks which of those two you mean when you press it. It can only tell you a record is not *obviously* incomplete: the Tab5 cannot see POTA's or SOTA's rules or their databases, so it never tells you a file will be accepted. Born from *"I wish POTA and SOTA had a feature allowing you to test your file for syntax and completeness without submitting it for credit"* — two trips to a park to get contacts to test with *(Don Adams WB0LQW)*. The Tab5's own Activation panel shows the same count under the contact total, so you can read it without a laptop.
 - **View / edit log** — opens the QSO log right in the browser (call, mode, band, frequency, date/time, reports, grid — newest first). **Click any column header to sort** by it (click again to reverse) — sorting by Date groups an activation's QSOs together. **Search** filters the list as you type, matching any part of a callsign, band, mode, date, grid or reference; several words must all match, so `ea 20m` narrows to Spanish contacts on 20 m. A search that finds nothing says so — *"so this one has not been worked"* — which is the question worth asking of a log *(Gyula HA3HZ)*. **Tick the box on any row** and **Export selected** saves just those contacts as an ADIF file on your computer; the box in the header ticks everything **currently shown**, so a search and one tick gives you a single day, band or park as its own file. The export carries each record exactly as the Tab5 wrote it, so fields the table does not display are preserved. Each row has a ✕ to delete that one record, and a **Delete all** button clears the whole log (no undo, so it asks you to type `DELETE` to confirm — download the ADIF first if you want a copy). Handy before a POTA activation: start with an empty log and the ADIF at the end is exactly the file you submit. **Every field is editable** *(Gyula HA3HZ)* — the two reports, **Grid**, **Their ref**, and from v1.12.0 also the callsign, band, mode, frequency, date and time. Which record a logbook matches is a decision for the logbook, not one the Tab5 should make on its behalf. **Be aware of what that means**: callsign, band, mode, date and time are exactly what QRZ, eQSL and LoTW match a contact on, so changing one of those turns the record into a different contact as far as they are concerned. If the QSO has already been uploaded, the copy the logbook holds is unchanged. Click one and type the corrected value, or leave it empty (for a report, that records that none was exchanged). **Their ref** is the park or summit the *other* station was activating: while you are operating, that reference is on the POTA spots page on your phone and in nothing the radio sends you, so you write it down and enter it when you get home *(Don Adams WB0LQW)*. It fills itself in when the contact came from a spot, whether or not you were activating yourself — that is what the ADIF `SIG`/`SIG_INFO` fields mean, and a hunter's log should say which park they worked. It is only *Park-to-Park* when you were in a park too, which is why the column is not called that. **An empty cell is not a fault**: the reference comes from the POTA spot feed matched on the exact callsign, and not everyone activating in a digital mode registers the activation — some simply start calling `CQ POTA` — so an unregistered activator produces no reference at all rather than a wrong one *(Don Adams WB0LQW)*. Type it in by hand if you have it. Type the reference alone — `US-1241`, `G/LD-049`, `DLFF-0123` — and the Tab5 works out the programme from its shape and writes both `SIG` and `SIG_INFO`; clear the reference and both go with it. **Grid** is the other station's locator, correctable because it is the field most likely to be wrong through no fault of yours — a partner's grid arrives once, in their first message, and a marginal contact can complete without it ever being heard cleanly *(Gyula HA3HZ, who was correcting them in ADIFMaster)*. It is checked as a real Maidenhead locator, four or six characters, and refused otherwise: it drives distance and bearing on both screens and goes to three logbooks, so a typo would be a wrong measurement presented as a real one. Clearing it removes the field, which is the honest state when no grid was ever exchanged. Malformed values are refused rather than stored: a date must be eight digits, a time four or six, and a grid a real Maidenhead locator — those fields drive distance, bearing and three logbook uploads, so a typo would become a wrong measurement presented as a real one.
 
@@ -604,17 +617,19 @@ The bottom bar groups its actions into four popup menus, plus a battery indicato
 - **Config download ↓** — all settings as a text file (backup or transfer to another Tab5). It is also the way to change a stored credential by hand: an edited file uploaded back takes effect on the next upload with no restart.
 
     !!! danger "This file contains secrets in clear text"
-        It holds your **WiFi password**, your **QRZ API key**, your **eQSL
-        password** and your **LoTW certificate and private key** - all
-        readable, none of them obscured. Anyone who has the LoTW key can sign
-        contacts as you.
+        It holds your **WiFi password**, your **QRZ API key**, your **QRZ
+        Callbook** and **HamQTH** passwords, your **eQSL password**, your
+        **Cloudlog/Wavelog API key** and your **LoTW certificate and private
+        key** - all readable, none of them obscured. Anyone who has the LoTW
+        key can sign contacts as you.
 
         Treat it exactly like a password list. In particular, **do not attach
         it to a forum post, a GitHub issue or an email when asking for
         help** - that has already happened once. If you need to share
         settings for diagnosis, delete the `wifi_pass`, `qrz_key`,
-        `eqsl_pass`, `lotw_cert` and `lotw_key` lines first; everything else
-        in the file is harmless.
+        `qrz_lookup_pass`, `hamqth_pass`, `eqsl_pass`, `cloudlog_key`,
+        `lotw_cert` and `lotw_key` lines first; everything else in the file
+        is harmless.
 
         The browser asks you to confirm before the download for this reason.
 - **Config upload ↑** — restore settings from a backup file
