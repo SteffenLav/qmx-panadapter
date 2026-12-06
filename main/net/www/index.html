@@ -1805,6 +1805,11 @@
              row rather than the link+subrow "Change ..." pattern the upload
              credentials use. -->
         <a href="#" id="qrz-lookup-creds-link" title="Username and password for QRZ.com's Callsign Lookup (XML) service - used to place the skimmers that heard your own CQ (RBN self-spotting) at their real station position on the spot map. Without this they show at a rough country centroid instead.">Set QRZ Callbook login</a>
+        <!-- HamQTH (issue 25 item 1): free account, finds the State of a US
+             station callook.info has no address for, and the oblast of a
+             Russian station, for the roster's Chase States. Used only while a
+             State group is chased. HamQTH's terms ask for the credit. -->
+        <a href="#" id="hamqth-creds-link" title="Free HamQTH.com account. Used only while the FT8 roster chases States/provinces: finds the oblast of a Russian station and the State of a US station that callook.info cannot place. Data provided by HamQTH.com">Set HamQTH login</a>
         <!-- PORT.A owner. ONE control for one connector: the remote relay and
              the Unit GPS v1.1 are the same two pins (G53/G54), so they are
              mutually exclusive by hardware and the setting only says which
@@ -2508,6 +2513,8 @@ let serverUtcAtTick = 0;   // server epoch (s) at last /api/status
 let localAtTick     = 0;   // Date.now()/1000 when that response arrived
 let qrzKeySet        = false;
 let qrzLuCredsSet    = false;
+let hamqthCredsSet   = false;
+let hamqthState      = "";
 let eqslCredsSet     = false;
 let cloudlogSet      = false;
 let lotwReady        = false;
@@ -2978,6 +2985,10 @@ function updateCredsRows() {
   if (c) c.style.display = cloudlogSet ? "block" : "none";
   const ql = document.getElementById("qrz-lookup-creds-link");
   if (ql) ql.textContent = qrzLuCredsSet ? "Change QRZ Callbook login" : "Set QRZ Callbook login";
+  /* The login state rides in the link text: "rejected" means HamQTH refused
+     the user name or password, and nothing retries until it is changed. */
+  const hq = document.getElementById("hamqth-creds-link");
+  if (hq) hq.textContent = hamqthCredsSet ? "Change HamQTH login (" + hamqthState + ")" : "Set HamQTH login";
   /* The comment above says a hidden gesture is not the answer - and LoTW, the
      one that had the Ctrl-click, was the one row that never got a visible way
      in. A certificate expires about every three years, so this is the row most
@@ -3031,6 +3042,22 @@ async function promptQrzLookupCreds() {
 document.getElementById("qrz-lookup-creds-link").addEventListener("click", async (e) => {
   e.preventDefault();
   if (await promptQrzLookupCreds()) alert("QRZ Callbook login saved.");
+});
+
+document.getElementById("hamqth-creds-link").addEventListener("click", async (e) => {
+  e.preventDefault();
+  const user = prompt("HamQTH.com user name (a free account; used only while the roster chases States/provinces):");
+  if (!user) return;
+  const pass = prompt("HamQTH.com password:");
+  if (!pass) return;
+  await fetch("/api/hamqth_creds", {
+    method: "POST",
+    body: JSON.stringify({ user: user.trim(), pass: pass.trim() }),
+  });
+  hamqthCredsSet = true;
+  hamqthState = "not used yet";
+  updateCredsRows();
+  alert("HamQTH login saved. Data provided by HamQTH.com");
 });
 
 document.getElementById("eqsl-creds-link").addEventListener("click", async (e) => {
@@ -5339,6 +5366,9 @@ const SET_FIELDS = [
    "Hide a station that has not uploaded to LoTW in the last 6 months. Downloads ARRL's list (6 MB) once a day while this is on. A station is never hidden before the list is loaded, and a new entity (or a new band with Count: This band) is never hidden by it - a DXpedition on a local call may never upload"],
   ["FT8 filters", "filters.roster_wavelog", "bool", "Confirmations from Wavelog",
    "Read worked and confirmed entities from your Wavelog logbook (the Cloudlog / Wavelog URL, key and station under QSO upload) when turned on, at start and every 6 hours. Replaces an uploaded LoTW report. A failed pull keeps the last good one"],
+  ["FT8 filters", "filters.roster_sub_groups", "mask", "Chase States/provinces in",
+   "With Only wanted entities: also show a station in a State/province you need, in the countries ticked. The State comes from the call (Canada, Australia, China), the grid, your log, callook.info (US) and HamQTH (US, Russia: set the HamQTH login under QSO Logs). Japan, Mexico and Germany have no callbook source: a station there is placed only when your log or confirmations name its State. Load the LoTW report again after turning this on",
+     ["US","CA","AU","JA","RU","CN","MX","DE"]],
   ["FT8 filters", "filters.roster_rr73_cq", "bool", "RR73 counts as CQ",
    "With CQ only: also show a station that just sent RR73, RRR or 73 - it is free for the next call"],
 
@@ -6055,7 +6085,20 @@ function setBuildForm(cfg, ft8Opts) {
       html += '<label for="' + id + '" style="flex:1">' + label + "</label>";
     } else {
       html += '<label for="' + id + '" style="width:250px;color:var(--fg)">' + label + "</label>";
-      if (type === "sel") {
+      if (type === "mask") {
+        /* A bit mask (roster_sub_groups): one checkbox per bit, and a hidden
+           numeric field that carries the path, so setSave() needs no new
+           type. The boxes have no data-path; setMaskSync() keeps the hidden
+           value in step (delegated listener on #set-body). */
+        const n = Number(v) || 0;
+        html += '<input type="hidden" id="' + id + '" data-path="' + path + '" data-type="num" value="' + n + '">';
+        html += '<span style="flex:1;display:flex;flex-wrap:wrap;gap:4px 14px">';
+        opts.forEach((name, bit) => {
+          html += '<label style="white-space:nowrap"><input type="checkbox" data-mask-for="' + id +
+                  '" data-bit="' + bit + '"' + ((n >> bit) & 1 ? " checked" : "") + "> " + name + "</label>";
+        });
+        html += "</span>";
+      } else if (type === "sel") {
         html += '<select id="' + id + '" data-path="' + path + '" data-type="num" data-tintable="1" style="flex:1;background:#1e242b;color:SELTINT;border:1px solid #3a4149;border-radius:4px;padding:4px">';
         // A third element on an option is a COLOUR. Used by WSPR declared power,
         // where the top two entries are a thermal warning, not a preference.
@@ -6315,6 +6358,17 @@ async function setOpen(ft8Opts) {
     body.innerHTML = '<p style="color:#ff8080">Could not read the settings (' + e.message + ").</p>";
   }
 }
+
+/* "mask" rows (setBuildForm): each box flips its bit in the hidden field. On
+   document because the settings body is rebuilt on every open. */
+document.addEventListener("change", (e) => {
+  const cb = e.target;
+  if (!cb || !cb.dataset || !cb.dataset.maskFor) return;
+  const h = document.getElementById(cb.dataset.maskFor);
+  if (!h) return;
+  const bit = 1 << Number(cb.dataset.bit);
+  h.value = String(cb.checked ? (Number(h.value) | bit) : (Number(h.value) & ~bit));
+});
 
 async function setSave() {
   const patch = {};
@@ -9856,6 +9910,8 @@ async function tick() {
     }
     qrzKeySet    = !!s.qrz_key_set;
     qrzLuCredsSet = !!s.qrz_lu_creds_set;
+    hamqthCredsSet = !!s.hamqth_creds_set;
+    hamqthState  = s.hamqth_state || "";
     eqslCredsSet = !!s.eqsl_creds_set;
     cloudlogSet  = !!s.cloudlog_set;
     lotwReady    = !!s.lotw_ready;

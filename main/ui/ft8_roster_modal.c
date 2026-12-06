@@ -22,6 +22,7 @@
 #include "adif/award.h"
 #include "adif/lotw_act.h"
 #include "adif/wavelog_pull.h"
+#include "adif/subdiv.h"
 #include "cat/cat.h"
 #include "lvgl.h"
 #include "esp_log.h"
@@ -39,8 +40,17 @@ static lv_obj_t   *s_cb_lotw;
 static lv_obj_t   *s_cb_rr73;
 static lv_obj_t   *s_cb_wavelog;
 static lv_obj_t   *s_lbl_sum;
+static lv_obj_t   *s_btn_sub[SUBDIV_GROUPS];   // checkable, one per State group
 static lv_timer_t *s_timer;     // refreshes the summary while open (list loading)
 static bool        s_open;
+
+static uint8_t sub_mask_from_buttons(void)
+{
+    uint8_t m = 0;
+    for (int g = 0; g < SUBDIV_GROUPS; g++)
+        if (s_btn_sub[g] && lv_obj_has_state(s_btn_sub[g], LV_STATE_CHECKED)) m |= (uint8_t)(1u << g);
+    return m;
+}
 
 /* Worked, confirmed, where the confirmations came from, and the LoTW user
  * list. For the band on the dial when Count is "This band", else Mixed. The
@@ -99,12 +109,31 @@ static void summary_refresh(int64_t catch_up_us)
     else if (ws.when)                        snprintf(wl, sizeof wl, "Wavelog: %d rows", ws.rows);
     else                                     snprintf(wl, sizeof wl, "Wavelog: waiting");
 
+    /* States, worked/confirmed per group the BUTTONS chase (live, like the
+     * LoTW line follows its checkbox). A reference loaded before the table
+     * carried states counts for entities only: say so, the operator has to
+     * load it again. */
+    char sub[160];
+    uint8_t mask = sub_mask_from_buttons();
+    if (!mask) {
+        snprintf(sub, sizeof sub, "States: off");
+    } else if (sm.ref_loaded && !sm.ref_has_sub) {
+        snprintf(sub, sizeof sub, "States: load report again");
+    } else {
+        int n = snprintf(sub, sizeof sub, "States wkd/cfm:\n");
+        for (int g = 0; g < SUBDIV_GROUPS && n < (int)sizeof sub; g++) {
+            if (!(mask & (1u << g))) continue;
+            n += snprintf(sub + n, sizeof sub - n, "%s %d/%d  ", subdiv_group_name(g),
+                          sm.sub_worked[g], sm.sub_confirmed[g]);
+        }
+    }
+
     const char *scope = band_mode ? "This band" : "All bands";
     if (!sm.own_ready)
         lv_label_set_text_fmt(s_lbl_sum, "%s\nReading log...\n\n%s\n%s\n%s", scope, src, users, wl);
     else
-        lv_label_set_text_fmt(s_lbl_sum, "%s\n%d worked\n%d confirmed\n%s\n%s\n%s",
-                              scope, sm.worked, sm.confirmed, src, users, wl);
+        lv_label_set_text_fmt(s_lbl_sum, "%s\n%d worked\n%d confirmed\n%s\n%s\n%s\n%s",
+                              scope, sm.worked, sm.confirmed, src, users, wl, sub);
 }
 
 static void changed_cb(lv_event_t *e)
@@ -142,13 +171,15 @@ static void save_cb(lv_event_t *e)
     f.roster_lotw_only   = lv_obj_has_state(s_cb_lotw, LV_STATE_CHECKED);
     f.roster_rr73_cq     = lv_obj_has_state(s_cb_rr73, LV_STATE_CHECKED);
     f.roster_wavelog     = lv_obj_has_state(s_cb_wavelog, LV_STATE_CHECKED);
+    f.roster_sub_groups  = sub_mask_from_buttons();
     settings_set_ft8_filters(&f);
     // Save with the box ticked pulls now, also when it was on already: Save is
     // how the operator refreshes after logging QSOs elsewhere.
     if (f.roster_wavelog) wavelog_pull_request();
-    ESP_LOGI(TAG, "saved roster: only_wanted=%d wanted=%d band_mode=%d new_calls=%d lotw_only=%d rr73_cq=%d wavelog=%d",
+    ESP_LOGI(TAG, "saved roster: only_wanted=%d wanted=%d band_mode=%d new_calls=%d lotw_only=%d rr73_cq=%d wavelog=%d sub_groups=0x%02x",
              f.roster_only_wanted, f.roster_wanted, f.roster_band_mode,
-             f.roster_new_calls, f.roster_lotw_only, f.roster_rr73_cq, f.roster_wavelog);
+             f.roster_new_calls, f.roster_lotw_only, f.roster_rr73_cq, f.roster_wavelog,
+             f.roster_sub_groups);
     close_modal();
 }
 
@@ -173,6 +204,16 @@ static void cancel_cb(lv_event_t *e)
 #define RW_DD_X      180     /* "Wanted:" is 104.2 px at montserrat_24 */
 #define RW_RIGHT_X   480
 #define RW_RIGHT_W   380     /* 860 content width - RW_RIGHT_X */
+/* Issue 25 item 1: one checkable button per State group under the seven
+ * rows, across the full 860 px. 8 x 100 + 7 x 8 = 856. 100 x 80 px is
+ * 8.7 x 6.9 mm: wide, like the 140 px buttons the 8 mm rule accepts where
+ * height is tight (feedback_touch_target_minimum_8mm). Codes at
+ * montserrat_32 are 45-52 px. Heading "Chase States/provinces in:" 318.8 px. */
+#define RW_SUB_LBL_Y 518
+#define RW_SUB_BTN_Y 556
+#define RW_SUB_BTN_W 100
+#define RW_SUB_BTN_H 80
+#define RW_SUB_GAP   8
 
 static lv_obj_t *make_dropdown(lv_obj_t *panel, const char *label, const char *opts, int y)
 {
@@ -230,7 +271,9 @@ static void build(void)
     lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t *panel = lv_obj_create(s_modal);
-    lv_obj_set_size(panel, 900, 548);   // row 6 ends at 495 + 2x20 pad + 2x2 border
+    // State buttons end at RW_SUB_BTN_Y + RW_SUB_BTN_H = 636, + 2x20 pad +
+    // 2x2 border = 680 of the 720 px screen.
+    lv_obj_set_size(panel, 900, 680);
     lv_obj_center(panel);
     lv_obj_set_style_bg_color(panel, lv_color_hex(0x1c2128), 0);
     lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
@@ -270,6 +313,32 @@ static void build(void)
     lv_obj_align(s_lbl_sum, LV_ALIGN_TOP_LEFT, RW_RIGHT_X, RW_ROW_Y(0));
     lv_label_set_text(s_lbl_sum, "");
 
+    lv_obj_t *sh = lv_label_create(panel);
+    lv_label_set_text(sh, "Chase States/provinces in:");
+    lv_obj_set_style_text_font(sh, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(sh, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
+    lv_obj_align(sh, LV_ALIGN_TOP_LEFT, 4, RW_SUB_LBL_Y);
+    for (int g = 0; g < SUBDIV_GROUPS; g++) {
+        lv_obj_t *b = lv_btn_create(panel);
+        lv_obj_set_size(b, RW_SUB_BTN_W, RW_SUB_BTN_H);
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, g * (RW_SUB_BTN_W + RW_SUB_GAP), RW_SUB_BTN_Y);
+        lv_obj_add_flag(b, LV_OBJ_FLAG_CHECKABLE);
+        lv_obj_set_style_radius(b, 8, 0);
+        lv_obj_set_style_pad_all(b, 0, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(UI_COLOR_KEY_BG), 0);
+        lv_obj_set_style_border_color(b, lv_color_hex(UI_COLOR_BORDER), 0);
+        lv_obj_set_style_border_width(b, 2, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(UI_COLOR_PRIMARY), LV_STATE_CHECKED);
+        lv_obj_set_style_border_color(b, lv_color_hex(UI_COLOR_PRIMARY_BORDER), LV_STATE_CHECKED);
+        lv_obj_add_event_cb(b, changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        lv_obj_t *t = lv_label_create(b);
+        lv_label_set_text(t, subdiv_group_name(g));
+        lv_obj_set_style_text_font(t, &lv_font_montserrat_32, 0);
+        lv_obj_set_style_text_color(t, lv_color_hex(UI_COLOR_TEXT), 0);
+        lv_obj_center(t);
+        s_btn_sub[g] = b;
+    }
+
     // Save | Cancel span the last two rows (RR73, Wavelog), measured from the
     // widgets. That leaves the summary rows 0-4 (340 px, ~11 lines).
     lv_obj_update_layout(panel);
@@ -294,6 +363,7 @@ void ft8_roster_modal_show(void)
     SETCB(s_cb_lotw, f->roster_lotw_only);
     SETCB(s_cb_rr73, f->roster_rr73_cq);
     SETCB(s_cb_wavelog, f->roster_wavelog);
+    for (int g = 0; g < SUBDIV_GROUPS; g++) SETCB(s_btn_sub[g], f->roster_sub_groups & (1u << g));
     #undef SETCB
     lv_dropdown_set_selected(s_dd_wanted, f->roster_wanted ? 1 : 0);
     lv_dropdown_set_selected(s_dd_count,  f->roster_band_mode ? 1 : 0);
