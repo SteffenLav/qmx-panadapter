@@ -1146,9 +1146,16 @@ static void update_row(int i, const ft8_call_t *src)
     char sub_country[24];
     const char *country;
     if (sub_code[0]) {
-        const int room = COL_COUNTRY_CHARS - 1 - (int)strlen(sub_code);
-        const char *c = room > 0 ? country_display(src->call, room) : NULL;
-        snprintf(sub_country, sizeof sub_country, "%s%s%s", c ? c : "", c ? " " : "", sub_code);
+        /* Fit in PIXELS: the character estimate let "Canada ON" clip on the
+         * preview (wide capitals). Shorten the country one character at a
+         * time until the cell holds it; the code itself is never cut. */
+        for (int room = COL_COUNTRY_CHARS - 1 - (int)strlen(sub_code); ; room--) {
+            const char *c = room > 0 ? country_display(src->call, room) : NULL;
+            snprintf(sub_country, sizeof sub_country, "%s%s%s", c ? c : "", c ? " " : "", sub_code);
+            if (!c || lv_text_get_width(sub_country, (uint32_t)strlen(sub_country),
+                                        &lv_font_montserrat_24, 0) <= COL_COUNTRY_W)
+                break;
+        }
         country = sub_country;
     } else {
         country = country_display(src->call, COL_COUNTRY_CHARS);
