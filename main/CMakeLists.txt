@@ -172,6 +172,8 @@ idf_component_register(
         "hid_report_map.c"
         "hid_keycode.c"
         "net/qrz_coords.c"
+        "net/state_parse.c"
+        "net/state_lookup.c"
         "net/pskr_self.c"
         "net/wspr_self.c"
         "net/band_conditions.c"

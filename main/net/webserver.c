@@ -61,6 +61,7 @@
 #include "ui/power_cal_modal.h"  // power_cal_list_watts - the SAME calibrated
                                  // ladder the Tab5 slider walks (out_power)
 #include "adif/award.h"       // issue 25 roster: DXCC worked/confirmed
+#include "net/state_lookup.h"   // issue 25 roster: HamQTH status
 #include "adif/lotw_act.h"    // issue 25 roster slice 2: LoTW users
 #include "adif/wavelog_pull.h" // issue 25 roster: confirmations from Wavelog
 #include "adif/adif_log.h"    // adif_log_count / adif_log_file_path / adif_log_clear
@@ -1405,6 +1406,8 @@ static esp_err_t status_handler(httpd_req_t *req)
         settings_load_all(&cfg);
         cJSON_AddBoolToObject(root, "qrz_key_set", cfg.qrz_api_key[0] != '\0');
         cJSON_AddBoolToObject(root, "qrz_lu_creds_set", cfg.qrz_lookup_user[0] != '\0' && cfg.qrz_lookup_pass[0] != '\0');
+        cJSON_AddBoolToObject(root, "hamqth_creds_set", cfg.hamqth_user[0] != '\0' && cfg.hamqth_pass[0] != '\0');
+        cJSON_AddStringToObject(root, "hamqth_state", state_lookup_hamqth_status());
         cJSON_AddBoolToObject(root, "eqsl_creds_set", cfg.eqsl_user[0] != '\0' && cfg.eqsl_pswd[0] != '\0');
         cJSON_AddBoolToObject(root, "cloudlog_set", cfg.cloudlog_url[0] != '\0' && cfg.cloudlog_key[0] != '\0');
         cJSON_AddBoolToObject(root, "lotw_ready", lotw_cert_present() && cfg.lotw_dxcc[0] != '\0');
@@ -6556,6 +6559,34 @@ static esp_err_t qrz_lookup_creds_handler(httpd_req_t *req)
 static const httpd_uri_t uri_qrz_lookup_creds = {
     .uri = "/api/qrz_lookup_creds", .method = HTTP_POST, .handler = qrz_lookup_creds_handler,
 };
+
+// POST /api/hamqth_creds - {"user":"...","pass":"..."}. HamQTH's free XML
+// lookup, for the roster's State/province (net/state_lookup.c): it is the
+// source for a US state callook.info does not answer and a Russian oblast.
+static esp_err_t hamqth_creds_handler(httpd_req_t *req)
+{
+    char buf[160];
+    int len = httpd_req_recv(req, buf, sizeof(buf) - 1);
+    if (len < 0) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no body");
+        return ESP_FAIL;
+    }
+    buf[len] = '\0';
+    cJSON *root = cJSON_Parse(buf);
+    if (!root) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad json");
+        return ESP_FAIL;
+    }
+    settings_set_hamqth_user(cJSON_GetStringValue(cJSON_GetObjectItem(root, "user")));
+    settings_set_hamqth_pass(cJSON_GetStringValue(cJSON_GetObjectItem(root, "pass")));
+    cJSON_Delete(root);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static const httpd_uri_t uri_hamqth_creds = {
+    .uri = "/api/hamqth_creds", .method = HTTP_POST, .handler = hamqth_creds_handler,
+};
 static const httpd_uri_t uri_eqsl_upload = {
     .uri = "/api/eqsl_upload", .method = HTTP_POST, .handler = eqsl_upload_handler,
 };
@@ -10787,6 +10818,7 @@ esp_err_t webserver_start(void)
     reg(&uri_manual);
     reg(&uri_eqsl_creds);
     reg(&uri_qrz_lookup_creds);
+    reg(&uri_hamqth_creds);
     reg(&uri_eqsl_upload);
     reg(&uri_cloudlog_creds);
     reg(&uri_cloudlog_upload);

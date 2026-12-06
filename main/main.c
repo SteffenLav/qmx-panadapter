@@ -56,6 +56,7 @@
 #include "net/pskreporter.h"
 #include "net/spots.h"
 #include "net/qrz_coords.h"
+#include "net/state_lookup.h"
 #include "net/pskr_self.h"
 #include "net/wspr_self.h"
 #include "net/band_conditions.h"
@@ -852,6 +853,7 @@ void app_main(void)
     psk_rx_selftest();     // attribute names still match the collector's output
     psk_rx_init();         // propagation feedback: who is hearing US (WiFi, opt-in)
     bt_hid_mouse_init();   // BLE mouse over the C6 (opt-in; Stage 1 = scan only)
+    state_lookup_start();  // roster State/province: callook.info + HamQTH, only while a State group is chased
     qrz_coords_start();    // real-station lookup fallback for RBN self-spot skimmers spothole didn't resolve (opt-in via credentials)
     pskr_self_init();      // live PSK Reporter self-spotting (MQTT) for the spot map's Digi side
     wspr_self_init();      // wsprnet.org self-spotting query for the spot map's WSPR side

@@ -161,6 +161,8 @@ char *config_io_export(size_t *out_len)
     APP("qrz_key            = %s\n", c.qrz_api_key);
     APP("qrz_lookup_user    = %s\n", c.qrz_lookup_user);
     APP("qrz_lookup_pass    = %s\n", c.qrz_lookup_pass);
+    APP("hamqth_user        = %s\n", c.hamqth_user);
+    APP("hamqth_pass        = %s\n", c.hamqth_pass);
     APP("eqsl_user          = %s\n", c.eqsl_user);
     APP("eqsl_pass          = %s\n", c.eqsl_pswd);
     APP("cloudlog_url       = %s\n", c.cloudlog_url);
@@ -606,6 +608,8 @@ int config_io_import(char *text)
             else if (!strcasecmp(key, "qrz_key"))           settings_set_qrz_api_key(val);
             else if (!strcasecmp(key, "qrz_lookup_user"))   settings_set_qrz_lookup_user(val);
             else if (!strcasecmp(key, "qrz_lookup_pass"))   settings_set_qrz_lookup_pass(val);
+            else if (!strcasecmp(key, "hamqth_user"))       settings_set_hamqth_user(val);
+            else if (!strcasecmp(key, "hamqth_pass"))       settings_set_hamqth_pass(val);
             else if (!strcasecmp(key, "eqsl_user"))         settings_set_eqsl_user(val);
             else if (!strcasecmp(key, "eqsl_pass"))         settings_set_eqsl_pswd(val);
             else if (!strcasecmp(key, "cloudlog_url"))      settings_set_cloudlog_url(val);
