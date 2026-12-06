@@ -3378,6 +3378,8 @@ static void wsx_piece_pass(int64_t job_slot_sec)
      * It is cheaper per candidate, so more candidates fit the budget, and it
      * accepts fewer false decodes. wsx_piece_end() puts it back to 2. */
     wsx_piece_set_ndeep(1);
+    /* The same table as the base pass, or a hashed call reads "<...>". */
+    wsx_piece_set_hash(ft8_hash_if());
     int64_t t_setup = esp_timer_get_time();
     int tried = 0, n_new = 0, n_dup = 0;
     const char *stop = "done";

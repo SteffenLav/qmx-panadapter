@@ -84,3 +84,7 @@ void   wsx_piece_release(void);
 void   wsx_piece_set_ndeep(int ndeep);
 /* AP type 1 (CQ) in the piece path; off by default. Call after begin. */
 void   wsx_piece_set_ap_cq(int on);
+/* The callsign hash table for the piece path's unpack. Call after begin:
+ * begin resets the piece params, and with no table every hashed call in a
+ * piece decode reads "<...>". */
+void   wsx_piece_set_hash(ftx_callsign_hash_interface_t* hash_if);

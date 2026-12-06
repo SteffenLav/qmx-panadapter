@@ -2662,6 +2662,14 @@ void wsx_piece_end(void) { g_piece_npasses = 0; g_piece_maxosd = 2; g_piece_ndee
 void wsx_piece_set_ndeep(int ndeep) { g_piece_ndeep = ndeep; }
 /* AP type 1 only ("CQ ??? ???", ft8b passes 6-7): the MyCall/DxCall types
  * are disabled (apsym[0] = 99, exactly ft8b's "mycall unusable" mark). */
+/* bench1 2026-12-06: piece_setup() resets g_piece_p, so hash_if was always
+ * NULL here. ft8b then set the shared g_hash to NULL, every hashed call in a
+ * piece decode read "<...>" ('OZ1LAV <...> R-09' while the base pass of the
+ * next slot read 'OZ1LAV <EO210WLP> R-09'), and the piece pass stored no
+ * calls. An answer to our CQ from a nonstandard call that only the piece
+ * pass decoded (#33) could not be matched. */
+void wsx_piece_set_hash(ftx_callsign_hash_interface_t* hash_if) { g_piece_p.hash_if = hash_if; }
+
 void wsx_piece_set_ap_cq(int on)
 {
     g_piece_p.lapon = on ? 1 : 0;
