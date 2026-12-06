@@ -37,7 +37,7 @@
 #include "cat.h"
 #include "cw_qso.h"
 #include "cw_decode.h"   // cw_squelch_push() - the SHARED noise filter
-#include "util/dxcc.h"
+#include "util/country.h"
 #include "adif/adif_log.h"
 #include "manual_log_modal.h"
 
@@ -1598,7 +1598,7 @@ static void refresh_card(void)
         return;
     }
     lv_label_set_text(s_card_call, call);
-    const char *country = dxcc_lookup(call);
+    const char *country = country_full_name(call);   // not dxcc_lookup(): #36
     char worked[48];
     uint32_t f = cat_get_frequency();
     if (adif_log_contains_call_on_band(call, f))

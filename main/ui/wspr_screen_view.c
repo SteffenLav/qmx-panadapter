@@ -1671,7 +1671,7 @@ static void arm_dial_push(const char *why)
 /* Spelled out if it fits, else the DXCC alpha-3 - see country_field() below,
  * which is now the single implementation of that rule for every screen. The
  * full name comes from the callsign via
- * dxcc_lookup(), the same source the web panel uses, so the two screens
+ * country_display(), the same source the web panel uses, so the two screens
  * cannot disagree. */
 #define COUNTRY_W W_CTY   /* one number, see the widths above */
 /* ⛔ TRUNCATE THE NAME, do not fall back to the code (operator, 2026-09-01:

@@ -6,6 +6,43 @@
 
 #include <string.h>
 
+/* THE MORE SPECIFIC TABLE WINS (issue #36, Dan AD8LV). This used to ask dxcc.c
+ * first and geo_coords.c only when dxcc.c had no row. dxcc.c has coarse rows
+ * ("EC" = Spain) and few island rows, so EC6DX showed "Spain" although it is
+ * the Balearic Is., a separate DXCC entity - and a new entity read as an old
+ * one. Resolving every geo prefix through both tables gave the same fault for
+ * ~70 entities: Asiatic Russia, Kaliningrad, Azores, Madeira, Canary, Crete,
+ * Dodecanese, Aland, the VK9/VK0/FT/PY0/CE0 islands and more.
+ *
+ * Rule: the table whose matched prefix is LONGER wins. On a tie dxcc.c wins,
+ * because its names are the short ones the columns were laid out for ("USA",
+ * not "United States of America"). Not "geo first": geo's long names would
+ * then replace dxcc's short ones on every row, and dxcc.c is still right
+ * where it is as specific as geo.
+ *
+ * geo_coords.c had its own bad rows, which this rule would have exposed:
+ * single stations stored as prefixes (KO4V* -> Hawaii) and rotated names
+ * (T32 -> Somalia). They are fixed in tools/gen_geo_coords.py. */
+const char *country_full_name(const char *call)
+{
+    if (!call || !call[0]) return NULL;
+    int dn = 0, gn = 0;
+    const char *d = dxcc_lookup_n(call, &dn);
+    const char *g = geo_coords_name_for_call_n(call, &gn);
+    if (!g || (d && gn <= dn)) return d;
+    if (d) {
+        /* Same entity, two spellings: "K1ABC" matches geo "K1" (2) over dxcc
+         * "K" (1), and without this check every US call would read "United
+         * States of America" instead of "USA". Keep dxcc's short name when
+         * geo's name IS that name, or its agreed short form is.
+         * ⚠ Not country_shorten() to dxcc's length: that cut "Asiatic Russia"
+         * to "Russia" and hid Asiatic Russia, a separate entity, again. */
+        const char *ks = country_known_short(g);
+        if (strcmp(g, d) == 0 || (ks && strcmp(ks, d) == 0)) return d;
+    }
+    return g;
+}
+
 const char *country_display(const char *call, int max_chars)
 {
     if (!call || !call[0] || max_chars <= 0) return NULL;
@@ -25,15 +62,7 @@ const char *country_display(const char *call, int max_chars)
      * also why it is written down. */
     static char buf[64];
 
-    const char *full = dxcc_lookup(call);
-    if (!full) {
-        /* Not in the DXCC table. Uwe DL8UG's table now carries names as well as
-         * codes (2026-09-18), so this fallback finally answers with a NAME - it
-         * used to be the one path that could only ever return a code. It is
-         * DXCC-entity granular there too, covering ~130 entities dxcc.c never
-         * knew. */
-        full = geo_coords_name_for_call(call);
-    }
+    const char *full = country_full_name(call);
     if (!full) return NULL;
 
     if ((int)strlen(full) <= max_chars) return full;

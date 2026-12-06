@@ -8,17 +8,18 @@ extern "C" {
 
 // One answer to "where is this station" for every screen that shows it.
 //
-// Two tables sit underneath, and they are NOT interchangeable:
-//   util/dxcc.c        ~580 prefixes, DXCC-entity granular, carries the
-//                      spelled-out name. Hawaii, Alaska and Sardinia keep
-//                      their own identity here.
-//   util/geo_coords.c  ~4,100 prefixes (Uwe DL8UG's, generated from cty.dat),
-//                      ISO 3166-1 country level only, plus a centroid.
-//
-// Measured 2026-09-17 against cty.dat: dxcc.c answers nothing for 973 of its
-// 6,310 prefixes. geo_coords covers most of those, so it backstops the name -
-// but at country granularity, which is why it is the FALLBACK and not the
-// source.
+// Two tables sit underneath:
+//   util/dxcc.c        ~590 coarse prefixes with SHORT names ("USA").
+//   util/geo_coords.c  18,365 prefixes (Uwe DL8UG's), DXCC-entity granular,
+//                      long names, plus a centroid.
+// The one whose matched prefix is longer wins; on a tie, dxcc.c (issue #36).
+// ⚠ Stale until 2026-12-06: this said geo_coords was country-level only and
+// therefore the fallback. Since Uwe's 2026-09-18 table it is the finer one,
+// and treating it as the fallback showed EC6 (Balearic Is.) as "Spain".
+
+// The full entity name, unshortened. NULL when neither table knows the call.
+// Use this, not dxcc_lookup(), wherever a station's country is shown.
+const char *country_full_name(const char *call);
 
 // The name to print in a column `max_chars` wide.
 //

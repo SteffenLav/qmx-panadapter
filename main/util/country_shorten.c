@@ -73,6 +73,14 @@ static const struct { const char *full; const char *shrt; } k_short[] = {
     { "Juan de Nova, Europa",       "Juan de Nova" },
 };
 
+const char *country_known_short(const char *full)
+{
+    if (!full) return NULL;
+    for (size_t i = 0; i < sizeof(k_short) / sizeof(k_short[0]); i++)
+        if (strcmp(full, k_short[i].full) == 0) return k_short[i].shrt;
+    return NULL;
+}
+
 /* Step 3. Generic word abbreviations, longest first so "Islands" is tried
  * before "Island". These only ever SHORTEN, and each keeps the word readable -
  * "Is." for Islands is the form Uwe's own data already uses. */

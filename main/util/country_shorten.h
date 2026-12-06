@@ -13,6 +13,11 @@ extern "C" {
  * Portable: no ESP dependencies, host-tested by test/country_shorten_harness.c. */
 void country_shorten(const char *full, int max_chars, char *out, size_t out_sz);
 
+/* The step-2 short form of `full` ("United States of America" -> "USA"), or
+ * NULL if it has none. Only the hand-agreed words, never a cut, so country.c
+ * can use it to tell "same entity, other spelling" from "other entity". */
+const char *country_known_short(const char *full);
+
 #ifdef __cplusplus
 }
 #endif

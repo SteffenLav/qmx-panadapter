@@ -680,7 +680,7 @@ static bool record_matches_query(const char *raw)
     // It is DERIVED from the callsign at render time, which is why the first
     // version could not search it - and it is the one column sitting on screen
     // that the box appeared to ignore, so searching "Spain" found nothing while
-    // the word was right there in the list. Same dxcc_lookup() the row itself
+    // the word was right there in the list. Same country_display() the row itself
     // uses, so what is displayed and what is searched cannot disagree.
     {
         char call[24];
