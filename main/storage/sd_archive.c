@@ -25,6 +25,7 @@
 #include "bsp/m5stack_tab5.h"   // bsp_sdcard_init / bsp_sdcard_deinit
 
 #include "diag_log.h"
+#include "util/spiffs_guard.h"
 #include "adif_log.h"
 #include "config_io.h"
 #include "settings.h"   // wifi_enabled: the WiFi-aware mirroring gate
@@ -1016,7 +1017,7 @@ static void park_snapshot(void)
     s_parked = true;                        // stop background mirroring only
     ui_set_sd_state(UI_SD_SNAPSHOT_ONLY);   // yellow: card usable, not live-mirroring
     ESP_LOGW(TAG, "backup snapshot complete - file mirroring off while WiFi is on; "
-                  "diag log continues every %d s (#153) and the card stays mounted "
+                  "diag log continues every %d s (#153) while RX audio is off, and the card stays mounted "
                   "for Save-offline / web file browser", SLOW_LOG_MS / 1000);
 }
 
@@ -1712,6 +1713,77 @@ static void keep_previous_adif(void)
     }
 }
 
+/* Save the flash diag log to the card, once per boot, BEFORE RX audio starts.
+ *
+ * Why: the 30 s card mirror does not run while RX audio is on, so a card could
+ * hold 10 s of each boot and nothing from before a crash (N8MH, 2026-12-07:
+ * four crashes, no lines). The flash log is written every 30 s whatever audio
+ * does, and at boot it still holds the tail of the previous run. The next run
+ * rotates it away, so it must be copied now.
+ *
+ * Runs inside the boot probe: app_main waits for that
+ * (sd_archive_wait_mounted) before rx_audio_init().
+ *
+ * The files are read into PSRAM under the SPIFFS guard and written to the card
+ * after it is released - no SD write ever happens with the guard held.
+ * Caller holds s_sd_mutex. */
+#define PREVLOG_KEEP 8
+static void save_prev_log(void)
+{
+    static bool s_done = false;
+    if (s_done || !s_mounted) return;
+    s_done = true;
+
+    const int64_t t0 = esp_timer_get_time();
+    const char *const src[2] = { diag_log_persist_path_rotated(), diag_log_persist_path() };
+    char *data = NULL;
+    size_t len = 0;
+
+    spiffs_guard_take();
+    size_t cap = 0;
+    struct stat st;
+    for (int i = 0; i < 2; i++)
+        if (stat(src[i], &st) == 0) cap += (size_t)st.st_size;
+    if (cap) data = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
+    for (int i = 0; data && i < 2; i++) {
+        FILE *in = fopen(src[i], "rb");
+        if (!in) continue;
+        len += fread(data + len, 1, cap - len, in);
+        fclose(in);
+    }
+    spiffs_guard_give();
+    if (!len) {
+        ESP_LOGW(TAG, "previous log: nothing saved (%u B on flash)", (unsigned)cap);
+        free(data);
+        return;
+    }
+
+    char from[64], to[64];
+    snprintf(to, sizeof to, SD_DIR "/prevlog-%d.txt", PREVLOG_KEEP);
+    remove(to);
+    for (int i = PREVLOG_KEEP - 1; i >= 1; i--) {
+        snprintf(from, sizeof from, SD_DIR "/prevlog-%d.txt", i);
+        snprintf(to,   sizeof to,   SD_DIR "/prevlog-%d.txt", i + 1);
+        rename(from, to);
+    }
+
+    static char buf[2048] SD_IO_ALIGNED;
+    size_t done = 0;
+    FILE *out = fopen(SD_DIR "/prevlog-1.txt", "wb");
+    while (out && done < len) {
+        size_t n = len - done < sizeof buf ? len - done : sizeof buf;
+        memcpy(buf, data + done, n);
+        if (fwrite(buf, 1, n, out) != n) break;
+        done += n;
+    }
+    bool ok = out && done == len && fflush(out) == 0 && fsync(fileno(out)) == 0;
+    if (out && fclose(out) != 0) ok = false;
+    free(data);
+    ESP_LOGW(TAG, "previous log: %s %u of %u B to prevlog-1.txt in %lld ms",
+             ok ? "saved" : "FAILED after", (unsigned)done, (unsigned)len,
+             (long long)((esp_timer_get_time() - t0) / 1000));
+}
+
 static void sd_archive_task(void *arg)
 {
     (void)arg;
@@ -1804,6 +1876,11 @@ static void sd_archive_task(void *arg)
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              SD_BOOT_PROBE_DISABLE ? "  [PROBE DISABLED]" : "");
+    if (s_mounted) {
+        if (s_sd_mutex) xSemaphoreTake(s_sd_mutex, portMAX_DELAY);
+        save_prev_log();
+        if (s_sd_mutex) xSemaphoreGive(s_sd_mutex);
+    }
     // Release app_main, which flushes the Reader's staged offline manual to the
     // card before it starts WiFi (see sd_archive_wait_mounted).
     s_boot_probe_done = true;
@@ -1970,8 +2047,9 @@ static void sd_archive_task(void *arg)
                  * rx_audio_holds_off_feeds() (= rx_audio_any_listener() on
                  * the Tab5) and not rx_audio_is_enabled(): the Tab5's own
                  * speaker does not care about this pause, only a network
-                 * listener does, but the flag covers both and the speaker
-                 * case costs nothing extra. */
+                 * listener does, but the flag covers both. With the speaker
+                 * on, the card gets no live log at all; save_prev_log()
+                 * covers a crash at the next boot. */
                 if (!rx_audio_holds_off_feeds() &&
                     now_us - s_slow_last_us >= (int64_t)s_slow_interval_ms * 1000) {
                     s_slow_last_us = now_us;
@@ -2127,6 +2205,8 @@ static void sd_archive_task(void *arg)
                 continue;
             }
         }
+
+        save_prev_log();   // one-shot; covers a card that mounted after the boot probe
 
         int64_t burst_t0 = esp_timer_get_time();
         // Mirror diag (incremental), then ADIF/config if dirty. Any write
