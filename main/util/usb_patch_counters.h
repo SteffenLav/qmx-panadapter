@@ -45,4 +45,8 @@ extern volatile uint32_t g_qmx_usb_buffer_parse_no_urb;
 extern volatile uint32_t g_qmx_cdc_in_rearm;
 extern volatile uint32_t g_qmx_cdc_in_rearm_failed;
 
+// An endpoint error event handled after the pipe was already cleared.
+// apply_usb_host_stale_ep_error_tolerant.ps1.
+extern volatile uint32_t g_qmx_usb_stale_ep_error;
+
 void usb_patch_counters_report(void);

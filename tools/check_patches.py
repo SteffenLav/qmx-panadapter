@@ -217,6 +217,12 @@ PATCHES = [
      "a device unplugged after it was already freed abort()s the device "
      "(T182, hub.c:435 dev_tree_node_dev_gone NOT_FOUND; upstream esp-usb fix)"),
 
+    ("apply_usb_host_stale_ep_error_tolerant.ps1", "idf",
+     "components/usb/usb_host.c",
+     "g_qmx_usb_stale_ep_error",
+     "an endpoint error handled after the CDC IN re-arm already cleared the pipe "
+     "abort()s the device (test build 27, 2026-12-07)"),
+
     ("apply_usb_dwc_hal_chan_error_tolerant.ps1", "idf",
      "components/hal/usb_dwc_hal.c",
      "g_qmx_usb_chan_err_no_halt",
