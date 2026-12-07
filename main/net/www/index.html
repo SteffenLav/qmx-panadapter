@@ -35,6 +35,17 @@
     background: var(--bg); color: var(--fg);
     -webkit-font-smoothing: antialiased;
   }
+  /* ⛔ No text selection on a touch screen. On an iPhone a long press on the
+     split handle started BOTH the drag and iOS text selection (operator
+     2026-12-07): blue grab handles, the page dimmed between them, and the two
+     raced for the finger. The page is a control surface, not a document.
+     Fields stay editable. A mouse keeps selection, so copying from a PC works. */
+  @media (pointer: coarse) {
+    html, body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    input, textarea, select, [contenteditable] {
+      -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+    }
+  }
   body {
     display: grid;
     /* ⛔ THE ROW LIST LIVES HERE AND NOWHERE ELSE. The split-handle drag used
@@ -16272,6 +16283,7 @@ connectWs();
     localStorage.setItem("wfFrRatio", wfFr.toFixed(3));
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", endDrag);
+    window.removeEventListener("pointercancel", endDrag);
   }
 
   handle.addEventListener("pointerdown", (e) => {
@@ -16282,6 +16294,9 @@ connectWs();
     h2 = wfWrap.getBoundingClientRect().height;
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", endDrag);
+    /* iOS cancels a pointer it hands to a system gesture; without this the
+       drag stayed armed with no finger on the handle. */
+    window.addEventListener("pointercancel", endDrag);
     e.preventDefault();
   });
 })();
