@@ -159,6 +159,10 @@ static lv_obj_t *s_lbl_tone;       /* TX tone: random, or the pinned value - tap
  * invisible is a protection you cannot trust", as the comment that added it
  * says; a warning clipped off the end of a button is invisible.
  *
+ * FULL PWR GOES ON ITS OWN LINE (operator, 2026-12-11): "TX ON next 3:37
+ * FULL PWR" was wider than the button even at 18 pt, so stepping the font down
+ * clipped it again at both ends. The fit below measures both lines.
+ *
  * So the label MEASURES itself and steps the font down until it fits, rather
  * than anybody counting characters again. The short, common strings keep 28 pt
  * and look exactly as before; only the long ones shrink. A new string can never
@@ -180,7 +184,9 @@ static void tx_label_fit(const char *txt)
 
     const lv_font_t *chosen = kFonts[sizeof(kFonts) / sizeof(kFonts[0]) - 1];
     for (size_t i = 0; i < sizeof(kFonts) / sizeof(kFonts[0]); i++) {
-        if (lv_text_get_width(txt, (uint32_t)strlen(txt), kFonts[i], 0) <= avail) {
+        lv_point_t sz;
+        lv_text_get_size(&sz, txt, kFonts[i], 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (sz.x <= avail && sz.y <= lv_obj_get_height(s_btn_tx)) {
             chosen = kFonts[i];
             break;
         }
@@ -2028,6 +2034,7 @@ void wspr_screen_view_init(lv_obj_t *parent)
     lv_obj_set_size(s_btn_tx, EX_W_LOW - 24, 56);
     lv_obj_set_pos(s_btn_tx, 40, EX_TX_Y);
     lv_obj_set_style_radius(s_btn_tx, 8, 0);
+    lv_obj_set_style_pad_all(s_btn_tx, 0, 0);   /* the label needs the full width */
     lv_obj_add_event_cb(s_btn_tx, tx_toggle_cb, LV_EVENT_CLICKED, NULL);
     s_lbl_tx = lv_label_create(s_btn_tx);
     lv_label_set_text(s_lbl_tx, "TX  OFF");
@@ -2035,6 +2042,7 @@ void wspr_screen_view_init(lv_obj_t *parent)
      * middle of one looking like a caption. The panel is 372 px wide now, so
      * each half is ~166 px - "TX  OFF" at 28 pt is ~110 px and still fits. */
     lv_obj_set_style_text_font(s_lbl_tx, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_align(s_lbl_tx, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(s_lbl_tx);
 
     build_left_extras();
@@ -2907,11 +2915,11 @@ void wspr_screen_view_tick(void)
          * merely counting down. */
         uint32_t plate;
         if (tst == WSPR_TX_ACTIVE) {
-            snprintf(txt, sizeof(txt), unprotected ? "TX  ON AIR  FULL PWR" : "TX  ON AIR");
+            snprintf(txt, sizeof(txt), unprotected ? "TX  ON AIR\nFULL PWR" : "TX  ON AIR");
             plate = UI_COLOR_TX_ACTIVE;
         } else if (tst == WSPR_TX_ARMED) {
             snprintf(txt, sizeof(txt), "TX  in %d:%02d%s", secs / 60, secs % 60,
-                     unprotected ? "  FULL PWR" : "");
+                     unprotected ? "\nFULL PWR" : "");
             plate = UI_COLOR_PRIMARY;
         } else if (st.wspr_tx_en && !cat_is_ready() && !settings_get_sim_mode_en()) {
             /* ⛔ No radio, no countdown (Mark N8MH, 2026-12-05): with the radio
@@ -2958,14 +2966,14 @@ void wspr_screen_view_tick(void)
             int nxt = wspr_rx_seconds_to_next_tx();
             if (nxt >= 0)
                 snprintf(txt, sizeof(txt), "TX  ON  next %d:%02d%s",
-                         nxt / 60, nxt % 60, unprotected ? "  FULL PWR" : "");
+                         nxt / 60, nxt % 60, unprotected ? "\nFULL PWR" : "");
             else
                 snprintf(txt, sizeof(txt), "TX  ON%s",
-                         unprotected ? "  FULL PWR" : "");
+                         unprotected ? "\nFULL PWR" : "");
             plate = UI_COLOR_PRIMARY;     /* transmit is on and waiting - same as ARMED */
         } else {
             snprintf(txt, sizeof(txt), "TX  OFF%s",
-                     unprotected ? "  FULL PWR" : "");
+                     unprotected ? "\nFULL PWR" : "");
             plate = UI_COLOR_SURFACE_RAISED;
         }
         lv_obj_set_style_bg_color(s_btn_tx, lv_color_hex(plate), 0);
