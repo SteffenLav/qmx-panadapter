@@ -21,6 +21,7 @@
 #include "util/dxcc.h"
 #include "util/country.h"
 #include "wspr_tx.h"
+#include "ft8_tx.h"     /* the station SWR latch */
 #include "wspr_sched.h"   /* TX cycles pick their hop band */
 #include <math.h>
 #include "esp_timer.h"
@@ -1394,6 +1395,15 @@ static void tx_toggle_cb(lv_event_t *e)
     qmx_settings_t st;
     settings_load_all(&st);
     const bool turning_off = st.wspr_tx_en;
+
+    /* The SWR latch blocks every TX. A tap clears it, as on the FT8 page, and
+     * leaves transmit OFF: the operator checks the antenna, then switches on. */
+    if (ft8_tx_swr_tripped(NULL)) {
+        ESP_LOGI(TAG, "SWR trip indicator tapped - clearing latch, WSPR TX off");
+        ft8_tx_clear_swr_trip();
+        settings_set_wspr_tx_en(false);
+        return;
+    }
 
     if (!turning_off && wspr_band_uncalibrated()) {
         /* Leave wspr_tx_en alone: the switch stays OFF, the button keeps
@@ -2914,7 +2924,13 @@ void wspr_screen_view_tick(void)
          * a screenshot of exactly that: an orange plate while the radio was
          * merely counting down. */
         uint32_t plate;
-        if (tst == WSPR_TX_ACTIVE) {
+        const bool swr_latched = ft8_tx_swr_tripped(NULL);
+        if (swr_latched) {
+            /* Mark N8MH, 2026-12-12: a 6 m trip stopped WSPR on every band
+             * while this button went on counting down to the next burst. */
+            snprintf(txt, sizeof(txt), "SWR TRIP\ntap to clear");
+            plate = UI_COLOR_SURFACE_RAISED;
+        } else if (tst == WSPR_TX_ACTIVE) {
             snprintf(txt, sizeof(txt), unprotected ? "TX  ON AIR\nFULL PWR" : "TX  ON AIR");
             plate = UI_COLOR_TX_ACTIVE;
         } else if (tst == WSPR_TX_ARMED) {
@@ -3003,7 +3019,7 @@ void wspr_screen_view_tick(void)
          */
         uint32_t ink;
         if      (plate == UI_COLOR_TX_ACTIVE)     ink = 0x000000;   /* his own suggestion, and the right one */
-        else if (plate == UI_COLOR_SURFACE_RAISED) ink = unprotected ? 0xFF4010 : 0xFFFFFF;
+        else if (plate == UI_COLOR_SURFACE_RAISED) ink = (unprotected || swr_latched) ? 0xFF4010 : 0xFFFFFF;
         else                                       ink = 0xFFFFFF;
         lv_obj_set_style_text_color(s_lbl_tx, lv_color_hex(ink), 0);
         if (strcmp(lv_label_get_text(s_lbl_tx), txt) != 0) {
