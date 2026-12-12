@@ -5,6 +5,7 @@
 #include <unistd.h>
 #endif
 #include "webserver.h"
+#include "wsjtx_udp.h"
 #include "util/mem_ledger.h"   // DMA-pool bracket, 2026-10-04
 #include "webserver_ws.h"
 #include "net/update_check.h"   // #218
@@ -1978,7 +1979,15 @@ static esp_err_t cmd_handler(httpd_req_t *req)
 
     const char *action = cJSON_GetStringValue(cJSON_GetObjectItem(root, "action"));
 
-    if (action && strcmp(action, "set_freq") == 0) {
+    if (action && strcmp(action, "wsjtx_udp") == 0) {          /* F01 */
+        const char *host = cJSON_GetStringValue(cJSON_GetObjectItem(root, "host"));
+        cJSON *port = cJSON_GetObjectItem(root, "port");
+        if (!host || !wsjtx_udp_set(host, cJSON_IsNumber(port) ? port->valueint : 2237)) {
+            cJSON_Delete(root);
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "host: an IPv4 address or \"\"");
+            return ESP_FAIL;
+        }
+    } else if (action && strcmp(action, "set_freq") == 0) {
         double argv;
         if (!cmd_num_arg(req, root, "hz", &argv)) { cJSON_Delete(root); return ESP_FAIL; }
         {

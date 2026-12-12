@@ -11,6 +11,7 @@
 
 #include "adif_log.h"
 #include "adif_check.h"
+#include "wsjtx_udp.h"
 
 #include "esp_log.h"
 #include "esp_spiffs.h"
@@ -1007,6 +1008,7 @@ bool adif_log_record(const adif_qso_t *qso)
              qso->rst_rcvd ? qso->rst_rcvd : "?");
 
     sd_archive_mark_adif_dirty();  // re-mirror the ADIF file to SD if a card is in
+    wsjtx_udp_qso(qso);            // F01: only a QSO that was really written
     return true;
 }
 
