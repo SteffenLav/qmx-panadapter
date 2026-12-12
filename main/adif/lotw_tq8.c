@@ -77,6 +77,9 @@ const char *lotw_mode_from_adif(const char *mode, const char *submode)
         for (; mfsk[i] && mode[i]; i++)
             if (toupper((unsigned char)mode[i]) != mfsk[i]) break;
         if (!mfsk[i] && !mode[i]) return submode;
+        /* MODE=PSK + SUBMODE=PSK31: LoTW knows the submode's name. */
+        if (toupper((unsigned char)mode[0]) == 'P' && toupper((unsigned char)mode[1]) == 'S' &&
+            toupper((unsigned char)mode[2]) == 'K' && !mode[3]) return submode;
     }
     return mode;
 }

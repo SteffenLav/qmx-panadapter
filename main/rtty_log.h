@@ -32,7 +32,10 @@ bool rtty_log_is_dupe(const char *call, uint32_t freq_hz);
  * card shows it as information, not as a dupe). */
 bool rtty_log_worked_on_band(const char *call, uint32_t freq_hz);
 
-/* Write the record: MODE RTTY, the dial frequency, now. NULL or "" fields are
+/* ADIF MODE of the page as it is now: "RTTY", or "PSK" (F06). */
+const char *rtty_log_mode(void);
+
+/* Write the record: MODE rtty_log_mode(), the dial frequency, now. NULL or "" fields are
  * left out. In contest mode it also writes CONTEST_ID, adds the call to the
  * dupe list and advances the serial when stx is the serial. False = not
  * logged (no CAT frequency, or storage full); err says why. */

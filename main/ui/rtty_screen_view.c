@@ -385,7 +385,7 @@ static void macro_cb(lv_event_t *e)
         /* R030: 73/TU ends the QSO - ask to log it. Only from THIS press, not
          * from rtty_tx_macro(): a 73 sent from the web page must not pop a
          * dialog on a Tab5 nobody may be looking at. */
-        if (which == RTTY_MSG_73 && !s_psk) rtty_log_modal_open();
+        if (which == RTTY_MSG_73) rtty_log_modal_open();
     } else {
         tx_show_err(err);
     }
@@ -795,7 +795,6 @@ static void apply_variant(void)
     lv_obj_set_pos(s_btn_clear, s_psk ? 10 : 165, 302);
 
     set_hidden(s_lbl_tx, false);
-    if (s_psk) set_hidden(s_card, true);      /* log card: RTTY only for now */
     s_tx_style = -1;
 }
 
@@ -924,7 +923,7 @@ static void timer_cb(lv_timer_t *t)
     if (strcmp(lv_label_get_text(s_lbl_status), s) != 0) lv_label_set_text(s_lbl_status, s);
     lv_obj_set_style_text_color(s_lbl_status, lv_color_hex(tx_line ? 0xFF5050 : 0xC8CCD2), 0);
     tx_refresh(tx.keyed);
-    if (!s_psk) card_refresh();      /* F07: the log card is RTTY's */
+    card_refresh();
     tx_label_refresh();
     if (type_is_open() && ui_phys_kbd_active() != s_kb_phys) type_layout();
     place_markers(&st, dial);

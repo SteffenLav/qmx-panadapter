@@ -153,6 +153,7 @@ int main(void)
     // upload being rejected. The invariant worth pinning is not just "FT4 comes
     // out" but that NOTHING ELSE MOVES: what this firmware sends for every mode
     // LoTW has already been accepting must be unchanged.
+    check(strcmp(lotw_mode_from_adif("PSK", "PSK31"), "PSK31") == 0, "PSK + PSK31 collapses");
     check(strcmp(lotw_mode_from_adif("MFSK", "FT4"), "FT4") == 0,
           "MFSK + SUBMODE FT4 -> LoTW mode FT4");
     check(strcmp(lotw_mode_from_adif("mfsk", "FT4"), "FT4") == 0,
