@@ -169,7 +169,11 @@ void wsjtx_udp_init(void)
         if (nvs_get_str(h, "host", host, &len) == ESP_OK) apply(host, port);
         nvs_close(h);
     }
+    /* ⛔ The first ft8_op_mode_get() of a boot loads the whole qmx_settings_t
+     * on the CALLER'S stack. The task here was that caller and overflowed
+     * 4 KB in a boot loop (bench1, 2026-12-12). Load it from app init. */
+    (void)ft8_op_mode_get();
     s_q = xQueueCreateWithCaps(QLEN, sizeof(item_t), MALLOC_CAP_SPIRAM);
-    if (!s_q || !psram_task_create(task, "wsjtx_udp", 4096, NULL, 2, tskNO_AFFINITY))
+    if (!s_q || !psram_task_create(task, "wsjtx_udp", 8192, NULL, 2, tskNO_AFFINITY))
         ESP_LOGE(TAG, "not started");
 }
