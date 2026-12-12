@@ -10,6 +10,8 @@ idf_component_register(
         "feat/psk31_mode.c"
         "feat/psk31_tx_core.c"
         "feat/psk31_tx.c"
+        "feat/olivia.c"
+        "feat/olivia_mode.c"
         "rtty_tx.c"
         "rtty_tx_core.c"
         "rtty_qso.c"

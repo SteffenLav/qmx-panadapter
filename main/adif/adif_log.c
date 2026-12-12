@@ -716,6 +716,7 @@ static void write_record(FILE *f, const adif_qso_t *qso)
             write_field(f, "MODE",    mode);
             /* F06: the only PSK this firmware has a modem for. */
             if (strcasecmp(mode, "PSK") == 0) write_field(f, "SUBMODE", "PSK31");
+            else if (qso->submode && qso->submode[0]) write_field(f, "SUBMODE", qso->submode);
         }
     }
     // An unknown report is OMITTED, never filled in. These used to default to

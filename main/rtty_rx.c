@@ -16,6 +16,7 @@
 #include "rtty_tx.h"
 #include "settings.h"
 #include "feat/psk31_mode.h"
+#include "feat/olivia_mode.h"
 
 static const char *TAG = "rtty";
 
@@ -47,10 +48,10 @@ void rtty_rx_defaults(rtty_rx_cfg_t *c) { *c = RTTY_DEFAULTS; }
  * write, so a run of taps costs one write. `on` is not saved: the page owns it.
  * Before this, offset/reverse/speed/AFC/squelch came back as the defaults
  * after every boot (seen 2026-11-12: -1960 Hz returned as +1500). */
-/* F06: what the PSK31 variant of this page changes. Never saved. */
+/* F06: what the PSK31 and Olivia variants of this page change. Never saved. */
 static void psk31_override(rtty_rx_cfg_t *c)
 {
-    if (!psk31_mode_active()) return;
+    if (rtty_variant() == RTTY_VAR_RTTY) return;
     c->offset_hz = RTTY_PSK31_AUDIO_HZ;
     c->auto_mode = false;
     c->reverse = false;
@@ -197,7 +198,7 @@ void rtty_rx_apply(const rtty_rx_cfg_t *c)
     portENTER_CRITICAL(&s_cfg_mux);
     s_cfg = n;
     portEXIT_CRITICAL(&s_cfg_mux);
-    if (psk31_mode_active()) n.auto_mode = false;
+    if (rtty_variant() != RTTY_VAR_RTTY) n.auto_mode = false;
     if (!n.auto_mode) s_trial = false;   /* a hand-picked setting is never reverted */
     s_want_seq++;
     /* ⛔ A TRIAL IS NEVER SAVED. bench1 2026-11-15: Auto started a trial to
@@ -212,7 +213,7 @@ void rtty_rx_apply(const rtty_rx_cfg_t *c)
         keep.baud = s_trial_old.baud; keep.shift_hz = s_trial_old.shift_hz;
         keep.reverse = s_trial_old.reverse;
     }
-    if (!psk31_mode_active()) save(&keep);   /* F06: keep RTTY's own offset */
+    if (rtty_variant() == RTTY_VAR_RTTY) save(&keep);   /* F06: keep RTTY's own offset */
     ESP_LOGI(TAG, "%s offset %d Hz %.2f Bd %.0f Hz%s afc=%d sq=%d auto=%d", n.on ? "ON" : "off",
              n.offset_hz, (double)n.baud, (double)n.shift_hz, n.reverse ? " reverse" : "",
              (int)n.afc, (int)n.squelch, (int)n.auto_mode);
@@ -235,7 +236,9 @@ void rtty_rx_status(rtty_rx_status_t *st)
     *st = s_st;
     portEXIT_CRITICAL(&s_mux);
     rtty_rx_get_cfg(&st->cfg);
-    st->sq_open_lvl = psk31_mode_active() ? 0.45f : RTTY_SQ_OPEN;
+    const rtty_variant_t v = rtty_variant();
+    /* Olivia: the block score over its full scale; the squelch is score 4 of 20. */
+    st->sq_open_lvl = v == RTTY_VAR_PSK31 ? 0.45f : v == RTTY_VAR_OLIVIA ? 0.2f : RTTY_SQ_OPEN;
 }
 
 size_t rtty_rx_text_tail(char *buf, size_t n)
@@ -414,6 +417,66 @@ static void psk31_path(const float *re, const float *im, int n, float fs_hz, int
     portEXIT_CRITICAL(&s_mux);
 }
 
+/* F08: the Olivia decoder in the same place. Audio task only. About 130 KB.
+ * Its CPU cost has not been measured on the board: the log line below is for
+ * that. */
+static EXT_RAM_BSS_ATTR olivia_rx_t s_oliv;
+static void oliv_char(char c, void *user)
+{
+    (void)user;
+    put_char((unsigned char)c);
+}
+
+static void olivia_path(const float *re, const float *im, int n, float fs_hz, int nco_hz, uint32_t seq)
+{
+    static bool run;
+    static uint32_t have_seq;
+    static float have_fs;
+    static int have_nco, have_mode;
+    const int mode = olivia_mode_index();
+    if (!run || s_running || seq != have_seq || fs_hz != have_fs || nco_hz != have_nco ||
+        mode != have_mode) {
+        have_seq = seq; have_fs = fs_hz; have_nco = nco_hz; have_mode = mode;
+        const olivia_mode_t m = olivia_mode_get();
+        run = olivia_rx_init(&s_oliv, (int)fs_hz, (float)(s_run_cfg.offset_hz - nco_hz),
+                             m.tones, m.bw);
+        s_running = false;          /* RTTY's Auto and restart logic stay idle */
+        if (!run) return;
+        s_oliv.no_squelch = !s_run_cfg.squelch;
+        s_line_n = 0;
+        portENTER_CRITICAL(&s_mux);
+        s_st.chars = 0;
+        portEXIT_CRITICAL(&s_mux);
+    }
+    iq_record(re, im, n, fs_hz);
+    static int64_t win_us;
+    static uint32_t busy_us, max_us;
+    int64_t t_a = esp_timer_get_time();
+    olivia_rx_feed(&s_oliv, re, im, n, oliv_char, NULL);
+    int64_t t_b = esp_timer_get_time();
+    busy_us += (uint32_t)(t_b - t_a);
+    if ((uint32_t)(t_b - t_a) > max_us) max_us = (uint32_t)(t_b - t_a);
+    if (t_b - win_us >= 10000000) {
+        ESP_LOGI(TAG, "olivia %d/%d: %lu.%lu%% of core 1, worst call %lu us, score %.1f",
+                 s_oliv.tones, olivia_mode_get().bw,
+                 (unsigned long)(busy_us / ((t_b - win_us) / 100)),
+                 (unsigned long)(busy_us / ((t_b - win_us) / 1000) % 10),
+                 (unsigned long)max_us, (double)s_oliv.best);
+        win_us = t_b;
+        busy_us = max_us = 0;
+    }
+    float q = s_oliv.best / 20.0f;
+    portENTER_CRITICAL(&s_mux);
+    s_st.sig_lvl = q > 1.0f ? 1.0f : q < 0.0f ? 0.0f : q;
+    s_st.present = s_oliv.open;
+    s_st.mark_db = s_st.space_db = 0.0f;
+    s_st.afc_hz = s_oliv.open ? olivia_rx_offset_hz(&s_oliv) : 0.0f;
+    s_st.afc_held = s_oliv.open;
+    s_st.auto_ok = s_st.auto_run = false;
+    s_st.fs_hz = fs_hz;
+    portEXIT_CRITICAL(&s_mux);
+}
+
 void rtty_rx_reload(void)
 {
     rtty_rx_cfg_t c = RTTY_DEFAULTS;
@@ -440,6 +503,11 @@ void rtty_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_
     if (psk31_mode_active()) {
         s_have_seq = seq;
         psk31_path(re, im, n, fs_hz, nco_hz, seq);
+        return;
+    }
+    if (olivia_mode_active()) {
+        s_have_seq = seq;
+        olivia_path(re, im, n, fs_hz, nco_hz, seq);
         return;
     }
     /* (Re)start on new settings, a new rate (decimation follows the mode) or

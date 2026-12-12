@@ -1,10 +1,14 @@
-// F07: see psk31_tx.h. Every exit after the key-down sends TQ0.
+// F07: see psk31_tx.h. Sends PSK31, or Olivia when that variant is selected:
+// both are audio through the radio's USB mode, so only the modulator differs.
+// Every exit after the key-down sends TQ0.
 //
 // The QMX's DiGi mode turns audio into one carrier of constant level, and
 // PSK31 needs the amplitude shaping. So the over is sent in USB mode, and the
 // radio goes back to DiGi afterwards.
 #include "psk31_tx.h"
 #include "psk31_tx_core.h"
+#include "olivia.h"
+#include "olivia_mode.h"
 #include "rtty_tx.h"
 #include "rtty_rx.h"
 #include "tx_band_guard.h"
@@ -32,6 +36,9 @@ static const char *TAG = "psk31_tx";
 #define RATE_DEFAULT 48000
 
 static EXT_RAM_BSS_ATTR psk31_txc_t s_core;     // guarded by s_lock
+static EXT_RAM_BSS_ATTR olivia_tx_t s_oliv;     // guarded by s_lock
+static bool s_is_oliv;                          // fixed for the whole over
+static olivia_mode_t s_om;
 static StaticSemaphore_t s_lock_mem;
 static SemaphoreHandle_t s_lock;
 static uint8_t s_addr, s_iface;
@@ -54,12 +61,50 @@ static void lock(void)
 }
 static void unlock(void) { xSemaphoreGive(s_lock); }
 
+static const char *mode_name(void) { return s_is_oliv ? "Olivia TX" : "PSK31 TX"; }
+// Half the RF width the band guard must allow round the centre.
+static int half_width(void) { return (s_is_oliv ? s_om.bw / 2 : 0) + 40; }
+
+// The modulator of this over. All under s_lock.
+static void core_init(void)
+{
+    s_is_oliv = olivia_mode_active();
+    if (s_is_oliv) {
+        s_om = olivia_mode_get();
+        olivia_tx_init(&s_oliv, RATE_DEFAULT, 1500.0f, s_om.tones, s_om.bw);
+    } else {
+        psk31_txc_init(&s_core, RATE_DEFAULT, 1500.0f);
+    }
+}
+static bool core_push(const char *text)
+{
+    return s_is_oliv ? olivia_tx_push(&s_oliv, text) : psk31_txc_push(&s_core, text);
+}
+static void core_end(void)
+{
+    if (s_is_oliv) olivia_tx_end(&s_oliv);
+    else psk31_txc_end(&s_core);
+}
+static int core_queued(void)
+{
+    return s_is_oliv ? olivia_tx_queued(&s_oliv) : psk31_txc_queued(&s_core);
+}
+static int core_cancel(void)
+{
+    return s_is_oliv ? olivia_tx_cancel(&s_oliv) : psk31_txc_cancel(&s_core);
+}
+static void core_set_audio(int rate, float centre)
+{
+    if (s_is_oliv) olivia_tx_set_audio(&s_oliv, rate, centre);
+    else psk31_txc_set_audio(&s_core, rate, centre);
+}
+
 bool psk31_tx_keyed(void) { return s_keyed; }
 
 void psk31_tx_status(int *queued, int *centre_hz, int *seconds)
 {
     lock();
-    *queued = psk31_txc_queued(&s_core);
+    *queued = core_queued();
     unlock();
     *centre_hz = s_centre;
     *seconds = s_seconds;
@@ -78,6 +123,15 @@ static void dev_cb(uac_host_device_handle_t h, const uac_host_device_event_t ev,
 }
 
 static void on_char(char ch, void *user) { rtty_tx_echo_put(ch); }
+
+static int core_fill(float *out, int n)
+{
+    if (!s_is_oliv) return psk31_txc_fill(&s_core, out, n, IDLE_SYMS, on_char, NULL);
+    // Idle time in whole blocks: a block is 64 symbols of tones / bw seconds.
+    const int blk_ms = 64 * 1000 * s_om.tones / s_om.bw;
+    return olivia_tx_fill(&s_oliv, out, n, (RTTY_TX_IDLE_S * 1000 + blk_ms - 1) / blk_ms,
+                          on_char, NULL);
+}
 
 // RX; must get through - ft8_tx's rule: retry, then let the poll task force it.
 static void key_up(void)
@@ -148,7 +202,7 @@ static void over_task(void *arg)
     }
     // Text pushed while the radio switched is in s_core; init only the audio.
     lock();
-    psk31_txc_set_audio(&s_core, rate, (float)s_centre);
+    core_set_audio(rate, (float)s_centre);
     unlock();
 
     if (cat_poll_held_by_other(CAT_HOLD_TX_BURST)) {
@@ -157,9 +211,9 @@ static void over_task(void *arg)
     }
     // ⛔ BAND GUARD, right above key-down, on the dial actually in force.
     s_dial = cat_get_frequency();
-    if (!s_dial || !tx_band_guard_allows(s_dial + (uint32_t)(s_centre - 40),
-                                         s_dial + (uint32_t)(s_centre + 40),
-                                         "PSK31 TX", err, sizeof err)) {
+    if (!s_dial || !tx_band_guard_allows(s_dial + (uint32_t)(s_centre - half_width()),
+                                         s_dial + (uint32_t)(s_centre + half_width()),
+                                         mode_name(), err, sizeof err)) {
         if (!s_dial) snprintf(err, sizeof err, "no dial reading from the radio");
         goto out;
     }
@@ -180,7 +234,7 @@ static void over_task(void *arg)
         if (s_stop) { why = "stopped"; break; }
         if (n * CHUNK_MS >= (long)RTTY_TX_MAX_S * 1000) { why = "180 s limit"; break; }
         lock();
-        int got = psk31_txc_fill(&s_core, mono, frames, IDLE_SYMS, on_char, NULL);
+        int got = core_fill(mono, frames);
         unlock();
         for (int i = 0; i < frames; i++) {
             int32_t v = i < got ? (int32_t)(mono[i] * PEAK * 2147483000.0f) : 0;
@@ -196,7 +250,8 @@ static void over_task(void *arg)
 
         // Power check inside the preamble, where a short audio gap costs
         // nothing. No RF twice = the radio is not taking USB audio.
-        if (n == 50 || n == 100) {
+        // Olivia: past the first start tone, away from its 0.25 s ramps.
+        if (s_is_oliv ? (n == 60 || n == 160) : (n == 50 || n == 100)) {
             float p = -1, s = -1;
             if (cat_query_power_swr(&p, &s) == ESP_OK && p >= 0) { pwr = p; swr = s; if (p < 0.05f) dead++; }
             if (dead >= 2) {
@@ -223,7 +278,7 @@ out:
     if (switched && was_digi && !set_mode("DIGI", "DiGi"))
         ESP_LOGW(TAG, "radio left in %s", cat_get_mode_str());
     lock();
-    int dropped = psk31_txc_cancel(&s_core);
+    int dropped = core_cancel();
     unlock();
     if (err[0]) {
         ESP_LOGW(TAG, "%s", err);
@@ -248,13 +303,14 @@ static esp_err_t start_over(char *err, size_t err_len)
     }
     if (wspr_rx_running())          { snprintf(err, err_len, "WSPR is running"); return ESP_ERR_INVALID_STATE; }
     rtty_rx_status_t rs; rtty_rx_status(&rs);
-    if (!rs.cfg.on)                 { snprintf(err, err_len, "PSK31 page is not open"); return ESP_ERR_INVALID_STATE; }
+    if (!rs.cfg.on)                 { snprintf(err, err_len, "the digital-text page is not open"); return ESP_ERR_INVALID_STATE; }
     // The AFC offset counts only while it sits on a signal.
     s_centre = rs.cfg.offset_hz + (rs.afc_held ? (int)lroundf(rs.afc_hz) : 0);
     uint32_t dial = cat_get_frequency();
     if (!dial)                      { snprintf(err, err_len, "no dial reading from the radio"); return ESP_ERR_INVALID_STATE; }
-    if (!tx_band_guard_allows(dial + (uint32_t)(s_centre - 40), dial + (uint32_t)(s_centre + 40),
-                              "PSK31 TX", err, err_len)) return ESP_ERR_INVALID_STATE;
+    if (!tx_band_guard_allows(dial + (uint32_t)(s_centre - half_width()),
+                              dial + (uint32_t)(s_centre + half_width()),
+                              mode_name(), err, err_len)) return ESP_ERR_INVALID_STATE;
 
     s_stop = false;
     s_seconds = 0;
@@ -273,16 +329,16 @@ esp_err_t psk31_tx_send(const char *text, bool end, char *err, size_t err_len)
     if (!text) text = "";
     lock();
     bool was_keyed = s_keyed;
-    if (!was_keyed) psk31_txc_init(&s_core, RATE_DEFAULT, 1500.0f);
-    bool ok = psk31_txc_push(&s_core, text);
-    if (ok && end) psk31_txc_end(&s_core);
+    if (!was_keyed) core_init();
+    bool ok = core_push(text);
+    if (ok && end) core_end();
     unlock();
     if (!ok) { snprintf(err, err_len, "TX buffer full"); return ESP_ERR_NO_MEM; }
     if (was_keyed) return ESP_OK;
     esp_err_t e = start_over(err, err_len);
     if (e != ESP_OK) {
         lock();
-        psk31_txc_cancel(&s_core);
+        core_cancel();
         unlock();
     }
     return e;

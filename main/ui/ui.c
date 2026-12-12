@@ -90,6 +90,7 @@ LV_FONT_DECLARE(qmx_mono_25);   /* shared with the radio-menus screen */
 #include "cw_screen_view.h"
 #include "rtty_screen_view.h"
 #include "feat/psk31_mode.h"
+#include "feat/olivia_mode.h"
 #include "wspr_screen_view.h"
 #include "wspr_rx.h"
 #include "net/reader_net.h"
@@ -511,6 +512,14 @@ uint32_t ui_band_change_target_hz(uint32_t center_hz, uint32_t recalled_hz)
         uint32_t f = psk31_mode_dial_hz(center_hz);
         return f ? f : recalled_hz;
     }
+    if (olivia_mode_active()) {
+        uint8_t set;
+        char grid[8];
+        settings_get_bandplan(&set, grid);
+        uint32_t f = olivia_mode_dial_hz(center_hz,
+                         bandplan_effective_region((bandplan_region_t)set, grid) == BP_REGION_2 ? 2 : 1);
+        return f ? f : recalled_hz;
+    }
     /* First the dial he last used on this band on the RTTY page (operator,
      * 2026-11-12: "if i go away it will remember when i come back"), if it is
      * still inside the band. Stored by rtty_band_dial_store(). */
@@ -530,7 +539,7 @@ uint32_t ui_band_change_target_hz(uint32_t center_hz, uint32_t recalled_hz)
 static void rtty_band_dial_store(uint32_t freq_hz)
 {
     uint32_t c = band_list_centre_hz(freq_hz);
-    if (freq_hz && c && !psk31_mode_active()) settings_band_rtty_set(c, freq_hz);   /* F06 */
+    if (freq_hz && c && rtty_variant() == RTTY_VAR_RTTY) settings_band_rtty_set(c, freq_hz);   /* F06 */
 }
 
 static bool effective_drag_edges(uint32_t center_hz, uint32_t *lo, uint32_t *hi)
@@ -23198,14 +23207,14 @@ static void left_drawer_btn_cb(lv_event_t *e)
 
     left_drawer_close();
 
-    /* F06: the RTTY page has two doors. Pick the variant BEFORE raising the
+    /* F06: the RTTY page has three doors. Pick the variant BEFORE raising the
      * page, so the entry code tunes for it; on the page already, switch here. */
     if (m == UI_MODE_RTTY) {
-        bool psk = sub == 1;
-        if (psk != psk31_mode_active()) {
+        if (sub != (int)rtty_variant()) {
             bool here = ui_mode_get() == UI_MODE_RTTY;
             if (here) rtty_band_dial_store(s_last_qmx_freq_hz);
-            psk31_mode_select(psk);
+            psk31_mode_select(sub == RTTY_VAR_PSK31);
+            olivia_mode_select(sub == RTTY_VAR_OLIVIA);
             if (here) {
                 rtty_screen_view_variant_changed();
                 uint32_t c = band_list_centre_hz(s_last_qmx_freq_hz);
@@ -23275,12 +23284,13 @@ static lv_obj_t *left_drawer_add_btn(lv_obj_t *parent, int y, const char *txt,
 /* Door order is the operator's: MODE: RTTY directly under MODE: CW
  * (2026-11-12). Named indices, so the CW gate in left_drawer_layout() and the
  * build below cannot drift apart when a door moves. */
-enum { LD_I_PAN, LD_I_CW, LD_I_RTTY, LD_I_PSK31, LD_I_FT8, LD_I_FT4, LD_I_JS8, LD_I_WSPR, LD_N };
+enum { LD_I_PAN, LD_I_CW, LD_I_RTTY, LD_I_PSK31, LD_I_OLIVIA, LD_I_FT8, LD_I_FT4, LD_I_JS8, LD_I_WSPR, LD_N };
 static const char *LD_LABELS[LD_N] = {
     [LD_I_PAN]  = "PANADAPTER",
     [LD_I_CW]   = "MODE: CW",
     [LD_I_RTTY] = "MODE: RTTY",
     [LD_I_PSK31] = "MODE: PSK31",
+    [LD_I_OLIVIA] = "MODE: OLIVIA",
     [LD_I_FT8]  = "MODE: FT8",
     [LD_I_FT4]  = "MODE: FT4",
     [LD_I_JS8]  = "MODE: JS8",
@@ -23313,7 +23323,8 @@ static void left_drawer_layout(void)
         /* LD_I_CW is MODE: CW - gated (default ON since v1.24.0). Everything else is a
          * finished page and always has a door. */
         show[i] = (i == LD_I_CW) ? settings_get_cw_page_en()
-                : (i == LD_I_PSK31) ? psk31_mode_enabled() : true;
+                : (i == LD_I_PSK31) ? psk31_mode_enabled()
+                : (i == LD_I_OLIVIA) ? olivia_mode_enabled() : true;
         if (show[i]) n_show++;
     }
 
@@ -23418,6 +23429,8 @@ static void left_drawer_build(void)
     /* F06: the same page as PSK31. Shown only when the feature is on. */
     s_ld_btn[LD_I_PSK31] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_PSK31], UI_COLOR_MODE_RTTY_TEXT,
                         LD_DEST(UI_MODE_RTTY, 1));
+    s_ld_btn[LD_I_OLIVIA] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_OLIVIA], UI_COLOR_MODE_RTTY_TEXT,
+                        LD_DEST(UI_MODE_RTTY, 2));
     /* UI_COLOR_ACCENT_GOLD, not the 0xFFDD00 that was written here: the FT8
      * page's title is the theme constant (0xFFD700) and this button is meant
      * to BE that title seen from outside. Six units of green apart is nothing

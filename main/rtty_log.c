@@ -3,6 +3,7 @@
 #include "adif/adif_log.h"
 #include "cat/cat.h"
 #include "feat/psk31_mode.h"
+#include "feat/olivia_mode.h"
 #include "storage/settings.h"
 #include <stdio.h>
 #include <string.h>
@@ -47,7 +48,11 @@ static char    s_loaded_for[24];   /* contest name the list was built for */
 static bool    s_loaded;
 static const char *s_loaded_mode;
 
-const char *rtty_log_mode(void) { return psk31_mode_active() ? "PSK" : "RTTY"; }
+const char *rtty_log_mode(void)
+{
+    const rtty_variant_t v = rtty_variant();
+    return v == RTTY_VAR_PSK31 ? "PSK" : v == RTTY_VAR_OLIVIA ? "OLIVIA" : "RTTY";
+}
 
 /* The archive's part (rtty_log_scan_archive): written once by the SD task,
  * then s_arc_ready is set and nothing writes it again. Readers check the
@@ -135,7 +140,8 @@ void rtty_log_scan_archive(const char *arc_path)
     uint32_t t0 = esp_log_timestamp();
     snprintf(s_arc_for, sizeof s_arc_for, "%s", c.name);
     int n = adif_log_scan_contest_file(arc_path, c.name, "RTTY", arc_cb, NULL)
-          + adif_log_scan_contest_file(arc_path, c.name, "PSK", arc_cb, NULL);
+          + adif_log_scan_contest_file(arc_path, c.name, "PSK", arc_cb, NULL)
+          + adif_log_scan_contest_file(arc_path, c.name, "OLIVIA", arc_cb, NULL);
     s_arc_ready = true;
     ESP_LOGI(TAG, "archive: %d QSOs of '%s' on the card, %lu ms", n, c.name,
              (unsigned long)(esp_log_timestamp() - t0));
@@ -192,6 +198,7 @@ bool rtty_log_record(const char *call, const char *rst_sent, const char *rst_rcv
     settings_get_my_callsign(my, sizeof my);
     settings_get_my_grid(grid, sizeof grid);
 #define NZ(p) (((p) && (p)[0]) ? (p) : NULL)
+    char om[24];
     adif_qso_t q = {
         .their_call   = call,
         .my_call      = my,
@@ -199,6 +206,7 @@ bool rtty_log_record(const char *call, const char *rst_sent, const char *rst_rcv
         .their_grid   = NULL,
         .freq_hz      = hz,
         .mode         = rtty_log_mode(),
+        .submode      = rtty_variant() == RTTY_VAR_OLIVIA ? olivia_mode_submode(om, sizeof om) : NULL,
         .rst_sent     = NZ(rst_sent),
         .rst_rcvd     = NZ(rst_rcvd),
         .qso_time     = time(NULL),

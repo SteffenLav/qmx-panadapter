@@ -334,7 +334,7 @@ void rtty_log_modal_open(void)
     gmtime_r(&now, &tm);
     char b[96];
     snprintf(b, sizeof b, "%.3f MHz  %s  %02d:%02dZ%s%s", hz / 1e6,
-             strcmp(rtty_log_mode(), "PSK") ? "RTTY" : "PSK31", tm.tm_hour, tm.tm_min,
+             !strcmp(rtty_log_mode(), "PSK") ? "PSK31" : rtty_log_mode(), tm.tm_hour, tm.tm_min,
              ct.on && ct.name[0] ? "  " : "", ct.on ? ct.name : "");
     lv_label_set_text(s_log_hdr, b);
 

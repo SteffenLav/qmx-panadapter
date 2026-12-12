@@ -42,6 +42,7 @@ typedef struct {
     float win_re[OLIVIA_MAX_FFT], win_im[OLIVIA_MAX_FFT];  // last 2 symbols, ring
     int   win_pos, fill, tstep;
     float window[OLIVIA_MAX_FFT];
+    float fft_re[OLIVIA_MAX_FFT], fft_im[OLIVIA_MAX_FFT];  // not on the task stack
     uint32_t nsym, last_block;
     float soft[OLIVIA_TSTEPS][OLIVIA_NOFF][OLIVIA_SYMS][OLIVIA_MAX_BITS];
     float score[OLIVIA_SYMS][OLIVIA_TSTEPS][OLIVIA_NOFF];

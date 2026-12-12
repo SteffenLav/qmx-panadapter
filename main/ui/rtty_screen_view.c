@@ -9,6 +9,7 @@
 #include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "rtty_screen_view.h"
 #include "feat/psk31_mode.h"
+#include "feat/olivia_mode.h"
 #include "cw_screen_view.h"   /* CW_PANE_W - the shared left-pane width */
 #include "ui_theme.h"
 #include "ui.h"
@@ -103,7 +104,8 @@ static uint32_t  s_call_gen;                   /* rtty_tx_call_gen() that s_call
 static char      s_err_shown[96];              /* rtty_tx's last refusal, as last shown */
 static uint32_t  s_err_until;                  /* lv_tick until which it stays up */
 static lv_timer_t *s_timer;
-static bool s_psk;                      /* F06: the widgets show PSK31 */
+static rtty_variant_t s_var;            /* F06/F08: what the widgets show */
+static int s_shown_oliv = -1;           /* Olivia mode index on the speed button */
 static bool s_shown;
 static int  s_txt_top;      /* container y of the text box */
 
@@ -208,6 +210,13 @@ static void refresh_buttons(void)
     style_toggle(s_btn_afc, s_lbl_afc_btn, "AFC", c.afc);
     style_toggle(s_btn_sq, s_lbl_sq, "Squelch", c.squelch);
     char b[24];
+    if (rtty_variant() == RTTY_VAR_OLIVIA) {
+        const olivia_mode_t m = olivia_mode_get();
+        snprintf(b, sizeof b, "%d/%d", m.tones, m.bw);
+        lv_label_set_text(s_lbl_speed, b);
+        lv_obj_set_style_text_color(s_lbl_speed, lv_color_hex(0x5FD4FF), 0);
+        return;
+    }
     if (c.baud == 45.45f) snprintf(b, sizeof b, "45.45/%d", (int)c.shift_hz);
     else snprintf(b, sizeof b, "%d/%d", (int)(c.baud + 0.5f), (int)c.shift_hz);
     lv_label_set_text(s_lbl_speed, b);
@@ -290,6 +299,32 @@ static void speed_pick_cb(lv_event_t *e)
 static void speed_close_cb(lv_event_t *e) { (void)e; speed_close(); }
 static void speed_contest_cb(lv_event_t *e) { (void)e; speed_close(); rtty_contest_modal_open(); }
 
+static void oliv_pick_cb(lv_event_t *e)
+{
+    olivia_mode_set_index((int)(intptr_t)lv_event_get_user_data(e));
+    refresh_buttons();
+    speed_close();
+}
+
+/* F08: the Olivia tones/bandwidth grid, in the speed dialog's panel. */
+static void oliv_modes_build(lv_obj_t *p)
+{
+    lv_obj_t *t = lv_label_create(p);
+    lv_label_set_text(t, "Olivia tones / bandwidth (Hz)");
+    lv_obj_set_style_text_font(t, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(0xC8CCD2), 0);
+    lv_obj_set_pos(t, 0, 0);
+    for (int i = 0; i < olivia_nmodes; i++) {
+        char b[16];
+        snprintf(b, sizeof b, "%d/%d", olivia_modes[i].tones, olivia_modes[i].bw);
+        lv_obj_t *bt = mk_btn(p, (i % 5) * 160, 40 + (i / 5) * 72, 150, 60, b,
+                              oliv_pick_cb, (void *)(intptr_t)i, NULL);
+        if (i == olivia_mode_index()) lv_obj_set_style_bg_color(bt, lv_color_hex(BTN_ON), 0);
+    }
+    mk_btn(p, 650, 216, 150, 56, "Close", speed_close_cb, NULL, NULL);
+    mk_btn(p, 0, 216, 200, 56, "Contest...", speed_contest_cb, NULL, NULL);
+}
+
 static void speed_open_cb(lv_event_t *e)
 {
     (void)e;
@@ -310,6 +345,7 @@ static void speed_open_cb(lv_event_t *e)
     lv_obj_set_style_border_color(p, lv_color_hex(UI_COLOR_BORDER), 0);
     lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(p, LV_OBJ_FLAG_CLICKABLE);   /* taps on the panel do not close */
+    if (rtty_variant() == RTTY_VAR_OLIVIA) { oliv_modes_build(p); return; }
 
     rtty_rx_cfg_t c;
     rtty_rx_get_cfg(&c);
@@ -734,11 +770,14 @@ static void markers_redraw(void)
 
 static void place_markers(const rtty_rx_status_t *st, uint32_t dial)
 {
-    float half = s_psk ? 0.0f : st->cfg.shift_hz * 0.5f;
+    /* PSK31: one line on the signal. Olivia: the two edges of its bandwidth. */
+    float half = s_var == RTTY_VAR_PSK31 ? 0.0f
+               : s_var == RTTY_VAR_OLIVIA ? olivia_mode_get().bw * 0.5f
+               : st->cfg.shift_hz * 0.5f;
     float centre = (float)st->cfg.offset_hz + st->afc_hz;
     for (int i = 0; i < 2; i++) {
         float off = centre + (i ? half : -half);
-        s_marker_hz[i] = dial && !(s_psk && i) ? (int64_t)dial + (int64_t)off : 0;
+        s_marker_hz[i] = dial && !(s_var == RTTY_VAR_PSK31 && i) ? (int64_t)dial + (int64_t)off : 0;
     }
     markers_redraw();
 }
@@ -765,36 +804,44 @@ static void set_hidden(lv_obj_t *o, bool hide)
 
 static void apply_variant(void)
 {
-    s_psk = psk31_mode_active();
-    lv_label_set_text(s_title, s_psk ? "MODE: PSK31" : "MODE: RTTY");
-    /* "MODE: PSK31" is 326 px at 48 pt in a 320 px pane: tighten, not shrink. */
-    lv_obj_set_style_text_letter_space(s_title, s_psk ? -1 : 0, 0);
-    lv_obj_set_x(s_title, s_psk ? 3 : 14);
+    s_var = rtty_variant();
+    const bool psk = s_var == RTTY_VAR_PSK31, ol = s_var == RTTY_VAR_OLIVIA;
+    const bool one = psk || ol;         /* no M/S tone pair, no Reverse */
+    lv_label_set_text(s_title, psk ? "MODE: PSK31" : ol ? "MODE: OLIVIA" : "MODE: RTTY");
+    /* At 48 pt "MODE: PSK31" is 326 px and "MODE: OLIVIA" 350 px, in a 320 px
+     * pane: tighten, not shrink. */
+    lv_obj_set_style_text_letter_space(s_title, ol ? -3 : psk ? -1 : 0, 0);
+    lv_obj_set_x(s_title, one ? 2 : 14);
 
     /* Box children in build order: M label, track, bar; S label, track, bar;
-     * Sig label, track, bar, tick. */
+     * Sig label, track, bar, tick. PSK31 uses M as its level bar; Olivia has
+     * no level measurement and shows the copy bar alone. */
     lv_obj_t *c[10];
     for (int i = 0; i < 10; i++) c[i] = lv_obj_get_child(s_box, i);
-    const int bx = s_psk ? 68 : 50;
-    s_bar_w = s_psk ? BAR_W - 14 : BAR_W;
-    lv_label_set_text(c[0], s_psk ? "Sig" : "M");
-    lv_obj_set_pos(c[0], s_psk ? 6 : 8, s_psk ? 16 : 4);
-    lv_obj_set_pos(c[1], bx, s_psk ? 22 : 10); lv_obj_set_width(c[1], s_bar_w);
-    lv_obj_set_pos(c[2], bx, s_psk ? 22 : 10);
-    for (int i = 3; i < 6; i++) set_hidden(c[i], s_psk);
-    lv_label_set_text(c[6], s_psk ? "Copy" : "Sig");
-    lv_obj_set_pos(c[6], s_psk ? 6 : 4, s_psk ? 56 : 68);
-    lv_obj_set_pos(c[7], bx, s_psk ? 62 : 74); lv_obj_set_width(c[7], s_bar_w);
-    lv_obj_set_pos(c[8], bx, s_psk ? 62 : 74);
-    lv_obj_set_pos(c[9], bx + (int)((s_psk ? 0.45f : 0.48f) * s_bar_w) - 1, s_psk ? 58 : 70);
+    const int bx = one ? 68 : 50;
+    s_bar_w = one ? BAR_W - 14 : BAR_W;
+    lv_label_set_text(c[0], psk ? "Sig" : "M");
+    lv_obj_set_pos(c[0], psk ? 6 : 8, psk ? 16 : 4);
+    lv_obj_set_pos(c[1], bx, psk ? 22 : 10); lv_obj_set_width(c[1], s_bar_w);
+    lv_obj_set_pos(c[2], bx, psk ? 22 : 10);
+    for (int i = 0; i < 3; i++) set_hidden(c[i], ol);
+    for (int i = 3; i < 6; i++) set_hidden(c[i], one);
+    const int cy = psk ? 56 : ol ? 36 : 68;      /* the Copy / Sig row */
+    lv_label_set_text(c[6], one ? "Copy" : "Sig");
+    lv_obj_set_pos(c[6], one ? 6 : 4, cy);
+    lv_obj_set_pos(c[7], bx, cy + 6); lv_obj_set_width(c[7], s_bar_w);
+    lv_obj_set_pos(c[8], bx, cy + 6);
+    lv_obj_set_pos(c[9], bx + (int)((psk ? 0.45f : ol ? 0.2f : 0.48f) * s_bar_w) - 1, cy + 2);
 
-    set_hidden(s_btn_speed, s_psk);
-    set_hidden(s_btn_rev, s_psk);
-    lv_obj_set_pos(s_btn_afc, s_psk ? 10 : 165, 236);
-    lv_obj_set_pos(s_btn_sq, s_psk ? 165 : 10, s_psk ? 236 : 302);
-    lv_obj_set_pos(s_btn_clear, s_psk ? 10 : 165, 302);
+    set_hidden(s_btn_speed, psk);       /* Olivia: tones/bandwidth */
+    set_hidden(s_btn_rev, one);
+    set_hidden(s_btn_afc, ol);          /* the Olivia search is always on */
+    lv_obj_set_pos(s_btn_afc, psk ? 10 : 165, 236);
+    lv_obj_set_pos(s_btn_sq, ol ? 10 : psk ? 165 : 10, one ? 236 : 302);
+    lv_obj_set_pos(s_btn_clear, ol ? 165 : psk ? 10 : 165, ol ? 236 : 302);
 
     set_hidden(s_lbl_tx, false);
+    s_shown_oliv = -1;
     s_tx_style = -1;
 }
 
@@ -824,8 +871,8 @@ static void timer_cb(lv_timer_t *t)
 {
     (void)t;
     if (!s_shown) return;
-    /* The web toggle can switch PSK31 off under the page. */
-    if (psk31_mode_active() != s_psk) rtty_screen_view_variant_changed();
+    /* The web toggle can switch a variant off under the page. */
+    if (rtty_variant() != s_var) rtty_screen_view_variant_changed();
 
     /* The station being worked, changed on the web page: take it, and drop
      * the box (its row/column are only known for a tap here). */
@@ -991,7 +1038,7 @@ int rtty_screen_view_mark_offset_hz(void)
     rtty_rx_status_t st;
     rtty_rx_status(&st);
     int c = st.cfg.offset_hz + (st.afc_held ? (int)lroundf(st.afc_hz) : 0);
-    int h = s_psk ? 0 : (int)lroundf(st.cfg.shift_hz / 2.0f);
+    int h = s_var != RTTY_VAR_RTTY ? 0 : (int)lroundf(st.cfg.shift_hz / 2.0f);
     return st.cfg.reverse ? c - h : c + h;
 }
 
@@ -999,7 +1046,7 @@ void rtty_screen_view_tune_mark_hz(uint32_t mark_hz)
 {
     rtty_rx_cfg_t c;
     rtty_rx_get_cfg(&c);
-    int h = s_psk ? 0 : (int)lroundf(c.shift_hz / 2.0f);
+    int h = s_var != RTTY_VAR_RTTY ? 0 : (int)lroundf(c.shift_hz / 2.0f);
     int64_t centre = (int64_t)mark_hz + (c.reverse ? h : -h);
     if (centre <= 0) return;
     ESP_LOGI(TAG, "tune: mark %lu Hz -> centre %lld Hz", (unsigned long)mark_hz, (long long)centre);
@@ -1192,7 +1239,7 @@ void rtty_screen_view_show(void)
     rtty_rx_apply(&c);
     s_cursor = rtty_rx_text_count();   /* only what arrives from now on */
     s_tx_cursor = rtty_tx_text_count();
-    if (psk31_mode_active() != s_psk) rtty_screen_view_variant_changed();
+    if (rtty_variant() != s_var) rtty_screen_view_variant_changed();
     refresh_buttons();
     lv_obj_clear_flag(s_container, LV_OBJ_FLAG_HIDDEN);
     /* â›” NOT foregrounded - the CW page's rule (cw_screen_view_show). Raising

@@ -119,7 +119,7 @@ float olivia_rx_offset_hz(const olivia_rx_t *r)
 // The bit values of one symbol, for every frequency offset.
 static void soft_bits(olivia_rx_t *r, int slot)
 {
-    float re[OLIVIA_MAX_FFT], im[OLIVIA_MAX_FFT];
+    float *re = r->fft_re, *im = r->fft_im;
     const int n = 2 * r->sym_len;
     for (int i = 0; i < n; i++) {
         int j = (r->win_pos + i) % n;
