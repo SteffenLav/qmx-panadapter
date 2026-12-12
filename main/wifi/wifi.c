@@ -214,7 +214,7 @@ static char s_pass[65] = {0};
 // panadapter_wifi_scan_get(); s_scan_state is set last so a reader that sees
 // DONE also sees a complete s_scan[] / s_scan_n.
 #define WIFI_SCAN_MAX 24
-static wifi_scan_ap_t s_scan[WIFI_SCAN_MAX];
+static EXT_RAM_BSS_ATTR wifi_scan_ap_t s_scan[WIFI_SCAN_MAX];
 static volatile int s_scan_n = 0;
 static volatile wifi_scan_state_t s_scan_state = WIFI_SCAN_IDLE;
 
@@ -475,7 +475,7 @@ static void roam_to_known_if_present(const wifi_ap_record_t *recs, uint16_t num)
     // task, whose stack is under 3 KB, and this array is ~590 bytes. The scan
     // records buffer in the SCAN_DONE handler is static for the same reason.
     // Safe to share because that task is single-threaded.
-    static wifi_known_t known[WIFI_KNOWN_MAX];
+    static EXT_RAM_BSS_ATTR wifi_known_t known[WIFI_KNOWN_MAX];
     int kn = settings_wifi_known_get(known, WIFI_KNOWN_MAX);
     if (kn <= 1) return;                 // nothing to roam between
 
@@ -604,7 +604,7 @@ static void pref_take_if_present(const wifi_ap_record_t *recs, uint16_t num)
 
         /* Scan records carry no password; NVS is the only place a usable one
          * exists - same reason the roam path takes it from known[]. */
-        static wifi_known_t known[WIFI_KNOWN_MAX];
+        static EXT_RAM_BSS_ATTR wifi_known_t known[WIFI_KNOWN_MAX];
         int kn = settings_wifi_known_get(known, WIFI_KNOWN_MAX);
         for (int k = 0; k < kn; k++) {
             if (strcmp(known[k].ssid, pref) != 0) continue;
@@ -650,7 +650,7 @@ static void pref_scan_if_adrift(void)
     settings_get_wifi_preferred_ssid(pref);
     if (!pref[0] || strcmp(pref, s_ssid) == 0) { s_pref_misses = 0; return; }
 
-    static wifi_known_t known[WIFI_KNOWN_MAX];
+    static EXT_RAM_BSS_ATTR wifi_known_t known[WIFI_KNOWN_MAX];
     int kn = settings_wifi_known_get(known, WIFI_KNOWN_MAX);
     bool remembered = false;
     for (int k = 0; k < kn; k++)
@@ -1210,7 +1210,7 @@ static void wifi_task(void *arg)
         char pref[33];
         settings_get_wifi_preferred_ssid(pref);
         if (pref[0] && strcmp(pref, s_ssid) != 0) {
-            static wifi_known_t known[WIFI_KNOWN_MAX];   /* ~590 B, 4 KB stack */
+            static EXT_RAM_BSS_ATTR wifi_known_t known[WIFI_KNOWN_MAX];   /* ~590 B, 4 KB stack */
             int kn = settings_wifi_known_get(known, WIFI_KNOWN_MAX);
             for (int k = 0; k < kn; k++) {
                 if (strcmp(known[k].ssid, pref) != 0) continue;
@@ -1589,7 +1589,7 @@ void panadapter_wifi_apply_preferred(void)
     if (!pref[0] || strcmp(pref, s_ssid) == 0) return;
     if (s_wifi_user_disabled || !s_wifi_started) return;
 
-    static wifi_known_t known[WIFI_KNOWN_MAX];
+    static EXT_RAM_BSS_ATTR wifi_known_t known[WIFI_KNOWN_MAX];
     int kn = settings_wifi_known_get(known, WIFI_KNOWN_MAX);
     for (int k = 0; k < kn; k++) {
         if (strcmp(known[k].ssid, pref) != 0) continue;

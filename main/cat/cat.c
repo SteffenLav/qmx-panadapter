@@ -1878,7 +1878,7 @@ int cat_probe_extra_cdc_ports(void)
 // plain re-sent lines? That decides whether the Tab5 needs a small VT100 parser
 // or can simply paint rows.
 #define TERMPROBE_CAP 1024
-static uint8_t  s_termprobe_buf[TERMPROBE_CAP];
+static EXT_RAM_BSS_ATTR uint8_t  s_termprobe_buf[TERMPROBE_CAP];
 static volatile int s_termprobe_len;
 
 static bool termprobe_rx(const uint8_t *data, size_t len, void *arg)

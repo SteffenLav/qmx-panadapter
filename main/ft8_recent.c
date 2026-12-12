@@ -1,3 +1,4 @@
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "ft8_recent.h"
 
 #include <string.h>
@@ -9,7 +10,7 @@ typedef struct {
     int64_t ts;
 } recent_t;
 
-static recent_t s_recent[FT8_RECENT_MAX];
+static EXT_RAM_BSS_ATTR recent_t s_recent[FT8_RECENT_MAX];
 static int      s_head;
 
 void ft8_recent_reset(void)

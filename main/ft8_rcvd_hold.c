@@ -1,5 +1,6 @@
 // See ft8_rcvd_hold.h for the rule and the two QSOs behind it.
 
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "ft8_rcvd_hold.h"
 
 #include <stdio.h>
@@ -10,7 +11,7 @@ typedef struct {
     ft8_rcvd_hold_t r;
 } slot_t;
 
-static slot_t s_tab[FT8_RCVD_HOLD_MAX];
+static EXT_RAM_BSS_ATTR slot_t s_tab[FT8_RCVD_HOLD_MAX];
 
 void ft8_rcvd_hold_reset(void)
 {

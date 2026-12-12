@@ -1,6 +1,7 @@
 // Memory channels: 32 NVS-persisted frequency/mode/label slots.
 // Full blob (~1 KB) written on every set/clear — user-action rate,
 // so flash wear is negligible.
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "mem_channels.h"
 #include "nvs_flash.h"
 #include "nvs.h"
@@ -14,7 +15,7 @@ static const char *TAG = "mem_channels";
 #define KEY_SEEDED "mem_seeded"
 #define KEY_DEMO   "mem_demo_shown"
 
-static mem_slot_t   s_slots[MEM_SLOTS];
+static EXT_RAM_BSS_ATTR mem_slot_t   s_slots[MEM_SLOTS];
 static nvs_handle_t s_nvs  = 0;
 static bool         s_ready = false;
 

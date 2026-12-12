@@ -1,10 +1,11 @@
 /* RTTY QSO exchange capture - see rtty_qso.h. R030. */
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "rtty_qso.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
-static char   s_buf[RTTY_QSO_BUF + 1];
+static EXT_RAM_BSS_ATTR char   s_buf[RTTY_QSO_BUF + 1];
 static size_t s_len;
 
 void rtty_qso_reset(void)
@@ -162,7 +163,7 @@ bool rtty_qso_parse(const char *text, const char *mycall, char *rst, size_t rst_
     if (to_me) *to_me = false;
     if (!text) return false;
 
-    static tok_t tk[TOK_MAX];   /* static: 2 KB is too much for an LVGL-task stack */
+    static EXT_RAM_BSS_ATTR tok_t tk[TOK_MAX];   /* static: 2 KB is too much for an LVGL-task stack */
     int n = tokenize(text, tk, TOK_MAX);
 
     int best_score = -1;

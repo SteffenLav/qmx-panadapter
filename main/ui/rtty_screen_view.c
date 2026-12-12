@@ -6,6 +6,7 @@
  * the wf"), +58 px of waterfall (2 x 29 px pitch). RTTY prints continuously,
  * ~6 characters/s, and the CW page's 4-row ticker would scroll text away
  * before it can be read. */
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "rtty_screen_view.h"
 #include "cw_screen_view.h"   /* CW_PANE_W - the shared left-pane width */
 #include "ui_theme.h"
@@ -105,7 +106,7 @@ static bool s_shown;
 static int  s_txt_top;      /* container y of the text box */
 
 /* Text grid: TXT_ROWS lines, the last is the one being written. */
-static char     s_lines[TXT_ROWS][TXT_COLS + 1];
+static EXT_RAM_BSS_ATTR char     s_lines[TXT_ROWS][TXT_COLS + 1];
 static int      s_col;
 static uint32_t s_cursor;
 static uint32_t s_tx_cursor;     /* rtty_tx_text_read() position */

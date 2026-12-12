@@ -1,6 +1,7 @@
 // FT8 Hound (DXpedition) decision logic - see ft8_hound.h for the protocol and
 // for why the Fox side is impossible on this radio.
 
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "ft8_hound.h"
 #include "ft8_tx.h"
 #include "ft8_qso.h"          // ft8_qso_state_t - for ft8_hound_hint()
@@ -85,7 +86,7 @@ typedef struct {
     int64_t last_ts;
 } fox_cand_t;
 
-static fox_cand_t s_cands[FOX_CAND_MAX];
+static EXT_RAM_BSS_ATTR fox_cand_t s_cands[FOX_CAND_MAX];
 
 // Note that `de` was heard working `to`. Called for every low-frequency station
 // on every tick; cheap, and only ever grows a tiny table.
