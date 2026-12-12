@@ -1,3 +1,4 @@
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "rx_audio.h"
 #include "rtty_rx.h"
 
@@ -419,7 +420,7 @@ static int16_t          *s_cap        = NULL;   /* PSRAM, mono, DSP_SAMPLE_RATE_
 static volatile uint32_t s_cap_cap    = 0;      /* capacity in samples */
 static volatile uint32_t s_cap_n      = 0;      /* samples written */
 static volatile bool     s_cap_run    = false;
-static uint32_t          s_cap_gap[RXCAP_MAX_GAPS];  /* sample index of each gap */
+static EXT_RAM_BSS_ATTR uint32_t          s_cap_gap[RXCAP_MAX_GAPS];  /* sample index of each gap */
 
 /* ⛔ WHY THIS DUMPS OVER SERIAL AND NOT OVER WiFi (2026-09-06).
  *

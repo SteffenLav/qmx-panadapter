@@ -162,6 +162,8 @@ idf_component_register(
         "ft8_greylist.c"
         "net/pskreporter.c"
         "net/wsprnet.c"
+        "feat/spot_match.c"
+        "feat/spot_alert.c"
         "net/spots.c"
         "net/spot_sig.c"
         "ft8_hound.c"

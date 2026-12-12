@@ -1,3 +1,4 @@
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "settings.h"
 #include "util/format_freq.h"   // #302: g_freq_style, applied on set
 #include "util/gpio_relay.h"    // relay polarity, applied on set (same reason)
@@ -618,7 +619,7 @@ static const uint8_t s_config_export_bits[] = {
 // Known WiFi networks, most-recently-used first. Deliberately outside
 // qmx_settings_t / s_pending so the hot settings_load_all() copies do not carry
 // it; see settings.h. Loaded in settings_init(), written on DIRTY_WIFI_KNOWN.
-static wifi_known_t s_known[WIFI_KNOWN_MAX];
+static EXT_RAM_BSS_ATTR wifi_known_t s_known[WIFI_KNOWN_MAX];
 static int          s_known_n = 0;
 
 // Designated-preferred WiFi network (Randy N4OPI, 2026-09-23: multiple sites
@@ -932,7 +933,7 @@ static void flush_task(void *arg)
         // file-local scratch is safe. (Learned the hard way on 2026-08-05: the
         // stack version crash-looped with a stack-protection fault here AND in
         // the system event task.)
-        static wifi_known_t kn[WIFI_KNOWN_MAX];
+        static EXT_RAM_BSS_ATTR wifi_known_t kn[WIFI_KNOWN_MAX];
         uint8_t kn_n;
         xSemaphoreTake(s_mutex, portMAX_DELAY);
         memcpy(kn, s_known, sizeof(kn));

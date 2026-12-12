@@ -18,6 +18,7 @@
 // server's generic IPFIX decoder accepts (same combination WSJT-X uses:
 // SNR but no IMD, plus senderLocator when known).
 
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "pskreporter.h"
 #include "storage/settings.h"
 #include "wifi/wifi.h"
@@ -318,7 +319,7 @@ static void psk_task(void *arg)
         bool with_desc = (sends < 3) ||
                          (time(NULL) - last_desc_s >= DESC_EVERY_S);
 
-        static uint8_t dgram[DGRAM_MAX];   // single task, no reentry
+        static EXT_RAM_BSS_ATTR uint8_t dgram[DGRAM_MAX];   // single task, no reentry
         int len = build_datagram(dgram, local, n, with_desc,
                                  s.my_callsign, s.my_grid, sw);
         s_seq += (uint32_t)n;   // sequence counts REPORTS, not packets

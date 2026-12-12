@@ -13,6 +13,7 @@
 // A query for a callsign with no activity returns a well-formed document with
 // no report elements, which is the normal quiet case and not an error.
 
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "psk_rx.h"
 #include "net/net_quiet.h"
 #include "audio/rx_audio.h"
@@ -303,7 +304,7 @@ static int parse_body(const char *xml, uint64_t *seq_out)
     // File-static, not a local: this whole path runs only on psk_rx_task (the
     // one caller of fetch_once), and 512 bytes of stack is real money here -
     // see CLAUDE.md, "Task stacks on this board are TINY".
-    static char elem[512];
+    static EXT_RAM_BSS_ATTR char elem[512];
 
     /* ⛔ MERGE, NEVER REPLACE. Replacing the store with one answer is what
      * made the panel empty an hour after the operator stopped transmitting:

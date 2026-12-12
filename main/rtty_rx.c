@@ -273,7 +273,7 @@ uint32_t rtty_rx_text_count(void) { return s_text_w; }
  * apply path ran here. The audio task now only stores; rtty_rx_service()
  * logs and decides, from the RTTY page's LVGL timer and the web poll. */
 #define PEND_LINES 4
-static char     s_pend_line[PEND_LINES][LOG_LINE + 1];
+static EXT_RAM_BSS_ATTR char     s_pend_line[PEND_LINES][LOG_LINE + 1];
 static volatile uint32_t s_pend_w, s_pend_r;
 static volatile bool s_pend_stopped, s_pend_iqdone, s_pend_cpu, s_pend_start;
 static struct { float fs, centre; int offset, nco; } s_pend_start_v;

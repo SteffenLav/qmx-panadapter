@@ -2,6 +2,7 @@
 // (written from the decode task's timeout path, read from the LVGL render
 // and the pickers). RAM-only by design: reboot = clean slate.
 
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "ft8_greylist.h"
 
 #include <string.h>
@@ -21,7 +22,7 @@ typedef struct {
     bool    forced;   // listed by the operator's Skip button, not by timeouts
 } grey_entry_t;
 
-static grey_entry_t      s_tbl[GREY_MAX];
+static EXT_RAM_BSS_ATTR grey_entry_t      s_tbl[GREY_MAX];
 static int               s_count = 0;
 static SemaphoreHandle_t s_lock;
 

@@ -5,6 +5,7 @@
 #include <unistd.h>
 #endif
 #include "webserver.h"
+#include "feat/spot_alert.h"
 #include "util/mem_ledger.h"   // DMA-pool bracket, 2026-10-04
 #include "webserver_ws.h"
 #include "net/update_check.h"   // #218
@@ -1978,7 +1979,16 @@ static esp_err_t cmd_handler(httpd_req_t *req)
 
     const char *action = cJSON_GetStringValue(cJSON_GetObjectItem(root, "action"));
 
-    if (action && strcmp(action, "set_freq") == 0) {
+    if (action && strcmp(action, "spot_alert") == 0) {          /* F02 */
+        const char *list = cJSON_GetStringValue(cJSON_GetObjectItem(root, "list"));
+        if (list) spot_alert_set(list);
+        cJSON_Delete(root);
+        char cur[220], body[260];
+        spot_alert_get(cur, sizeof cur);           /* callsign characters only */
+        snprintf(body, sizeof body, "{\"ok\":true,\"list\":\"%s\"}", cur);
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, body);
+    } else if (action && strcmp(action, "set_freq") == 0) {
         double argv;
         if (!cmd_num_arg(req, root, "hz", &argv)) { cJSON_Delete(root); return ESP_FAIL; }
         {
@@ -3545,7 +3555,7 @@ static esp_err_t cmd_handler(httpd_req_t *req)
             free(txt);
             return ESP_OK;
         }
-        static char ttext[600];
+        static EXT_RAM_BSS_ATTR char ttext[600];
         cJSON *tj = cJSON_GetObjectItem(root, "text");
         bool end = !cJSON_IsFalse(cJSON_GetObjectItem(root, "end"));
         if (cJSON_IsTrue(cJSON_GetObjectItem(root, "test"))) {
@@ -3986,13 +3996,13 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         bool want_tx = cJSON_IsNumber(j = cJSON_GetObjectItem(root, "tx_cur"));
         if (want_tx) tx_cur = (uint32_t)j->valuedouble;
         cJSON_Delete(root);
-        static char rx_new[1025], tx_new[513];
+        static EXT_RAM_BSS_ATTR char rx_new[1025], tx_new[513];
         size_t rn = want_rx ? rtty_rx_text_read(&rx_cur, rx_new, sizeof rx_new - 1) : 0;
         size_t tn = want_tx ? rtty_tx_text_read(&tx_cur, tx_new, sizeof tx_new - 1) : 0;
         rx_new[rn] = 0; tx_new[tn] = 0;
         rtty_rx_status_t st;
         rtty_rx_status(&st);
-        static char text[513];
+        static EXT_RAM_BSS_ATTR char text[513];
         rtty_rx_text_tail(text, sizeof(text));
         cJSON *o = cJSON_CreateObject();
         cJSON_AddBoolToObject(o, "on", st.cfg.on);
@@ -7880,7 +7890,7 @@ static esp_err_t settings_get_handler(httpd_req_t *req)
      * and a typo produced silence. Names only, never the passwords: the same
      * rule as wifi_ssid above, and an SSID is broadcast in clear anyway. */
     {
-        static wifi_known_t kn[WIFI_KNOWN_MAX];
+        static EXT_RAM_BSS_ATTR wifi_known_t kn[WIFI_KNOWN_MAX];
         int n = settings_wifi_known_get(kn, WIFI_KNOWN_MAX);
         cJSON *arr = cJSON_AddArrayToObject(root, "wifi_known");
         for (int i = 0; arr && i < n; i++)
@@ -8914,7 +8924,7 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
         char cur_ssid[33] = { 0 }, cur_pass[65] = { 0 };
         settings_get_wifi_creds(cur_ssid, cur_pass, NULL);
         if (strcmp(ssid, cur_ssid) != 0) {
-            static wifi_known_t kn[WIFI_KNOWN_MAX];
+            static EXT_RAM_BSS_ATTR wifi_known_t kn[WIFI_KNOWN_MAX];
             int n = settings_wifi_known_get(kn, WIFI_KNOWN_MAX);
             const char *stored = NULL;
             for (int i = 0; i < n; i++)

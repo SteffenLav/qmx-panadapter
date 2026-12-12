@@ -1,3 +1,4 @@
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "config_io.h"
 
 #include <stdio.h>
@@ -406,7 +407,7 @@ int config_io_import(char *text)
     // STATIC for the same reason as everywhere else this array appears: ~590
     // bytes is too much to put on a task stack on this board. Import runs from a
     // single web request at a time, so a file-local scratch is safe.
-    static wifi_known_t known[WIFI_KNOWN_MAX];
+    static EXT_RAM_BSS_ATTR wifi_known_t known[WIFI_KNOWN_MAX];
     memset(known, 0, sizeof(known));
     int  known_n = 0;
     bool known_touched = false;

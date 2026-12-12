@@ -15,6 +15,7 @@
 // lighter than those, but it follows the same rule for the same reason.
 
 #include "spots.h"
+#include "feat/spot_alert.h"
 #include "util/mem_ledger.h"   // DMA-pool bracket, 2026-10-04
 #include "net/net_quiet.h"
 #include "net/bg_feed_gate.h"
@@ -360,6 +361,7 @@ void spots_publish(spot_source_t src, const spot_t *list, int n)
     s_version++;
     int stored = s_count;
     unlock();
+    spot_alert_spots(list, n);   /* F02, outside the store lock */
     /* One line per fetch: what came in, what the age rule refused, and the age
      * range of what was kept, against the clock used. Added 2026-11-29 when the
      * lane showed RBN spots 2,300 s old that the feed itself said were 80 s old

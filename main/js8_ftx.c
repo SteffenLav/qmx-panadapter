@@ -1,5 +1,6 @@
 /* JS8 free-text TRANSMIT run (J8) - see js8_ftx.h for the contract. */
 
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "js8_ftx.h"
 
 #include <stdio.h>
@@ -42,7 +43,7 @@ typedef struct {
 /* Only the LVGL task writes this (js8_ftx_tick, js8_ftx_start are both called
  * from there - see the header), so there is no lock. Readers that are only
  * displaying take a consistent-enough snapshot; nothing acts on it. */
-static js8_ftx_run_t s_run;
+static EXT_RAM_BSS_ATTR js8_ftx_run_t s_run;
 
 /* ---- planning, which must not transmit -------------------------------- */
 

@@ -1,3 +1,4 @@
+#include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "ft8_pileup.h"
 
 #include <string.h>
@@ -10,7 +11,7 @@
 static const char *TAG = "ft8_pileup";
 
 static SemaphoreHandle_t   s_lock;
-static ft8_pileup_entry_t  s_entries[FT8_PILEUP_MAX];
+static EXT_RAM_BSS_ATTR ft8_pileup_entry_t  s_entries[FT8_PILEUP_MAX];
 static int                 s_count = 0;
 
 /* A mutex that does not exist yet is not a reason to kill the device.
