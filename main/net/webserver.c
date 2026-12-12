@@ -5,6 +5,7 @@
 #include <unistd.h>
 #endif
 #include "webserver.h"
+#include "feat/spot_alert.h"
 #include "util/mem_ledger.h"   // DMA-pool bracket, 2026-10-04
 #include "webserver_ws.h"
 #include "net/update_check.h"   // #218
@@ -1978,7 +1979,16 @@ static esp_err_t cmd_handler(httpd_req_t *req)
 
     const char *action = cJSON_GetStringValue(cJSON_GetObjectItem(root, "action"));
 
-    if (action && strcmp(action, "set_freq") == 0) {
+    if (action && strcmp(action, "spot_alert") == 0) {          /* F02 */
+        const char *list = cJSON_GetStringValue(cJSON_GetObjectItem(root, "list"));
+        if (list) spot_alert_set(list);
+        cJSON_Delete(root);
+        char cur[220], body[260];
+        spot_alert_get(cur, sizeof cur);           /* callsign characters only */
+        snprintf(body, sizeof body, "{\"ok\":true,\"list\":\"%s\"}", cur);
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, body);
+    } else if (action && strcmp(action, "set_freq") == 0) {
         double argv;
         if (!cmd_num_arg(req, root, "hz", &argv)) { cJSON_Delete(root); return ESP_FAIL; }
         {

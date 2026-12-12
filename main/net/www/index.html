@@ -1806,6 +1806,7 @@
         <a href="#" id="reset-settings-link" class="danger" title="Reset all app settings + memory channels to defaults (keeps the QSO log and WiFi). Clears a stuck stored value without an esptool full-erase. Reboots.">Reset settings</a>
         <a href="#" id="reset-network-link" class="danger" title="Clear stored WiFi/network state (keeps app settings). Clears a stuck WiFi/link state a normal reflash leaves in place. Reboots.">Reset WiFi</a>
         <a href="#" id="usb-shut-link" title="Close the USB host cleanly before you unplug the radio or flash the Tab5, so the QMX is not left in a half-open state that needs a power cycle to clear">Prepare for flashing</a>
+        <a href="#" id="spot-alert-btn" title="The Tab5 shows a notice when a call or prefix on your list is spotted or decoded">Spot alerts</a>
         <a href="#" id="sc-btn" title="Assign Ctrl and Alt shortcuts on the Tab5's snap-on keyboard - which key opens the radio menus, the manual, the log, and so on">Keyboard shortcuts</a>
         <!-- QRZ.com Callbook (XML) lookup credentials - separate from the QRZ
              Logbook API key above (qrz-creds-link): this is username+password
@@ -12307,6 +12308,23 @@ updateFlatBtn();
 document.getElementById("flatbtn").addEventListener("click", () => setFlatten(!specFlatten));
 document.addEventListener("keypress", (e) => {
   if (e.key === "f" || e.key === "F") setFlatten(!specFlatten);
+});
+
+/* F02 spot alerts: the list lives on the Tab5. */
+document.getElementById("spot-alert-btn").addEventListener("click", async (e) => {
+  e.preventDefault();
+  const ask = async (body) => (await (await fetch("/api/cmd", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body) })).json()).list;
+  try {
+    const cur = await ask({ action: "spot_alert" });
+    const next = prompt("Calls or prefixes to watch, e.g. DL1ABC, 9A*\nEmpty = off.", cur);
+    if (next === null) return;
+    const saved = await ask({ action: "spot_alert", list: next });
+    alert(saved ? "Watching: " + saved : "Spot alerts are off.");
+  } catch (err) {
+    alert("No answer from the Tab5.");
+  }
 });
 
 /* Bottom-bar grouped menus (Log / Files / Reset). Each group button toggles
