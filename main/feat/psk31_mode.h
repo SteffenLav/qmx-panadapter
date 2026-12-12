@@ -1,5 +1,5 @@
 // F06: the PSK31 variant of the RTTY page. Its own NVS namespace, so it adds
-// nothing to settings.c. Receive only.
+// nothing to settings.c.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>

@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "feat/psk31_tx.h"
 #include "cat.h"          // cat_is_ready - the dead-stream watchdog's CAT-alive test
 #include "usb_replug.h"   // the dead-stream watchdog's escalation
 #include "util/usb_patch_counters.h"  // #189: report the silent USB patches' counts
@@ -433,8 +434,9 @@ static void uac_lib_event_cb(uint8_t addr, uint8_t iface_num,
         if (s_evt_queue) xQueueSend(s_evt_queue, &e, 0);
         break;
     case UAC_HOST_DRIVER_EVENT_TX_CONNECTED:
-        ESP_LOGI(TAG, "Lib event: TX_CONNECTED addr=%u iface=%u (ignored)",
+        ESP_LOGI(TAG, "Lib event: TX_CONNECTED addr=%u iface=%u",
                  addr, iface_num);
+        psk31_tx_iface(addr, iface_num);   // F07: PSK31 transmit audio
         break;
     default:
         ESP_LOGI(TAG, "Lib event %d addr=%u iface=%u", (int)event, addr, iface_num);

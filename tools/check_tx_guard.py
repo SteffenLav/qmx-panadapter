@@ -49,6 +49,7 @@ MAIN = os.path.join(ROOT, "main")
 # fixed-length experiment.
 KEYING = [
     (re.compile(r'"TX;"'),                 "TX; key-down"),
+    (re.compile(r'"TQ1;"'),                "TQ1; key-down"),
     (re.compile(r'cat_request_mode\("TUNE"\)'), "SWR Tune (MD8) carrier"),
     (re.compile(r'"KY ?%s;"'),             "KY CW send"),
 ]

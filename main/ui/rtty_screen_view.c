@@ -385,7 +385,7 @@ static void macro_cb(lv_event_t *e)
         /* R030: 73/TU ends the QSO - ask to log it. Only from THIS press, not
          * from rtty_tx_macro(): a 73 sent from the web page must not pop a
          * dialog on a Tab5 nobody may be looking at. */
-        if (which == RTTY_MSG_73) rtty_log_modal_open();
+        if (which == RTTY_MSG_73 && !s_psk) rtty_log_modal_open();
     } else {
         tx_show_err(err);
     }
@@ -620,7 +620,6 @@ static void tx_label_refresh(void)
 static void text_tap_cb(lv_event_t *e)
 {
     (void)e;
-    if (s_psk) return;   /* F06: no TX and no log card in PSK31 */
     lv_indev_t *in = lv_indev_active();
     if (!in) return;
     lv_point_t p; lv_indev_get_point(in, &p);
@@ -755,7 +754,7 @@ void rtty_screen_view_pan_moved(void)
 /* F06: the same page as PSK31. One tone, so one marker; a "Sig" level and a
  * "Copy" quality bar with the squelch tick; no speed, Reverse or TX. */
 static int       s_bar_w = BAR_W;
-static lv_obj_t *s_title, *s_box, *s_btn_speed, *s_btn_clear, *s_tx_line, *s_lbl_rxonly;
+static lv_obj_t *s_title, *s_box, *s_btn_speed, *s_btn_clear, *s_tx_line;
 
 static void set_hidden(lv_obj_t *o, bool hide)
 {
@@ -795,18 +794,8 @@ static void apply_variant(void)
     lv_obj_set_pos(s_btn_sq, s_psk ? 165 : 10, s_psk ? 236 : 302);
     lv_obj_set_pos(s_btn_clear, s_psk ? 10 : 165, 302);
 
-    set_hidden(s_lbl_tx, s_psk);
-    set_hidden(s_lbl_rxonly, !s_psk);
-    lv_obj_set_x(s_tx_line, s_psk ? 10 : 50);
-    lv_obj_set_width(s_tx_line, s_psk ? 300 : 260);
-    for (int i = 0; i < 5; i++) set_hidden(s_tx_btn[i], s_psk);
-    set_hidden(s_btn_stop, s_psk);
-    if (s_psk) {
-        set_hidden(s_lbl_call, true);
-        set_hidden(s_lbl_to, true);
-        set_hidden(s_call_box, true);
-        set_hidden(s_card, true);
-    }
+    set_hidden(s_lbl_tx, false);
+    if (s_psk) set_hidden(s_card, true);      /* log card: RTTY only for now */
     s_tx_style = -1;
 }
 
@@ -934,11 +923,9 @@ static void timer_cb(lv_timer_t *t)
     }
     if (strcmp(lv_label_get_text(s_lbl_status), s) != 0) lv_label_set_text(s_lbl_status, s);
     lv_obj_set_style_text_color(s_lbl_status, lv_color_hex(tx_line ? 0xFF5050 : 0xC8CCD2), 0);
-    if (!s_psk) {
-        tx_refresh(tx.keyed);
-        card_refresh();
-        tx_label_refresh();
-    }
+    tx_refresh(tx.keyed);
+    if (!s_psk) card_refresh();      /* F07: the log card is RTTY's */
+    tx_label_refresh();
     if (type_is_open() && ui_phys_kbd_active() != s_kb_phys) type_layout();
     place_markers(&st, dial);
 }
@@ -1118,8 +1105,6 @@ void rtty_screen_view_init(lv_obj_t *parent)
     lv_obj_set_ext_click_area(s_lbl_tx, 18);
     lv_obj_add_event_cb(s_lbl_tx, contest_open_cb, LV_EVENT_CLICKED, NULL);
     s_tx_line = mk_rect(s_pane, 50, 377, 260, 2, 0x3a414c);
-    s_lbl_rxonly = mk_label(s_pane, 14, 396, &lv_font_montserrat_24, 0x8A93A0, "Receive only");
-    lv_obj_add_flag(s_lbl_rxonly, LV_OBJ_FLAG_HIDDEN);
     /* The line is made after the label, so it drew across "TX #007" (bench1
      * 2026-11-16, R030): the label goes back on top, its pane-coloured
      * background then hides the line under it. "TX" alone ended left of x 50,
