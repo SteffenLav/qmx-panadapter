@@ -95,6 +95,7 @@
 #include "rtty_rx.h"           // /api/cmd "rtty" - R005
 #include "rtty_tx.h"           // /api/cmd "rtty_send" / "rtty_stop" - R010, keys the radio
 #include "rtty_log.h"          // /api/cmd "rtty_log" / "rtty_contest" - R030
+#include "feat/psk31_mode.h"  // F06
 #include "rtty_qso.h"          // /api/cmd "rtty_word" - R030 tap-to-fill
 #include "cw_callsign.h"       // cw_call_structure_ok() for rtty_word
 #include "ui/rtty_screen_view.h" // /api/cmd "rtty" tune_hz - the Tab5 tap, shared
@@ -4747,6 +4748,20 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, buf);
         cJSON_Delete(root);
+        return ESP_OK;
+    } else if (action && strcmp(action, "psk31") == 0) {
+        /* F06: {"action":"psk31","on":true} puts the MODE: PSK31 button in the
+         * drawer (saved in NVS); without "on" it only reports. Receive only. */
+        cJSON *j = cJSON_GetObjectItem(root, "on");
+        if (cJSON_IsBool(j)) {
+            psk31_mode_set_enabled(cJSON_IsTrue(j));
+            ESP_LOGI(TAG, "psk31: %s", cJSON_IsTrue(j) ? "on" : "off");
+        }
+        cJSON_Delete(root);
+        char body[64];
+        snprintf(body, sizeof(body), "{\"ok\":true,\"on\":%s}", psk31_mode_enabled() ? "true" : "false");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, body);
         return ESP_OK;
     } else if (action && strcmp(action, "cw_enable") == 0) {
         /* The CW page's master switch. Same shape as wspr_enable above and

@@ -64,6 +64,10 @@ void rtty_rx_get_cfg(rtty_rx_cfg_t *c);
  * its next frame. Turning on wakes the audio chain. */
 void rtty_rx_apply(const rtty_rx_cfg_t *c);
 
+/* F06: after psk31_mode_select(): settings for the variant now running. */
+void rtty_rx_reload(void);
+#define RTTY_PSK31_AUDIO_HZ 1500
+
 /* Shorthand kept for the web API's first form. */
 void rtty_rx_set(bool on, int offset_hz, bool reverse);
 

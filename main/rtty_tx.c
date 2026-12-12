@@ -7,6 +7,7 @@
 #include "rtty_tx_core.h"
 #include "rtty_rx.h"
 #include "rtty_log.h"
+#include "feat/psk31_mode.h"
 #include "cw_callsign.h"
 #include "tx_band_guard.h"
 #include "wspr_rx.h"
@@ -272,6 +273,8 @@ refused:
  * Nothing here blocks: the dial move and key-down run on the task. */
 static esp_err_t start_over(char *err, size_t err_len)
 {
+    /* F06: every over starts here - the page, its macros and the web. */
+    if (psk31_mode_active())        { snprintf(err, err_len, "PSK31 is receive only"); return ESP_ERR_INVALID_STATE; }
     char call[16]; settings_get_my_callsign(call, sizeof call);
     if (!call[0])                   { snprintf(err, err_len, "no callsign set"); return ESP_ERR_INVALID_STATE; }
     if (settings_get_sim_mode_en()) { snprintf(err, err_len, "simulation mode is on"); return ESP_ERR_INVALID_STATE; }

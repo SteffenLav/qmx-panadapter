@@ -41,11 +41,16 @@ typedef struct {
     float quality;                    // 0..1, smoothed; noise is near 0
     float afc_hz;                     // correction applied to centre_hz
     bool  open;
+    bool  no_afc, no_squelch;         // set after init
+    float sig_pow, noise_pow;         // smoothed, for psk31_level_db
     // varicode
     uint32_t bits;
 } psk31_t;
 
 typedef void (*psk31_char_cb_t)(char c, void *user);
+
+// Signal power over the noise 94 Hz to the sides, dB. For a level bar.
+float psk31_level_db(const psk31_t *p);
 
 bool psk31_init(psk31_t *p, int fs_hz, float centre_hz);
 void psk31_feed(psk31_t *p, const float *re, const float *im, int n,

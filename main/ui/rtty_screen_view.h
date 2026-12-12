@@ -16,6 +16,8 @@
 void      rtty_screen_view_init(lv_obj_t *parent);
 void      rtty_screen_view_show(void);
 void      rtty_screen_view_hide(void);
+/* F06: after psk31_mode_select(). LVGL thread. */
+void      rtty_screen_view_variant_changed(void);
 lv_obj_t *rtty_screen_view_get_container(void);
 /* R030: screen y of the decoded-text box top. The log dialog stops its scrim
  * there, so the text stays tappable while it is open. */

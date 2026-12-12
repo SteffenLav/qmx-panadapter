@@ -28,6 +28,7 @@
 // body (ui_drag.c). It keeps its place between opens.
 
 #include "manual_log_modal.h"
+#include "feat/psk31_mode.h"
 #include "activation_modal.h"
 #include "adif/adif_log.h"
 #include "cat/cat.h"
@@ -72,7 +73,7 @@ static const char *radio_mode(void)
     /* R030: on the RTTY page the radio is in DiGi (the page puts it there),
      * and "DiGi" is not an ADIF mode - LoTW rejects the record. The page says
      * what is being sent, so the log says RTTY. */
-    if (ui_mode_get() == UI_MODE_RTTY) return "RTTY";
+    if (ui_mode_get() == UI_MODE_RTTY) return psk31_mode_active() ? "PSK" : "RTTY";   /* F06 */
     const char *m = cat_get_mode_str();
     return (m && m[0]) ? m : "";
 }
@@ -83,7 +84,7 @@ static const char *radio_mode(void)
 static const char *default_rst(void)
 {
     const char *m = radio_mode();
-    return (m[0] == 'C' || m[0] == 'c' || m[0] == 'R') ? "599" : "59";   /* CW, RTTY: RST */
+    return (m[0] == 'C' || m[0] == 'c' || m[0] == 'R' || m[0] == 'P') ? "599" : "59";   /* CW, RTTY: RST */
 }
 
 /* T120 - THE RECEIVED REPORT'S S DIGIT IS MEASURED, THE OTHER TWO ARE NOT.
