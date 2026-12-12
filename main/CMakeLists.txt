@@ -6,6 +6,8 @@ idf_component_register(
         "rtty_demod.c"
         "rtty_auto.c"
         "rtty_rx.c"
+        "feat/psk31.c"
+        "feat/psk31_mode.c"
         "rtty_tx.c"
         "rtty_tx_core.c"
         "rtty_qso.c"

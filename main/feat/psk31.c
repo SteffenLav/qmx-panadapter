@@ -41,7 +41,7 @@ static void varicode_bit(psk31_t *p, int bit, psk31_char_cb_t cb, void *user)
     if (p->bits & 3) return;                        // no "00" yet
     uint32_t code = p->bits >> 2;
     p->bits = 0;
-    if (!code || !p->open) return;
+    if (!code || (!p->open && !p->no_squelch)) return;
     char s[13];
     int len = 0;
     while (len < 12 && (code >> len)) len++;
@@ -77,7 +77,7 @@ static void symbol(psk31_t *p, float re, float im, psk31_char_cb_t cb, void *use
     if (!p->open && p->quality > SQL_OPEN) p->open = true;
     else if (p->open && p->quality < SQL_CLOSE) p->open = false;
 
-    if (p->open) {
+    if (p->open && !p->no_afc) {
         float err_hz = 0.5f * atan2f(si, sr) / (2.0f * PI_F) * PSK31_BAUD;
         p->afc_hz += AFC_GAIN * err_hz;
         if (p->afc_hz > AFC_MAX_HZ) p->afc_hz = AFC_MAX_HZ;
@@ -85,6 +85,29 @@ static void symbol(psk31_t *p, float re, float im, psk31_char_cb_t cb, void *use
         set_step(p);
     }
     varicode_bit(p, dr > 0, cb, user);
+}
+
+// Power in the matched filter moved by `bins` of 500/32 Hz. 6 bins is far
+// enough that the signal itself leaks little into it.
+static float side_power(const psk31_t *p, int bins)
+{
+    float w = 2.0f * PI_F * bins / PSK31_TAPS;
+    float cr = cosf(w), ci = sinf(w), or_ = 1, oi = 0, yr = 0, yi = 0;
+    for (int i = 0, j = p->hist_pos; i < PSK31_TAPS; i++, j = (j + 1) % PSK31_TAPS) {
+        float xr = p->taps[i] * p->hist_re[j], xi = p->taps[i] * p->hist_im[j];
+        yr += xr * or_ - xi * oi;
+        yi += xr * oi + xi * or_;
+        float t = or_ * cr - oi * ci;
+        oi = or_ * ci + oi * cr;
+        or_ = t;
+    }
+    return yr * yr + yi * yi;
+}
+
+float psk31_level_db(const psk31_t *p)
+{
+    if (p->noise_pow <= 0 || p->sig_pow <= 0) return 0;
+    return 10.0f * log10f(p->sig_pow / p->noise_pow);
 }
 
 // One sample at 500 Hz.
@@ -103,6 +126,10 @@ static void low_rate(psk31_t *p, float re, float im, psk31_char_cb_t cb, void *u
     p->env[p->phase] += 0.05f * (yr * yr + yi * yi - p->env[p->phase]);
 
     if (p->phase == 0) {
+        // The quieter side: a neighbour on one side is not noise.
+        float a = side_power(p, 6), b = side_power(p, -6);
+        p->noise_pow += QUAL_ALPHA * ((a < b ? a : b) - p->noise_pow);
+        p->sig_pow += QUAL_ALPHA * (yr * yr + yi * yi - p->sig_pow);
         symbol(p, yr, yi, cb, user);
         p->walked = false;
     }

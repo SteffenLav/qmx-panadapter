@@ -8,6 +8,7 @@
  * before it can be read. */
 #include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "rtty_screen_view.h"
+#include "feat/psk31_mode.h"
 #include "cw_screen_view.h"   /* CW_PANE_W - the shared left-pane width */
 #include "ui_theme.h"
 #include "ui.h"
@@ -102,6 +103,7 @@ static uint32_t  s_call_gen;                   /* rtty_tx_call_gen() that s_call
 static char      s_err_shown[96];              /* rtty_tx's last refusal, as last shown */
 static uint32_t  s_err_until;                  /* lv_tick until which it stays up */
 static lv_timer_t *s_timer;
+static bool s_psk;                      /* F06: the widgets show PSK31 */
 static bool s_shown;
 static int  s_txt_top;      /* container y of the text box */
 
@@ -618,6 +620,7 @@ static void tx_label_refresh(void)
 static void text_tap_cb(lv_event_t *e)
 {
     (void)e;
+    if (s_psk) return;   /* F06: no TX and no log card in PSK31 */
     lv_indev_t *in = lv_indev_active();
     if (!in) return;
     lv_point_t p; lv_indev_get_point(in, &p);
@@ -732,11 +735,11 @@ static void markers_redraw(void)
 
 static void place_markers(const rtty_rx_status_t *st, uint32_t dial)
 {
-    float half = st->cfg.shift_hz * 0.5f;
+    float half = s_psk ? 0.0f : st->cfg.shift_hz * 0.5f;
     float centre = (float)st->cfg.offset_hz + st->afc_hz;
     for (int i = 0; i < 2; i++) {
         float off = centre + (i ? half : -half);
-        s_marker_hz[i] = dial ? (int64_t)dial + (int64_t)off : 0;
+        s_marker_hz[i] = dial && !(s_psk && i) ? (int64_t)dial + (int64_t)off : 0;
     }
     markers_redraw();
 }
@@ -749,17 +752,92 @@ void rtty_screen_view_pan_moved(void)
     if (s_shown) markers_redraw();
 }
 
+/* F06: the same page as PSK31. One tone, so one marker; a "Sig" level and a
+ * "Copy" quality bar with the squelch tick; no speed, Reverse or TX. */
+static int       s_bar_w = BAR_W;
+static lv_obj_t *s_title, *s_box, *s_btn_speed, *s_btn_clear, *s_tx_line, *s_lbl_rxonly;
+
+static void set_hidden(lv_obj_t *o, bool hide)
+{
+    if (!o) return;
+    if (hide) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else      lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void apply_variant(void)
+{
+    s_psk = psk31_mode_active();
+    lv_label_set_text(s_title, s_psk ? "MODE: PSK31" : "MODE: RTTY");
+    /* "MODE: PSK31" is 326 px at 48 pt in a 320 px pane: tighten, not shrink. */
+    lv_obj_set_style_text_letter_space(s_title, s_psk ? -1 : 0, 0);
+    lv_obj_set_x(s_title, s_psk ? 3 : 14);
+
+    /* Box children in build order: M label, track, bar; S label, track, bar;
+     * Sig label, track, bar, tick. */
+    lv_obj_t *c[10];
+    for (int i = 0; i < 10; i++) c[i] = lv_obj_get_child(s_box, i);
+    const int bx = s_psk ? 68 : 50;
+    s_bar_w = s_psk ? BAR_W - 14 : BAR_W;
+    lv_label_set_text(c[0], s_psk ? "Sig" : "M");
+    lv_obj_set_pos(c[0], s_psk ? 6 : 8, s_psk ? 16 : 4);
+    lv_obj_set_pos(c[1], bx, s_psk ? 22 : 10); lv_obj_set_width(c[1], s_bar_w);
+    lv_obj_set_pos(c[2], bx, s_psk ? 22 : 10);
+    for (int i = 3; i < 6; i++) set_hidden(c[i], s_psk);
+    lv_label_set_text(c[6], s_psk ? "Copy" : "Sig");
+    lv_obj_set_pos(c[6], s_psk ? 6 : 4, s_psk ? 56 : 68);
+    lv_obj_set_pos(c[7], bx, s_psk ? 62 : 74); lv_obj_set_width(c[7], s_bar_w);
+    lv_obj_set_pos(c[8], bx, s_psk ? 62 : 74);
+    lv_obj_set_pos(c[9], bx + (int)((s_psk ? 0.45f : 0.48f) * s_bar_w) - 1, s_psk ? 58 : 70);
+
+    set_hidden(s_btn_speed, s_psk);
+    set_hidden(s_btn_rev, s_psk);
+    lv_obj_set_pos(s_btn_afc, s_psk ? 10 : 165, 236);
+    lv_obj_set_pos(s_btn_sq, s_psk ? 165 : 10, s_psk ? 236 : 302);
+    lv_obj_set_pos(s_btn_clear, s_psk ? 10 : 165, 302);
+
+    set_hidden(s_lbl_tx, s_psk);
+    set_hidden(s_lbl_rxonly, !s_psk);
+    lv_obj_set_x(s_tx_line, s_psk ? 10 : 50);
+    lv_obj_set_width(s_tx_line, s_psk ? 300 : 260);
+    for (int i = 0; i < 5; i++) set_hidden(s_tx_btn[i], s_psk);
+    set_hidden(s_btn_stop, s_psk);
+    if (s_psk) {
+        set_hidden(s_lbl_call, true);
+        set_hidden(s_lbl_to, true);
+        set_hidden(s_call_box, true);
+        set_hidden(s_card, true);
+    }
+    s_tx_style = -1;
+}
+
+void rtty_screen_view_variant_changed(void)
+{
+    if (!s_container) return;
+    speed_close();
+    rtty_tx_stop();
+    type_close(false);
+    rtty_log_modal_close();
+    rtty_tx_set_call("");
+    s_call[0] = '\0';
+    s_call_row = -1;
+    rtty_rx_reload();
+    apply_variant();
+    refresh_buttons();
+}
+
 static void set_bar(lv_obj_t *bar, float frac)
 {
     if (frac < 0) frac = 0;
     if (frac > 1) frac = 1;
-    lv_obj_set_width(bar, (int)(frac * BAR_W));
+    lv_obj_set_width(bar, (int)(frac * s_bar_w));
 }
 
 static void timer_cb(lv_timer_t *t)
 {
     (void)t;
     if (!s_shown) return;
+    /* The web toggle can switch PSK31 off under the page. */
+    if (psk31_mode_active() != s_psk) rtty_screen_view_variant_changed();
 
     /* The station being worked, changed on the web page: take it, and drop
      * the box (its row/column are only known for a tap here). */
@@ -856,9 +934,11 @@ static void timer_cb(lv_timer_t *t)
     }
     if (strcmp(lv_label_get_text(s_lbl_status), s) != 0) lv_label_set_text(s_lbl_status, s);
     lv_obj_set_style_text_color(s_lbl_status, lv_color_hex(tx_line ? 0xFF5050 : 0xC8CCD2), 0);
-    tx_refresh(tx.keyed);
-    card_refresh();
-    tx_label_refresh();
+    if (!s_psk) {
+        tx_refresh(tx.keyed);
+        card_refresh();
+        tx_label_refresh();
+    }
     if (type_is_open() && ui_phys_kbd_active() != s_kb_phys) type_layout();
     place_markers(&st, dial);
 }
@@ -925,7 +1005,7 @@ int rtty_screen_view_mark_offset_hz(void)
     rtty_rx_status_t st;
     rtty_rx_status(&st);
     int c = st.cfg.offset_hz + (st.afc_held ? (int)lroundf(st.afc_hz) : 0);
-    int h = (int)lroundf(st.cfg.shift_hz / 2.0f);
+    int h = s_psk ? 0 : (int)lroundf(st.cfg.shift_hz / 2.0f);
     return st.cfg.reverse ? c - h : c + h;
 }
 
@@ -933,7 +1013,7 @@ void rtty_screen_view_tune_mark_hz(uint32_t mark_hz)
 {
     rtty_rx_cfg_t c;
     rtty_rx_get_cfg(&c);
-    int h = (int)lroundf(c.shift_hz / 2.0f);
+    int h = s_psk ? 0 : (int)lroundf(c.shift_hz / 2.0f);
     int64_t centre = (int64_t)mark_hz + (c.reverse ? h : -h);
     if (centre <= 0) return;
     ESP_LOGI(TAG, "tune: mark %lu Hz -> centre %lld Hz", (unsigned long)mark_hz, (long long)centre);
@@ -992,10 +1072,11 @@ void rtty_screen_view_init(lv_obj_t *parent)
     lv_obj_add_flag(s_pane, LV_OBJ_FLAG_CLICKABLE);   /* the pane eats its own taps */
 
     /* Title, as the CW page's, in the colour of the drawer button. */
-    mk_label(s_pane, 14, 6, &lv_font_montserrat_48, UI_COLOR_MODE_RTTY_TEXT, "MODE: RTTY");
+    s_title = mk_label(s_pane, 14, 6, &lv_font_montserrat_48, UI_COLOR_MODE_RTTY_TEXT, "MODE: RTTY");
 
     /* Tuning aid: mark, space, and signal level with the squelch tick. */
     lv_obj_t *box = mk_rect(s_pane, 10, 70, 300, 104, 0x0d1116);
+    s_box = box;
     lv_obj_set_style_border_width(box, 1, 0);
     lv_obj_set_style_border_color(box, lv_color_hex(0x2a313b), 0);
     mk_label(box, 8, 4, &lv_font_montserrat_24, 0xC8CCD2, "M");
@@ -1015,12 +1096,12 @@ void rtty_screen_view_init(lv_obj_t *parent)
     lv_obj_t *sp = mk_btn_f(s_pane, 180, 182, 130, 44, &lv_font_montserrat_24, "45.45/170",
                             speed_open_cb, NULL, &s_lbl_speed);
     lv_obj_set_style_text_color(s_lbl_speed, lv_color_hex(0x5FD4FF), 0);
-    (void)sp;
+    s_btn_speed = sp;
 
     s_btn_rev = mk_btn(s_pane, 10, 236, 145, 56, "Reverse", toggle_cb, (void *)0, &s_lbl_rev);
     s_btn_afc = mk_btn(s_pane, 165, 236, 145, 56, "AFC", toggle_cb, (void *)1, &s_lbl_afc_btn);
     s_btn_sq  = mk_btn(s_pane, 10, 302, 145, 56, "Squelch", toggle_cb, (void *)2, &s_lbl_sq);
-    mk_btn(s_pane, 165, 302, 145, 56, "Clear text", clear_cb, NULL, NULL);
+    s_btn_clear = mk_btn(s_pane, 165, 302, 145, 56, "Clear text", clear_cb, NULL, NULL);
 
     /* TX (R010): the box reserved at (10,372) 300x168 since R006, three rows
      * of 145x52 at a 58 px pitch. Layout approved 2026-11-14. */
@@ -1036,7 +1117,9 @@ void rtty_screen_view_init(lv_obj_t *parent)
     lv_obj_add_flag(s_lbl_tx, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(s_lbl_tx, 18);
     lv_obj_add_event_cb(s_lbl_tx, contest_open_cb, LV_EVENT_CLICKED, NULL);
-    mk_rect(s_pane, 50, 377, 260, 2, 0x3a414c);
+    s_tx_line = mk_rect(s_pane, 50, 377, 260, 2, 0x3a414c);
+    s_lbl_rxonly = mk_label(s_pane, 14, 396, &lv_font_montserrat_24, 0x8A93A0, "Receive only");
+    lv_obj_add_flag(s_lbl_rxonly, LV_OBJ_FLAG_HIDDEN);
     /* The line is made after the label, so it drew across "TX #007" (bench1
      * 2026-11-16, R030): the label goes back on top, its pane-coloured
      * background then hides the line under it. "TX" alone ended left of x 50,
@@ -1110,6 +1193,7 @@ void rtty_screen_view_init(lv_obj_t *parent)
     text_clear();
     text_render();
     refresh_buttons();
+    apply_variant();
 
     s_timer = lv_timer_create(timer_cb, 200, NULL);
     ESP_LOGI(TAG, "RTTY page built: text %d rows x %d cols at y %d", TXT_ROWS, TXT_COLS, s_txt_top);
@@ -1124,6 +1208,7 @@ void rtty_screen_view_show(void)
     rtty_rx_apply(&c);
     s_cursor = rtty_rx_text_count();   /* only what arrives from now on */
     s_tx_cursor = rtty_tx_text_count();
+    if (psk31_mode_active() != s_psk) rtty_screen_view_variant_changed();
     refresh_buttons();
     lv_obj_clear_flag(s_container, LV_OBJ_FLAG_HIDDEN);
     /* â›” NOT foregrounded - the CW page's rule (cw_screen_view_show). Raising
