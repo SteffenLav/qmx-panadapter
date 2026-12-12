@@ -29,6 +29,8 @@
 
 #include "manual_log_modal.h"
 #include "feat/psk31_mode.h"
+#include "rtty_log.h"
+#include "feat/olivia_mode.h"
 #include "activation_modal.h"
 #include "adif/adif_log.h"
 #include "cat/cat.h"
@@ -73,7 +75,7 @@ static const char *radio_mode(void)
     /* R030: on the RTTY page the radio is in DiGi (the page puts it there),
      * and "DiGi" is not an ADIF mode - LoTW rejects the record. The page says
      * what is being sent, so the log says RTTY. */
-    if (ui_mode_get() == UI_MODE_RTTY) return psk31_mode_active() ? "PSK" : "RTTY";   /* F06 */
+    if (ui_mode_get() == UI_MODE_RTTY) return rtty_log_mode();   /* F06 */
     const char *m = cat_get_mode_str();
     return (m && m[0]) ? m : "";
 }
@@ -224,6 +226,7 @@ static void log_cb(lv_event_t *e)
     const char *sent = lv_textarea_get_text(s_ta_sent);
     const char *rcvd = lv_textarea_get_text(s_ta_rcvd);
 
+    char om[24];
     adif_qso_t qso = {
         .their_call = call,
         .my_call    = cfg.my_callsign,
@@ -231,6 +234,7 @@ static void log_cb(lv_event_t *e)
         .their_grid = NULL,
         .freq_hz    = ui_get_dial_freq_hz(),
         .mode       = mode,
+        .submode    = strcmp(mode, "OLIVIA") == 0 ? olivia_mode_submode(om, sizeof om) : NULL,
         /* An emptied field means "no report exchanged", which is a real state
          * in CW contesting and in a quick SSB contact. adif_log_record() omits
          * the field rather than writing an empty one. */

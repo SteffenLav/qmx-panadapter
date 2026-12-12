@@ -32,7 +32,7 @@ bool rtty_log_is_dupe(const char *call, uint32_t freq_hz);
  * card shows it as information, not as a dupe). */
 bool rtty_log_worked_on_band(const char *call, uint32_t freq_hz);
 
-/* ADIF MODE of the page as it is now: "RTTY", or "PSK" (F06). */
+/* ADIF MODE of the page as it is now: "RTTY", "PSK" (F06) or "OLIVIA" (F08). */
 const char *rtty_log_mode(void);
 
 /* Write the record: MODE rtty_log_mode(), the dial frequency, now. NULL or "" fields are

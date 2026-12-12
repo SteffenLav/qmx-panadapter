@@ -9,6 +9,7 @@
 #include "rtty_log.h"
 #include "feat/psk31_mode.h"
 #include "feat/psk31_tx.h"
+#include "feat/olivia_mode.h"
 #include "cw_callsign.h"
 #include "tx_band_guard.h"
 #include "wspr_rx.h"
@@ -365,8 +366,9 @@ esp_err_t rtty_tx_send(const char *text, bool end, char *err, size_t err_len)
 {
     if (!text) text = "";
     /* F07: every send comes through here - the page, its macros and the web.
-     * PSK31 has its own modulator and keying task. */
-    if (!s_keyed && (psk31_mode_active() || psk31_tx_keyed())) {
+     * PSK31 and Olivia
+     * have their own modulators and keying task. */
+    if (!s_keyed && (rtty_variant() != RTTY_VAR_RTTY || psk31_tx_keyed())) {
         esp_err_t pe = psk31_tx_send(text, end, err, err_len);
         set_err(pe == ESP_OK ? "" : err);
         if (pe != ESP_OK) ESP_LOGW(TAG, "send refused: %s", err);

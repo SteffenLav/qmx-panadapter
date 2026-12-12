@@ -42,6 +42,9 @@ typedef struct {
     // Their State/province as an ADIF STATE code ("NY", "ON", "01"). NULL =
     // ask the state hook below; nothing is written when neither has one.
     const char *their_state;
+    // SUBMODE for a mode that has one the writer cannot derive ("OLIVIA 8/250",
+    // F08). NULL = none.
+    const char *submode;
 } adif_qso_t;
 
 // Where adif_log_record() gets STATE when the caller gave none: a callbook
