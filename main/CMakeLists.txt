@@ -8,6 +8,8 @@ idf_component_register(
         "rtty_rx.c"
         "feat/psk31.c"
         "feat/psk31_mode.c"
+        "feat/psk31_tx_core.c"
+        "feat/psk31_tx.c"
         "rtty_tx.c"
         "rtty_tx_core.c"
         "rtty_qso.c"
