@@ -1550,6 +1550,9 @@ const char *settings_activation_sig_name(void);
 // Programme name used by SETTINGS_ACT_OTHER ("LLOTA", "COTA", ...).
 void settings_set_activation_sig(const char *sig);
 uint8_t settings_activation_type_count(void);
+// Text of the Other button: the programme picked for it, or "Other" when none
+// was picked or the saved one now has a button of its own.
+const char *settings_activation_other_label(void);
 // "POTA"/"SOTA"/"WWFF"/"IOTA"/"GMA"/"WCA"/"WWBOTA" for a type id, else NULL.
 const char *settings_activation_sig_name_for(uint8_t type);
 // An example reference for that programme, for the entry field's placeholder.

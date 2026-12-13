@@ -108,7 +108,7 @@ static void refresh(void)
         if (s_btn_type[t]) style_type_btn(s_btn_type[t], s_sel_type == t);
     if (s_btn_type[SETTINGS_ACT_OTHER])          // shows the chosen programme
         lv_label_set_text(lv_obj_get_child(s_btn_type[SETTINGS_ACT_OTHER], 0),
-                          settings_activation_sig_name_for(SETTINGS_ACT_OTHER));
+                          settings_activation_other_label());
     /* The placeholder is the chosen programme's own reference format. A
      * single example covering seven schemes would be an example of none of
      * them, and the format is the part an operator gets wrong. */
@@ -247,7 +247,7 @@ static void go_btn_cb(lv_event_t *e)
         return;
     }
     if (s_sel_type == SETTINGS_ACT_OTHER &&
-        !strcmp(settings_activation_sig_name_for(SETTINGS_ACT_OTHER), "Other")) {
+        !strcmp(settings_activation_other_label(), "Other")) {
         ui_toast("Pick the place under Places nearby");
         return;
     }

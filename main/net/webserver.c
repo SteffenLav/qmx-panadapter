@@ -1284,7 +1284,9 @@ static esp_err_t status_handler(httpd_req_t *req)
             {
                 cJSON *acts = cJSON_AddArrayToObject(root, "act_types");
                 for (uint8_t t = 1; t < settings_activation_type_count(); t++) {
-                    const char *sig = settings_activation_sig_name_for(t);
+                    const char *sig = t == SETTINGS_ACT_OTHER
+                        ? settings_activation_other_label()
+                        : settings_activation_sig_name_for(t);
                     if (!sig) continue;
                     cJSON *o = cJSON_CreateObject();
                     cJSON_AddNumberToObject(o, "id",   (double)t);

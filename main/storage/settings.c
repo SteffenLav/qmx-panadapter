@@ -3600,6 +3600,14 @@ const char *settings_activation_sig_name_for(uint8_t type)
     return (type > 0 && type < ACT_N) ? k_act[type].sig : NULL;
 }
 
+const char *settings_activation_other_label(void)
+{
+    const char *name = settings_activation_sig_name_for(SETTINGS_ACT_OTHER);
+    for (uint8_t t = 1; name && t < ACT_N; t++)
+        if (t != SETTINGS_ACT_OTHER && !strcmp(k_act[t].sig, name)) return "Other";
+    return name;
+}
+
 const char *settings_activation_ref_hint(uint8_t type)
 {
     return (type > 0 && type < ACT_N) ? k_act[type].hint : NULL;
