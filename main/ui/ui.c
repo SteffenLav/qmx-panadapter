@@ -513,6 +513,10 @@ uint32_t ui_band_change_target_hz(uint32_t center_hz, uint32_t recalled_hz)
         return f ? f : recalled_hz;
     }
     if (wefax_mode_active()) return wefax_mode_dial_hz();   /* F10: a station, not a band */
+    if (sstv_mode_active()) {                               /* F11 */
+        uint32_t f = sstv_mode_band_dial_hz(center_hz);
+        return f ? f : recalled_hz;
+    }
     if (navtex_mode_active()) return navtex_mode_dial_hz(); /* F09: the channel last picked */
     if (olivia_mode_active()) {
         uint8_t set;
@@ -6217,7 +6221,8 @@ static void rit_pill_sync(void)
 
     bool want_hidden = (ui_mode_get() == UI_MODE_FT8) || s_drawer_open ||
                        /* F10: WeFax covers this corner with its picture */
-                       (ui_mode_get() == UI_MODE_RTTY && rtty_variant() == RTTY_VAR_WEFAX) ||
+                       (ui_mode_get() == UI_MODE_RTTY &&
+                        (rtty_variant() == RTTY_VAR_WEFAX || rtty_variant() == RTTY_VAR_SSTV)) ||
                        reader_view_is_active() || help_triage_is_open() ||
                        any_modal_open();
 
@@ -11335,7 +11340,9 @@ static void top_bar_apply_mode(void)
      * other SITOR-B channels and an unlisted station. WeFax also covers the
      * spectrum with its picture, so there is nothing to zoom. */
     const bool band_dead = ui_ham_bands_off();
-    const bool zoom_dead = band_dead && rtty_variant() == RTTY_VAR_WEFAX;
+    /* F11: SSTV keeps its ham band but its picture covers the spectrum too. */
+    const bool zoom_dead = (m == UI_MODE_RTTY) && (rtty_variant() == RTTY_VAR_WEFAX ||
+                                                   rtty_variant() == RTTY_VAR_SSTV);
 
     /* Same order as the hit_zones[] table this indexes - Band, Mode, BW, Freq,
      * Zoom - so TOPBAR_ZONE_FREQ addresses the label and its zone together. */
@@ -23249,6 +23256,7 @@ static void left_drawer_go(void *user)
             psk31_mode_select(sub == RTTY_VAR_PSK31);
             olivia_mode_select(sub == RTTY_VAR_OLIVIA);
             wefax_mode_select(sub == RTTY_VAR_WEFAX);
+            sstv_mode_select(sub == RTTY_VAR_SSTV);
             navtex_mode_select(sub == RTTY_VAR_NAVTEX);
             if (here) {
                 rtty_screen_view_variant_changed();
@@ -23299,7 +23307,8 @@ typedef struct {
 } ld_mode_t;
 
 enum { LD_M_PAN, LD_M_CW, LD_M_FT8, LD_M_FT4, LD_M_JS8, LD_M_RTTY, LD_M_PSK31,
-       LD_M_OLIVIA, LD_M_NAVTEX, LD_M_WEFAX, LD_M_WSPR, LD_M_N };
+       LD_M_OLIVIA, LD_M_NAVTEX, LD_M_SSTV, LD_M_WEFAX, LD_M_WSPR,
+       LD_M_N };
 
 /* ⛔ THE LABEL CARRIES THE COLOUR, NOT THE BUTTON: "it is not the drawer but
  * the button label that must be the same colour as the page it opens". */
@@ -23313,6 +23322,7 @@ static const ld_mode_t LD_MODES[LD_M_N] = {
     [LD_M_PSK31]  = { "PSK31",  UI_COLOR_MODE_RTTY_TEXT, LD_DEST(UI_MODE_RTTY, 1) },
     [LD_M_OLIVIA] = { "OLIVIA", UI_COLOR_MODE_RTTY_TEXT, LD_DEST(UI_MODE_RTTY, 2) },
     [LD_M_NAVTEX] = { "NAVTEX", UI_COLOR_MODE_PIC_TEXT,  LD_DEST(UI_MODE_RTTY, 4) },
+    [LD_M_SSTV]   = { "SSTV",   UI_COLOR_MODE_PIC_TEXT,  LD_DEST(UI_MODE_RTTY, 5) },
     [LD_M_WEFAX]  = { "WEFAX",  UI_COLOR_MODE_PIC_TEXT,  LD_DEST(UI_MODE_RTTY, 3) },
     [LD_M_WSPR]   = { "WSPR",   UI_COLOR_MODE_WSPR_TEXT, LD_DEST(UI_MODE_WSPR, 0xFF) },
 };
@@ -23326,7 +23336,7 @@ static const ld_group_t LD_GROUPS[] = {
     { LD_M_CW,     1, "CW" },
     { LD_M_FT8,    3, "FT8/FT4/JS8" },
     { LD_M_RTTY,   3, "RTTY/PSK31/OLIVIA" },
-    { LD_M_NAVTEX, 2, "NAVTEX/WEFAX" },
+    { LD_M_NAVTEX, 3, "NAVTEX/SSTV/WEFAX" },
     { LD_M_WSPR,   1, "WSPR" },
 };
 #define LD_N_GROUPS ((int)(sizeof(LD_GROUPS) / sizeof(LD_GROUPS[0])))
@@ -23345,6 +23355,7 @@ static bool ld_mode_offered(int m)
     case LD_M_PSK31:  return psk31_mode_enabled();
     case LD_M_OLIVIA: return olivia_mode_enabled();
     case LD_M_NAVTEX: return navtex_mode_enabled();
+    case LD_M_SSTV:   return sstv_mode_enabled();
     case LD_M_WEFAX:  return wefax_mode_enabled();
     default:          return true;
     }

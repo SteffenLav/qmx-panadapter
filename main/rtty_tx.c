@@ -369,6 +369,10 @@ esp_err_t rtty_tx_send(const char *text, bool end, char *err, size_t err_len)
         snprintf(err, err_len, "no transmit in WeFax");
         return ESP_ERR_INVALID_STATE;
     }
+    if (rtty_variant() == RTTY_VAR_SSTV) {       /* F11: receive only */
+        snprintf(err, err_len, "no transmit in SSTV");
+        return ESP_ERR_INVALID_STATE;
+    }
     if (rtty_variant() == RTTY_VAR_NAVTEX) {     /* F09: receive only */
         snprintf(err, err_len, "no transmit in NavTex");
         return ESP_ERR_INVALID_STATE;

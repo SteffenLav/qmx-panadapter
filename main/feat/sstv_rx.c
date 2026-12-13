@@ -1,0 +1,191 @@
+// F11: see sstv_rx.h.
+#include "sstv_rx.h"
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include "esp_attr.h"
+#include "esp_log.h"
+#include "storage/sd_archive.h"
+
+#define DIR_PATH "/sdcard/qmx-panadapter/sstv"
+#define ROW_B    (SSTV_W * 3)
+
+static const char *TAG = "sstv";
+
+static EXT_RAM_BSS_ATTR sstv_t s_s;
+static EXT_RAM_BSS_ATTR uint16_t s_pix[SSTV_H][SSTV_W];
+static volatile int s_rows;
+static volatile bool s_new, s_save;
+static volatile uint32_t s_gen;
+static volatile float s_level;
+static const char *volatile s_name;
+static volatile bool s_receiving;
+
+static void on_line(int y, const uint8_t *rgb, void *u)
+{
+    (void)u;
+    if (y < 0 || y >= SSTV_H) return;
+    for (int x = 0; x < SSTV_W; x++, rgb += 3)
+        s_pix[y][x] = (uint16_t)(((rgb[0] >> 3) << 11) | ((rgb[1] >> 2) << 5) | (rgb[2] >> 3));
+    if (y >= s_rows) s_rows = y + 1;
+}
+
+static void on_event(int mode, void *u)
+{
+    (void)u;
+    if (mode >= 0) {
+        s_name = sstv_modes[mode].name;
+        s_receiving = true;
+        s_rows = 0;
+        memset(s_pix, 0, sizeof s_pix);
+        s_gen++;
+        ESP_LOGI(TAG, "header: %s, %+.0f Hz", s_name, (double)s_s.off_hz);
+    } else {
+        s_receiving = false;
+        s_save = true;
+        ESP_LOGI(TAG, "picture complete, %d lines", s_rows);
+    }
+}
+
+void sstv_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_hz)
+{
+    static float have_fs;
+    static EXT_RAM_BSS_ATTR float mirror[512];
+    if (fs_hz != have_fs) {
+        have_fs = fs_hz;
+        if (!sstv_init(&s_s, (int)fs_hz, 0.0f)) { have_fs = 0; return; }
+    }
+    if (s_new) {
+        s_new = false;
+        sstv_abort(&s_s);
+        s_receiving = false;
+        s_name = NULL;
+        s_rows = 0;
+        memset(s_pix, 0, sizeof s_pix);
+        s_gen++;
+    }
+
+    float p = 0;
+    for (int i = 0; i < n; i += 512) {
+        int k = n - i < 512 ? n - i : 512;
+        const float *q = im + i;
+        if (nco_hz < 0) {                       // LSB: mirror the spectrum
+            for (int j = 0; j < k; j++) mirror[j] = -im[i + j];
+            q = mirror;
+        }
+        sstv_feed(&s_s, re + i, q, k, on_line, on_event, NULL);
+    }
+    for (int i = 0; i < n; i++) p += re[i] * re[i] + im[i] * im[i];
+
+    // How much of the input is inside the decoder's filter: near 1 on a
+    // picture, low on noise.
+    float in = s_s.prev_re * s_s.prev_re + s_s.prev_im * s_s.prev_im;
+    float q = p > 1e-12f ? in / (p / n) : 0;
+    s_level = 0.9f * s_level + 0.1f * (q > 1 ? 1 : q);
+}
+
+void sstv_rx_new(void) { s_new = true; s_save = false; }
+int  sstv_rx_rows(void) { return s_rows; }
+uint32_t sstv_rx_gen(void) { return s_gen; }
+const uint16_t *sstv_rx_row(int y) { return y >= 0 && y < s_rows ? s_pix[y] : NULL; }
+float sstv_rx_level(void) { return s_level; }
+const char *sstv_rx_mode(void) { return s_name; }
+bool sstv_rx_receiving(void) { return s_receiving; }
+
+bool sstv_rx_take_save(void)
+{
+    if (!s_save) return false;
+    s_save = false;
+    return true;
+}
+
+static void le32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+
+// 24-bit BMP, rows top down (negative height).
+bool sstv_rx_save(char *name, size_t len)
+{
+    int rows = s_rows;
+    if (rows <= 0 || !sd_archive_is_mounted()) return false;
+    mkdir("/sdcard/qmx-panadapter", 0775);
+    mkdir(DIR_PATH, 0775);
+    time_t t = time(NULL);
+    struct tm tm;
+    gmtime_r(&t, &tm);
+    char base[40], path[80];
+    strftime(base, sizeof base, "SSTV_%Y%m%d_%H%M%S.bmp", &tm);
+    snprintf(path, sizeof path, "%s/%s", DIR_PATH, base);
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+    uint8_t h[54] = { 'B', 'M' };
+    le32(h + 2, 54 + ROW_B * rows);
+    le32(h + 10, 54);
+    le32(h + 14, 40);
+    le32(h + 18, SSTV_W);
+    le32(h + 22, (uint32_t)-rows);
+    h[26] = 1;
+    h[28] = 24;
+    le32(h + 34, ROW_B * rows);
+    bool ok = fwrite(h, 1, sizeof h, f) == sizeof h;
+    static EXT_RAM_BSS_ATTR uint8_t row[ROW_B];
+    for (int y = 0; ok && y < rows; y++) {
+        for (int x = 0; x < SSTV_W; x++) {
+            unsigned v = s_pix[y][x];
+            row[3 * x] = (uint8_t)((v & 31) * 255 / 31);              // B, G, R
+            row[3 * x + 1] = (uint8_t)(((v >> 5) & 63) * 255 / 63);
+            row[3 * x + 2] = (uint8_t)((v >> 11) * 255 / 31);
+        }
+        ok = fwrite(row, 1, ROW_B, f) == ROW_B;
+    }
+    ok = fclose(f) == 0 && ok;
+    if (!ok) { remove(path); return false; }
+    if (name) snprintf(name, len, "%s", base);
+    ESP_LOGI(TAG, "saved %s, %d lines", path, rows);
+    return true;
+}
+
+static int newest_first(const void *a, const void *b) { return strcmp((const char *)b, (const char *)a); }
+
+int sstv_rx_list(char names[][40], int max)
+{
+    DIR *d = sd_archive_is_mounted() ? opendir(DIR_PATH) : NULL;
+    if (!d) return 0;
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (strlen(e->d_name) >= 40 || !strstr(e->d_name, ".bmp")) continue;
+        if (n < max) {
+            strcpy(names[n++], e->d_name);
+        } else {                                   // keep the newest max
+            qsort(names, n, 40, newest_first);
+            if (strcmp(e->d_name, names[n - 1]) > 0) strcpy(names[n - 1], e->d_name);
+        }
+    }
+    closedir(d);
+    qsort(names, n, 40, newest_first);
+    return n;
+}
+
+bool sstv_rx_load(const char *name, uint16_t *pix, int *rows)
+{
+    char path[96];
+    snprintf(path, sizeof path, "%s/%s", DIR_PATH, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    uint8_t h[54], row[ROW_B];
+    bool ok = fread(h, 1, sizeof h, f) == sizeof h && h[0] == 'B' && h[28] == 24;
+    int32_t w = h[18] | h[19] << 8 | h[20] << 16 | (uint32_t)h[21] << 24;
+    int32_t r = -(int32_t)(h[22] | h[23] << 8 | h[24] << 16 | (uint32_t)h[25] << 24);
+    ok = ok && w == SSTV_W && r > 0 && r <= SSTV_H;
+    for (int y = 0; ok && y < r; y++) {
+        ok = fread(row, 1, ROW_B, f) == ROW_B;
+        for (int x = 0; ok && x < SSTV_W; x++)
+            pix[y * SSTV_W + x] = (uint16_t)(((row[3 * x + 2] >> 3) << 11) |
+                                  ((row[3 * x + 1] >> 2) << 5) | (row[3 * x] >> 3));
+    }
+    fclose(f);
+    if (ok) *rows = r;
+    return ok;
+}

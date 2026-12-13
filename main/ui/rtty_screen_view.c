@@ -11,6 +11,7 @@
 #include "feat/psk31_mode.h"
 #include "feat/olivia_mode.h"
 #include "wefax_view.h"
+#include "sstv_view.h"
 #include "navtex_view.h"
 #include "cw_screen_view.h"   /* CW_PANE_W - the shared left-pane width */
 #include "ui_theme.h"
@@ -865,9 +866,12 @@ static void apply_variant(void)
     s_tx_style = -1;
 }
 
-/* F10: WeFax draws its own panel over this page. */
+/* F10/F11: WeFax and SSTV draw their own panel over this page. */
 static void wefax_panel(bool shown)
 {
+    /* the one that closes first restores the dial before the other reads it */
+    if (s_var != RTTY_VAR_WEFAX) wefax_view_set(s_container, MID_W, MID_H - BANDPLAN_H, false);
+    sstv_view_set(s_container, MID_W, MID_H - BANDPLAN_H, shown && s_var == RTTY_VAR_SSTV);
     wefax_view_set(s_container, MID_W, MID_H - BANDPLAN_H, shown && s_var == RTTY_VAR_WEFAX);
 }
 
@@ -900,7 +904,7 @@ static void timer_cb(lv_timer_t *t)
     if (!s_shown) return;
     /* The web toggle can switch a variant off under the page. */
     if (rtty_variant() != s_var) rtty_screen_view_variant_changed();
-    if (s_var == RTTY_VAR_WEFAX) return;
+    if (s_var == RTTY_VAR_WEFAX || s_var == RTTY_VAR_SSTV) return;
 
     /* The station being worked, changed on the web page: take it, and drop
      * the box (its row/column are only known for a tap here). */
@@ -1025,7 +1029,7 @@ void rtty_screen_view_tap_hz(uint32_t tapped_hz)
         ui_toast("Not a valid frequency");
         return;
     }
-    if (s_var == RTTY_VAR_NAVTEX) return;        /* F09: channel buttons, no tap tuning */
+    if (s_var == RTTY_VAR_NAVTEX || s_var == RTTY_VAR_SSTV) return;   /* no tap tuning */
     uint32_t dial = cat_get_frequency();
     if (tapped_hz > RTTY_TAP_AUDIO_HZ) {
         uint32_t want = cat_quantise_dial_hz(tapped_hz - RTTY_TAP_AUDIO_HZ);
@@ -1071,6 +1075,7 @@ int rtty_screen_view_mark_offset_hz(void)
     rtty_rx_status_t st;
     rtty_rx_status(&st);
     if (rtty_variant() == RTTY_VAR_WEFAX) return WEFAX_AUDIO_HZ;
+    if (rtty_variant() == RTTY_VAR_SSTV) return 0;      /* F11: the dial itself */
     if (rtty_variant() == RTTY_VAR_NAVTEX) return NAVTEX_AUDIO_HZ;
     int c = st.cfg.offset_hz + (st.afc_held ? (int)lroundf(st.afc_hz) : 0);
     int h = s_var != RTTY_VAR_RTTY ? 0 : (int)lroundf(st.cfg.shift_hz / 2.0f);
@@ -1079,7 +1084,7 @@ int rtty_screen_view_mark_offset_hz(void)
 
 void rtty_screen_view_tune_mark_hz(uint32_t mark_hz)
 {
-    if (s_var == RTTY_VAR_NAVTEX) return;        /* F09: channel buttons, no tap tuning */
+    if (s_var == RTTY_VAR_NAVTEX || s_var == RTTY_VAR_SSTV) return;   /* no tap tuning */
     rtty_rx_cfg_t c;
     rtty_rx_get_cfg(&c);
     int h = s_var != RTTY_VAR_RTTY ? 0 : (int)lroundf(c.shift_hz / 2.0f);

@@ -1,0 +1,157 @@
+// gcc -O2 -Wall -Imain/feat test/sstv_harness.c main/feat/sstv.c -lm
+// Sends a generated picture in each mode (VIS header, lines, sync) with noise,
+// a tuning error and a clock error, and compares the decoded picture.
+// The encoder is written here from the published timings; it is not a second
+// program.
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "sstv.h"
+
+#define FS 6000.0
+#define CENTRE 400.0
+#define PI 3.14159265358979
+
+static int fails;
+#define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); fails++; } } while (0)
+
+static sstv_t s;
+static uint8_t got[SSTV_H][SSTV_W * 3];
+static int got_lines, started, done;
+static void on_line(int y, const uint8_t *rgb, void *u) { (void)u; if (y < SSTV_H) { memcpy(got[y], rgb, SSTV_W * 3); got_lines++; } }
+static void on_ev(int m, void *u) { (void)u; if (m >= 0) started = m + 1; else done = 1; }
+
+static double phase, noise_sd, tune_err, tx_t, clk;
+static long tx_n;
+
+static double gauss(void)
+{
+    double u = (rand() + 1.0) / (RAND_MAX + 2.0), v = (rand() + 1.0) / (RAND_MAX + 2.0);
+    return sqrt(-2 * log(u)) * cos(2 * PI * v);
+}
+
+// Send audio frequency hz for ms milliseconds of the sender's clock.
+static void tone(double hz, double ms)
+{
+    tx_t += ms / 1000.0 * (1.0 + clk);
+    for (; tx_n < (long)(tx_t * FS); tx_n++) {
+        phase += 2 * PI * (CENTRE + hz - 1900.0 + tune_err) / FS;
+        float re = (float)(cos(phase) + noise_sd * gauss());
+        float im = (float)(sin(phase) + noise_sd * gauss());
+        sstv_feed(&s, &re, &im, 1, on_line, on_ev, 0);
+    }
+}
+
+// The picture: colour bars that change every 40 pixels and 64 lines.
+static void colour(int x, int y, int rgb[3])
+{
+    int k = (x / 40 + y / 64) % 8;
+    rgb[0] = k & 1 ? 230 : 30;
+    rgb[1] = k & 2 ? 230 : 30;
+    rgb[2] = k & 4 ? 230 : 30;
+}
+
+static void scan_tx(const int *v, double ms)
+{
+    for (int x = 0; x < SSTV_W; x++) tone(1500 + v[x] * 800.0 / 255.0, ms / SSTV_W);
+}
+
+static void vis_tx(int code)
+{
+    tone(1900, 300); tone(1200, 10); tone(1900, 300); tone(1200, 30);
+    int ones = 0;
+    for (int i = 0; i < 7; i++) { int b = code >> i & 1; ones += b; tone(b ? 1100 : 1300, 30); }
+    tone(ones & 1 ? 1100 : 1300, 30);
+    tone(1200, 30);
+}
+
+static void picture_tx(int mode)
+{
+    const sstv_modedef_t *m = &sstv_modes[mode];
+    vis_tx(m->vis);
+    if (mode == SSTV_S1 || mode == SSTV_S2) tone(1200, 9);
+    for (int y = 0; y < m->lines; y++) {
+        int r[SSTV_W], g[SSTV_W], b[SSTV_W], yy[SSTV_W], c[SSTV_W];
+        for (int x = 0; x < SSTV_W; x++) {
+            int v[3];
+            colour(x, y, v);
+            r[x] = v[0]; g[x] = v[1]; b[x] = v[2];
+            double Y = 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
+            yy[x] = (int)(Y + 0.5);
+            double cv = y & 1 ? 128 + (v[2] - Y) / 1.772 : 128 + (v[0] - Y) / 1.402;
+            c[x] = (int)(cv + 0.5);
+        }
+        if (mode == SSTV_M1 || mode == SSTV_M2) {
+            tone(1200, 4.862); tone(1500, 0.572);
+            scan_tx(g, m->scan_ms); tone(1500, 0.572);
+            scan_tx(b, m->scan_ms); tone(1500, 0.572);
+            scan_tx(r, m->scan_ms); tone(1500, 0.572);
+        } else if (mode == SSTV_S1 || mode == SSTV_S2) {
+            tone(1500, 1.5); scan_tx(g, m->scan_ms);
+            tone(1500, 1.5); scan_tx(b, m->scan_ms);
+            tone(1200, 9); tone(1500, 1.5); scan_tx(r, m->scan_ms);
+        } else {
+            tone(1200, 9); tone(1500, 3); scan_tx(yy, 88);
+            tone(y & 1 ? 2300 : 1500, 4.5); tone(1900, 1.5); scan_tx(c, 44);
+        }
+    }
+    tone(1900, 100);
+}
+
+// Mean absolute error over the inside of the colour blocks.
+static double error(int lines)
+{
+    double sum = 0;
+    long n = 0;
+    for (int y = 4; y < lines; y++) {
+        if (y % 64 < 2 || y % 64 > 61) continue;
+        for (int x = 0; x < SSTV_W; x++) {
+            if (x % 40 < 6 || x % 40 > 33) continue;
+            int v[3];
+            colour(x, y, v);
+            for (int c = 0; c < 3; c++, n++) sum += abs(got[y][3 * x + c] - v[c]);
+        }
+    }
+    return sum / n;
+}
+
+static void run(int mode, double nsd, double off, double ppm)
+{
+    CHECK(sstv_init(&s, (int)FS, (float)CENTRE));
+    memset(got, 0, sizeof got);
+    got_lines = started = done = 0;
+    phase = tx_t = 0;
+    tx_n = 0;
+    noise_sd = nsd;
+    tune_err = off;
+    clk = ppm * 1e-6;
+    tone(1900, 200);
+    picture_tx(mode);
+    double e = error(sstv_modes[mode].lines);
+    printf("%-10s noise %.2f off %+4.0f Hz clock %+4.0f ppm: started %d, lines %d, done %d, error %.1f\n",
+           sstv_modes[mode].name, nsd, off, ppm, started - 1, got_lines, done, e);
+    CHECK(started == mode + 1);
+    CHECK(done);
+    CHECK(got_lines == sstv_modes[mode].lines);
+    CHECK(e < (nsd > 0.05 ? 25 : 12));
+}
+
+int main(void)
+{
+    for (int m = 0; m < SSTV_NMODES; m++) {
+        run(m, 0.0, 0, 0);
+        run(m, 0.2, 80, 200);
+        run(m, 0.2, -80, -200);
+    }
+    // noise alone starts nothing
+    CHECK(sstv_init(&s, (int)FS, (float)CENTRE));
+    started = 0;
+    for (long i = 0; i < (long)FS * 60; i++) {
+        float re = (float)gauss(), im = (float)gauss();
+        sstv_feed(&s, &re, &im, 1, on_line, on_ev, 0);
+    }
+    CHECK(!started);
+    printf(fails ? "%d FAILED\n" : "all passed\n", fails);
+    return fails != 0;
+}

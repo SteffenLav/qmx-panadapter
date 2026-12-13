@@ -8,6 +8,7 @@
 #include "psk31_mode.h"
 #include "wefax_mode.h"
 #include "navtex_mode.h"
+#include "sstv_mode.h"
 
 // The feature setting. Default off: no drawer door.
 bool olivia_mode_enabled(void);
@@ -31,10 +32,11 @@ uint32_t olivia_mode_dial_hz(uint32_t band_hz, int region);
 
 // Which variant the RTTY page runs.
 typedef enum { RTTY_VAR_RTTY, RTTY_VAR_PSK31, RTTY_VAR_OLIVIA, RTTY_VAR_WEFAX,
-               RTTY_VAR_NAVTEX } rtty_variant_t;
+               RTTY_VAR_NAVTEX, RTTY_VAR_SSTV } rtty_variant_t;
 static inline rtty_variant_t rtty_variant(void)
 {
     if (wefax_mode_active()) return RTTY_VAR_WEFAX;
+    if (sstv_mode_active()) return RTTY_VAR_SSTV;
     if (navtex_mode_active()) return RTTY_VAR_NAVTEX;
     if (psk31_mode_active()) return RTTY_VAR_PSK31;
     if (olivia_mode_active()) return RTTY_VAR_OLIVIA;

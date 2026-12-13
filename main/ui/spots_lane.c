@@ -415,7 +415,8 @@ static void repaint(void)
                 s_w->buf[keep++] = s_w->buf[i];
         n = keep;
         /* NavTex and WeFax are not ham bands: no spot belongs there. */
-        if (rtty_variant() == RTTY_VAR_NAVTEX || rtty_variant() == RTTY_VAR_WEFAX) n = 0;
+        if (rtty_variant() == RTTY_VAR_NAVTEX || rtty_variant() == RTTY_VAR_WEFAX ||
+            rtty_variant() == RTTY_VAR_SSTV) n = 0;
     }
 
     hide_all();

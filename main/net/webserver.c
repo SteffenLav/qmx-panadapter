@@ -101,6 +101,8 @@
 #include "feat/psk31_mode.h"  // F06
 #include "feat/olivia_mode.h"
 #include "feat/wefax_rx.h" // F08
+#include "feat/sstv_mode.h"
+#include "feat/sstv_rx.h"
 #include "rtty_qso.h"          // /api/cmd "rtty_word" - R030 tap-to-fill
 #include "cw_callsign.h"       // cw_call_structure_ok() for rtty_word
 #include "ui/rtty_screen_view.h" // /api/cmd "rtty" tune_hz - the Tab5 tap, shared
@@ -4799,6 +4801,21 @@ static esp_err_t cmd_handler(httpd_req_t *req)
                  wefax_mode_enabled() ? "true" : "false", wefax_mode_active() ? "true" : "false",
                  wefax_mode_station(), wefax_rx_rows(), wefax_rx_receiving() ? "true" : "false",
                  (double)wefax_rx_level(), name);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, body);
+        return ESP_OK;
+    } else if (action && strcmp(action, "sstv") == 0) {
+        /* F11: {"action":"sstv","on":true} puts the MODE: SSTV button in the
+         * drawer (saved in NVS). Every call reports. */
+        cJSON *j = cJSON_GetObjectItem(root, "on");
+        if (cJSON_IsBool(j)) sstv_mode_set_enabled(cJSON_IsTrue(j));
+        cJSON_Delete(root);
+        const char *mode = sstv_rx_mode();
+        char body[160];
+        snprintf(body, sizeof(body), "{\"ok\":true,\"on\":%s,\"active\":%s,\"mode\":\"%s\","
+                 "\"rows\":%d,\"level\":%.2f}",
+                 sstv_mode_enabled() ? "true" : "false", sstv_mode_active() ? "true" : "false",
+                 mode ? mode : "", sstv_rx_rows(), (double)sstv_rx_level());
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, body);
         return ESP_OK;

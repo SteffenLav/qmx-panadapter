@@ -379,6 +379,7 @@ static void iq_record(const float *re, const float *im, int n, float fs_hz)
 
 #include "feat/wefax_mode.h"
 #include "feat/wefax_rx.h"
+#include "feat/sstv_rx.h"
 
 /* F06: the PSK31 decoder in the RTTY decoder's place. Audio task only. */
 static EXT_RAM_BSS_ATTR psk31_t s_psk;
@@ -558,6 +559,13 @@ void rtty_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_
         s_running = false;
         iq_record(re, im, n, fs_hz);
         wefax_rx_feed(re, im, n, fs_hz, (float)(WEFAX_AUDIO_HZ - nco_hz));
+        return;
+    }
+    if (sstv_mode_active()) {           /* F11: pictures, no text decoder */
+        s_have_seq = seq;
+        s_running = false;
+        iq_record(re, im, n, fs_hz);
+        sstv_rx_feed(re, im, n, fs_hz, nco_hz);
         return;
     }
     if (navtex_mode_active()) {
