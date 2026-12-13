@@ -1,0 +1,230 @@
+// F10: see wefax_view.h.
+#include "wefax_view.h"
+#include <stdio.h>
+#include <string.h>
+#include "cat/cat.h"
+#include "cw_screen_view.h"      // CW_PANE_W
+#include "esp_heap_caps.h"
+#include "feat/wefax_mode.h"
+#include "feat/wefax_rx.h"
+#include "ui.h"
+
+#define PANE    CW_PANE_W
+#define PIC_X   (PANE + 20)
+#define SAVED   32
+
+static lv_obj_t *s_root, *s_canvas, *s_status, *s_bar, *s_lbl_station, *s_lbl_saved, *s_lbl_slant;
+static lv_timer_t *s_timer;
+static uint16_t *s_fb;                  // RGB565, WEFAX_W x s_h
+static uint8_t *s_load;                 // a saved picture being shown
+static int s_h, s_drawn, s_browse = -1;
+static uint32_t s_gen, s_dial_before;
+static EXT_RAM_BSS_ATTR char s_names[SAVED][40];
+
+static void tune(uint32_t hz)
+{
+    if (!hz) return;
+    ui_note_frequency_jump();
+    cat_set_frequency_forced(hz);
+    ui_update_frequency(hz);
+}
+
+static void draw_row(int y, const uint8_t *g)
+{
+    if (y >= s_h) return;
+    uint16_t *p = s_fb + (size_t)y * WEFAX_W;
+    for (int x = 0; x < WEFAX_W; x++) {
+        unsigned v = g ? g[x] : 0;
+        p[x] = (uint16_t)(((v >> 3) << 11) | ((v >> 2) << 5) | (v >> 3));
+    }
+}
+
+static void invalidate_rows(int from, int to)
+{
+    lv_area_t a;
+    lv_obj_get_coords(s_canvas, &a);
+    int top = a.y1;
+    a.y1 = top + from;
+    a.y2 = top + to - 1;
+    lv_obj_invalidate_area(s_canvas, &a);
+}
+
+static void redraw(void)
+{
+    memset(s_fb, 0, (size_t)WEFAX_W * s_h * 2);
+    s_drawn = 0;
+    lv_obj_invalidate(s_canvas);
+}
+
+static void save_now(void)
+{
+    char name[40], msg[64];
+    if (wefax_rx_save(name, sizeof name)) snprintf(msg, sizeof msg, "Saved %s", name);
+    else snprintf(msg, sizeof msg, "Not saved (no card or no picture)");
+    ui_toast(msg);
+}
+
+static void timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    if (wefax_rx_take_save()) save_now();
+    lv_obj_set_width(s_bar, 1 + (int)(wefax_rx_level() * 189));
+    char b[64];
+    if (s_browse >= 0) return;          // showing a saved picture
+    if (wefax_rx_gen() != s_gen) { s_gen = wefax_rx_gen(); redraw(); }
+    int rows = wefax_rx_rows(), from = s_drawn;
+    for (; s_drawn < rows; s_drawn++) draw_row(s_drawn, wefax_rx_row(s_drawn));
+    if (s_drawn > from) invalidate_rows(from, s_drawn);
+    snprintf(b, sizeof b, "%s  line %d", wefax_rx_receiving() ? "Receiving" : "Listening", rows * 2);
+    if (strcmp(lv_label_get_text(s_status), b)) lv_label_set_text(s_status, b);
+}
+
+static void labels(void)
+{
+    char b[48];
+    snprintf(b, sizeof b, "Station: %s", wefax_stations[wefax_mode_station()].name);
+    lv_label_set_text(s_lbl_station, b);
+    snprintf(b, sizeof b, "Slant %+d ppm", wefax_rx_slant_ppm());
+    lv_label_set_text(s_lbl_slant, b);
+    lv_label_set_text(s_lbl_saved, s_browse >= 0 ? "Older" : "Saved pictures");
+}
+
+static void live(void)
+{
+    if (s_browse < 0) return;
+    s_browse = -1;
+    redraw();
+}
+
+static void station_cb(lv_event_t *e)
+{
+    (void)e;
+    wefax_mode_set_station((wefax_mode_station() + 1) % wefax_nstations);
+    tune(wefax_mode_dial_hz());
+    live();
+    wefax_rx_new();
+    labels();
+}
+
+static void edge_cb(lv_event_t *e)
+{
+    live();
+    wefax_rx_shift((int)(intptr_t)lv_event_get_user_data(e));
+    labels();
+}
+
+static void slant_cb(lv_event_t *e)
+{
+    wefax_rx_slant((int)(intptr_t)lv_event_get_user_data(e));
+    labels();
+}
+
+static void new_cb(lv_event_t *e) { (void)e; live(); wefax_rx_new(); labels(); }
+static void save_cb(lv_event_t *e) { (void)e; save_now(); }
+
+// Each press shows the next older picture; after the oldest, the live one.
+static void saved_cb(lv_event_t *e)
+{
+    (void)e;
+    int n = wefax_rx_list(s_names, SAVED);
+    if (!s_load) s_load = heap_caps_malloc(WEFAX_W * WEFAX_ROWS, MALLOC_CAP_SPIRAM);
+    int rows = 0;
+    if (s_browse + 1 >= n || !s_load || !wefax_rx_load(s_names[s_browse + 1], s_load, &rows)) {
+        if (s_browse < 0) ui_toast("No saved pictures");
+        live();
+    } else {
+        s_browse++;
+        redraw();
+        for (int y = 0; y < rows; y++) draw_row(y, s_load + y * WEFAX_W);
+        lv_label_set_text(s_status, s_names[s_browse] + 6);    // without "WEFAX_"
+    }
+    labels();
+}
+
+static lv_obj_t *button(int x, int y, int w, const char *text, uint32_t col, lv_event_cb_t cb, int ud)
+{
+    lv_obj_t *b = lv_button_create(s_root);
+    lv_obj_set_pos(b, x, y);
+    lv_obj_set_size(b, w, 62);
+    lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)(intptr_t)ud);
+    lv_obj_t *l = lv_label_create(b);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
+    lv_label_set_text(l, text);
+    lv_obj_center(l);
+    return l;
+}
+
+static lv_obj_t *label(int x, int y, const lv_font_t *f, uint32_t col, const char *text)
+{
+    lv_obj_t *l = lv_label_create(s_root);
+    lv_obj_set_pos(l, x, y);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
+    lv_label_set_text(l, text);
+    return l;
+}
+
+static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, uint32_t col)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_style_bg_color(o, lv_color_hex(col), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    return o;
+}
+
+static bool build(lv_obj_t *parent, int w, int h)
+{
+    s_h = h - 4 < WEFAX_ROWS ? h - 4 : WEFAX_ROWS;
+    s_fb = heap_caps_calloc((size_t)WEFAX_W * s_h, 2, MALLOC_CAP_SPIRAM);
+    if (!s_fb) return false;
+
+    s_root = box(parent, 0, 0, w, h, 0x0a0e12);
+    lv_obj_add_flag(s_root, LV_OBJ_FLAG_CLICKABLE);      // eats taps: no tune underneath
+    lv_obj_clear_flag(s_root, LV_OBJ_FLAG_SCROLLABLE);
+
+    label(8, 8, &lv_font_montserrat_32, 0xE682E6, "MODE: WEFAX");
+    label(10, 72, &lv_font_montserrat_24, 0xE1E1E1, "Signal");
+    box(s_root, 110, 76, 190, 20, 0x1e2630);
+    s_bar = box(s_root, 110, 76, 1, 20, 0x3cc85a);
+    s_status = label(10, 112, &lv_font_montserrat_24, 0xE1E1E1, "Listening");
+
+    s_lbl_station = button(10, 154, 290, "", 0x1e3250, station_cb, 0);
+    button(10, 224, 140, "< Edge", 0x282c32, edge_cb, 8);
+    button(160, 224, 140, "Edge >", 0x282c32, edge_cb, -8);
+    button(10, 294, 140, "Slant -", 0x282c32, slant_cb, -25);
+    button(160, 294, 140, "Slant +", 0x282c32, slant_cb, 25);
+    button(10, 364, 290, "New picture", 0x235a37, new_cb, 0);
+    button(10, 434, 290, "Save to card", 0x235a37, save_cb, 0);
+    s_lbl_saved = button(10, 504, 290, "", 0x282c32, saved_cb, 0);
+    s_lbl_slant = label(10, 576, &lv_font_montserrat_20, 0x8090a0, "");
+
+    s_canvas = lv_canvas_create(s_root);
+    lv_canvas_set_buffer(s_canvas, s_fb, WEFAX_W, s_h, LV_COLOR_FORMAT_RGB565);
+    lv_obj_set_pos(s_canvas, PIC_X, 2);
+    s_timer = lv_timer_create(timer_cb, 500, NULL);
+    return true;
+}
+
+void wefax_view_set(lv_obj_t *parent, int w, int h, bool on)
+{
+    bool shown = s_root && !lv_obj_has_flag(s_root, LV_OBJ_FLAG_HIDDEN);
+    if (on == shown) return;
+    if (on) {
+        if (!s_root && !build(parent, w, h)) { ui_toast("No memory for WeFax"); return; }
+        lv_obj_clear_flag(s_root, LV_OBJ_FLAG_HIDDEN);
+        lv_timer_resume(s_timer);
+        s_browse = -1;
+        s_gen = wefax_rx_gen() - 1;          // redraw what is there
+        s_dial_before = cat_get_frequency();
+        tune(wefax_mode_dial_hz());
+        labels();
+    } else {
+        lv_obj_add_flag(s_root, LV_OBJ_FLAG_HIDDEN);
+        lv_timer_pause(s_timer);
+        tune(s_dial_before);
+    }
+}

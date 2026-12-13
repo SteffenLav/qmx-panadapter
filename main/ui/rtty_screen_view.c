@@ -10,6 +10,7 @@
 #include "rtty_screen_view.h"
 #include "feat/psk31_mode.h"
 #include "feat/olivia_mode.h"
+#include "wefax_view.h"
 #include "cw_screen_view.h"   /* CW_PANE_W - the shared left-pane width */
 #include "ui_theme.h"
 #include "ui.h"
@@ -845,6 +846,12 @@ static void apply_variant(void)
     s_tx_style = -1;
 }
 
+/* F10: WeFax draws its own panel over this page. */
+static void wefax_panel(bool shown)
+{
+    wefax_view_set(s_container, MID_W, MID_H, shown && s_var == RTTY_VAR_WEFAX);
+}
+
 void rtty_screen_view_variant_changed(void)
 {
     if (!s_container) return;
@@ -858,6 +865,7 @@ void rtty_screen_view_variant_changed(void)
     rtty_rx_reload();
     apply_variant();
     refresh_buttons();
+    if (s_shown) wefax_panel(true);
 }
 
 static void set_bar(lv_obj_t *bar, float frac)
@@ -873,6 +881,7 @@ static void timer_cb(lv_timer_t *t)
     if (!s_shown) return;
     /* The web toggle can switch a variant off under the page. */
     if (rtty_variant() != s_var) rtty_screen_view_variant_changed();
+    if (s_var == RTTY_VAR_WEFAX) return;
 
     /* The station being worked, changed on the web page: take it, and drop
      * the box (its row/column are only known for a tap here). */
@@ -1037,6 +1046,7 @@ int rtty_screen_view_mark_offset_hz(void)
 {
     rtty_rx_status_t st;
     rtty_rx_status(&st);
+    if (rtty_variant() == RTTY_VAR_WEFAX) return WEFAX_AUDIO_HZ;
     int c = st.cfg.offset_hz + (st.afc_held ? (int)lroundf(st.afc_hz) : 0);
     int h = s_var != RTTY_VAR_RTTY ? 0 : (int)lroundf(st.cfg.shift_hz / 2.0f);
     return st.cfg.reverse ? c - h : c + h;
@@ -1249,6 +1259,7 @@ void rtty_screen_view_show(void)
      * container is built after the spectrum/waterfall in ui_init(), so it
      * already sits above them, and below the strips ui_init() raises last. */
     s_shown = true;
+    wefax_panel(true);
 }
 
 void rtty_screen_view_hide(void)
@@ -1260,6 +1271,7 @@ void rtty_screen_view_hide(void)
     rtty_tx_stop();
     type_close(false);
     rtty_log_modal_close();   /* R030; the contest dialog saves as it closes */
+    wefax_panel(false);
     lv_obj_add_flag(s_container, LV_OBJ_FLAG_HIDDEN);
     s_shown = false;
     rtty_rx_cfg_t c;

@@ -377,6 +377,9 @@ static void iq_record(const float *re, const float *im, int n, float fs_hz)
     if (k >= s_iq_cap) { s_iq_run = false; s_pend_iqdone = true; }
 }
 
+#include "feat/wefax_mode.h"
+#include "feat/wefax_rx.h"
+
 /* F06: the PSK31 decoder in the RTTY decoder's place. Audio task only. */
 static EXT_RAM_BSS_ATTR psk31_t s_psk;
 static void psk31_char(char c, void *user)
@@ -503,6 +506,13 @@ void rtty_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_
     if (psk31_mode_active()) {
         s_have_seq = seq;
         psk31_path(re, im, n, fs_hz, nco_hz, seq);
+        return;
+    }
+    if (wefax_mode_active()) {          /* F10: pictures, no text decoder */
+        s_have_seq = seq;
+        s_running = false;
+        iq_record(re, im, n, fs_hz);
+        wefax_rx_feed(re, im, n, fs_hz, (float)(WEFAX_AUDIO_HZ - nco_hz));
         return;
     }
     if (olivia_mode_active()) {

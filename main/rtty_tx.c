@@ -365,6 +365,10 @@ static esp_err_t start_over(char *err, size_t err_len)
 esp_err_t rtty_tx_send(const char *text, bool end, char *err, size_t err_len)
 {
     if (!text) text = "";
+    if (rtty_variant() == RTTY_VAR_WEFAX) {      /* F10: receive only */
+        snprintf(err, err_len, "no transmit in WeFax");
+        return ESP_ERR_INVALID_STATE;
+    }
     /* F07: every send comes through here - the page, its macros and the web.
      * PSK31 and Olivia
      * have their own modulators and keying task. */

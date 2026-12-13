@@ -99,7 +99,8 @@
 #include "rtty_tx.h"           // /api/cmd "rtty_send" / "rtty_stop" - R010, keys the radio
 #include "rtty_log.h"          // /api/cmd "rtty_log" / "rtty_contest" - R030
 #include "feat/psk31_mode.h"  // F06
-#include "feat/olivia_mode.h" // F08
+#include "feat/olivia_mode.h"
+#include "feat/wefax_rx.h" // F08
 #include "rtty_qso.h"          // /api/cmd "rtty_word" - R030 tap-to-fill
 #include "cw_callsign.h"       // cw_call_structure_ok() for rtty_word
 #include "ui/rtty_screen_view.h" // /api/cmd "rtty" tune_hz - the Tab5 tap, shared
@@ -4780,6 +4781,26 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, buf);
         cJSON_Delete(root);
+        return ESP_OK;
+    } else if (action && strcmp(action, "wefax") == 0) {
+        /* F10: {"action":"wefax","on":true} puts the MODE: WEFAX button in the
+         * drawer (saved in NVS). "station":n, "new":true, "save":true act on
+         * the picture; every call reports. */
+        cJSON *j = cJSON_GetObjectItem(root, "on");
+        if (cJSON_IsBool(j)) wefax_mode_set_enabled(cJSON_IsTrue(j));
+        if (cJSON_IsNumber(j = cJSON_GetObjectItem(root, "station"))) wefax_mode_set_station(j->valueint);
+        if (cJSON_IsTrue(cJSON_GetObjectItem(root, "new"))) wefax_rx_new();
+        char name[40] = "";
+        if (cJSON_IsTrue(cJSON_GetObjectItem(root, "save"))) wefax_rx_save(name, sizeof name);
+        cJSON_Delete(root);
+        char body[192];
+        snprintf(body, sizeof(body), "{\"ok\":true,\"on\":%s,\"active\":%s,\"station\":%d,\"rows\":%d,"
+                 "\"receiving\":%s,\"level\":%.2f,\"saved\":\"%s\"}",
+                 wefax_mode_enabled() ? "true" : "false", wefax_mode_active() ? "true" : "false",
+                 wefax_mode_station(), wefax_rx_rows(), wefax_rx_receiving() ? "true" : "false",
+                 (double)wefax_rx_level(), name);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, body);
         return ESP_OK;
     } else if (action && strcmp(action, "olivia") == 0) {
         /* F08: {"action":"olivia","on":true} puts the MODE: OLIVIA button in

@@ -512,6 +512,7 @@ uint32_t ui_band_change_target_hz(uint32_t center_hz, uint32_t recalled_hz)
         uint32_t f = psk31_mode_dial_hz(center_hz);
         return f ? f : recalled_hz;
     }
+    if (wefax_mode_active()) return wefax_mode_dial_hz();   /* F10: a station, not a band */
     if (olivia_mode_active()) {
         uint8_t set;
         char grid[8];
@@ -23215,6 +23216,7 @@ static void left_drawer_btn_cb(lv_event_t *e)
             if (here) rtty_band_dial_store(s_last_qmx_freq_hz);
             psk31_mode_select(sub == RTTY_VAR_PSK31);
             olivia_mode_select(sub == RTTY_VAR_OLIVIA);
+            wefax_mode_select(sub == RTTY_VAR_WEFAX);
             if (here) {
                 rtty_screen_view_variant_changed();
                 uint32_t c = band_list_centre_hz(s_last_qmx_freq_hz);
@@ -23284,13 +23286,14 @@ static lv_obj_t *left_drawer_add_btn(lv_obj_t *parent, int y, const char *txt,
 /* Door order is the operator's: MODE: RTTY directly under MODE: CW
  * (2026-11-12). Named indices, so the CW gate in left_drawer_layout() and the
  * build below cannot drift apart when a door moves. */
-enum { LD_I_PAN, LD_I_CW, LD_I_RTTY, LD_I_PSK31, LD_I_OLIVIA, LD_I_FT8, LD_I_FT4, LD_I_JS8, LD_I_WSPR, LD_N };
+enum { LD_I_PAN, LD_I_CW, LD_I_RTTY, LD_I_PSK31, LD_I_OLIVIA, LD_I_WEFAX, LD_I_FT8, LD_I_FT4, LD_I_JS8, LD_I_WSPR, LD_N };
 static const char *LD_LABELS[LD_N] = {
     [LD_I_PAN]  = "PANADAPTER",
     [LD_I_CW]   = "MODE: CW",
     [LD_I_RTTY] = "MODE: RTTY",
     [LD_I_PSK31] = "MODE: PSK31",
     [LD_I_OLIVIA] = "MODE: OLIVIA",
+    [LD_I_WEFAX] = "MODE: WEFAX",
     [LD_I_FT8]  = "MODE: FT8",
     [LD_I_FT4]  = "MODE: FT4",
     [LD_I_JS8]  = "MODE: JS8",
@@ -23324,28 +23327,37 @@ static void left_drawer_layout(void)
          * finished page and always has a door. */
         show[i] = (i == LD_I_CW) ? settings_get_cw_page_en()
                 : (i == LD_I_PSK31) ? psk31_mode_enabled()
-                : (i == LD_I_OLIVIA) ? olivia_mode_enabled() : true;
+                : (i == LD_I_OLIVIA) ? olivia_mode_enabled()
+                : (i == LD_I_WEFAX) ? wefax_mode_enabled() : true;
         if (show[i]) n_show++;
     }
 
-    /* Seven doors at 104 px are 800 px on a 720 px screen. The height gives
-     * way, not the 48 pt label: (720 - 2*16 - 6*12) / 7 = 88 px, still well
-     * above the 72 px a 48 pt line was measured to need. Six doors keep 104. */
+    /* Up to eight doors stand in one column; the height gives way before the
+     * 48 pt label does (8 doors are 75 px, a 48 pt line needs 72). From nine
+     * on there are two columns, filled left one first. */
+    const int cols = n_show > 8 ? 2 : 1;
+    const int rows = (n_show + cols - 1) / cols;
     int btn_h = LD_BTN_H;
-    if (n_show > 0) {
-        int fit = (DISPLAY_V_RES - 2 * LD_PAD - (n_show - 1) * LD_BTN_GAP) / n_show;
+    if (rows > 0) {
+        int fit = (DISPLAY_V_RES - 2 * LD_PAD - (rows - 1) * LD_BTN_GAP) / rows;
         if (fit < btn_h) btn_h = fit;
     }
-    const int stack_h = n_show * btn_h + (n_show - 1) * LD_BTN_GAP;
-    int y = (DISPLAY_V_RES - stack_h) / 2 - LD_PAD;
-    if (y < 0) y = 0;
-    for (int i = 0; i < n_all; i++) {
+    const int stack_h = rows * btn_h + (rows - 1) * LD_BTN_GAP;
+    int y0 = (DISPLAY_V_RES - stack_h) / 2 - LD_PAD;
+    if (y0 < 0) y0 = 0;
+    s_ld_w = cols * s_ld_btn_w + (cols - 1) * LD_BTN_GAP + 2 * LD_MARGIN_X;
+    if (s_left_drawer) {
+        lv_obj_set_width(s_left_drawer, s_ld_w);
+        if (!s_left_drawer_open) lv_obj_set_x(s_left_drawer, -s_ld_w);
+    }
+    for (int i = 0, k = 0; i < n_all; i++) {
         if (!s_ld_btn[i]) continue;
         if (!show[i]) { lv_obj_add_flag(s_ld_btn[i], LV_OBJ_FLAG_HIDDEN); continue; }
         lv_obj_clear_flag(s_ld_btn[i], LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_height(s_ld_btn[i], btn_h);
-        lv_obj_set_y(s_ld_btn[i], y);
-        y += btn_h + LD_BTN_GAP;
+        lv_obj_set_pos(s_ld_btn[i], LD_MARGIN_X - LD_PAD + (k / rows) * (s_ld_btn_w + LD_BTN_GAP),
+                       y0 + (k % rows) * (btn_h + LD_BTN_GAP));
+        k++;
     }
 }
 
@@ -23437,6 +23449,8 @@ static void left_drawer_build(void)
      * on the glass, but it is a hand-copied colour in a block whose own
      * comment says the colours are read out of the code - which is how the
      * other three would have drifted too. */
+    s_ld_btn[LD_I_WEFAX] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_WEFAX], UI_COLOR_MODE_RTTY_TEXT,
+                        LD_DEST(UI_MODE_RTTY, 3));
     s_ld_btn[LD_I_FT8] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_FT8], UI_COLOR_ACCENT_GOLD,
                         LD_DEST(UI_MODE_FT8, FT8_OP_MODE_FT8));
     s_ld_btn[LD_I_FT4] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_FT4], FT4_ACCENT_HEX,
