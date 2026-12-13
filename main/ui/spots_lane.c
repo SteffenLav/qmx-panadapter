@@ -1,6 +1,7 @@
 // Spots lane rendering. Contract and layout rationale in spots_lane.h.
 
 #include "spots_lane.h"
+#include "feat/olivia_mode.h"   /* rtty_variant */
 #include "ui.h"
 #include "ui_mode.h"
 #include "ui_theme.h"
@@ -413,6 +414,8 @@ static void repaint(void)
             if (s_w->buf[i].rtty)
                 s_w->buf[keep++] = s_w->buf[i];
         n = keep;
+        /* NavTex and WeFax are not ham bands: no spot belongs there. */
+        if (rtty_variant() == RTTY_VAR_NAVTEX || rtty_variant() == RTTY_VAR_WEFAX) n = 0;
     }
 
     hide_all();
