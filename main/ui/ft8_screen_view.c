@@ -2652,7 +2652,7 @@ static void t_clock_cb(lv_timer_t *t)
     }
 
     if (s_lbl_counts) {
-        char last[8] = "--";
+        char last[12] = "--";
         const int lp = ft8_screen_get_last_period();
         if (lp >= 0) snprintf(last, sizeof last, "%d", lp);
         /* No "(90 s)" here: the pane is 288 px and there is no room for a
