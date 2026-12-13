@@ -137,6 +137,7 @@ typedef struct {
     uint8_t  pend_n;
     uint8_t  kbd_prev[BT_KBD_MAX_SLOTS];   /* keys held, for edge detection */
     uint8_t  kbd_prev_n;
+    bool     kbd_typed;                    /* has produced a real key */
 } hid_link_t;
 
 /* In PSRAM: ~800 B, on a board where internal RAM is the scarce thing and this
@@ -811,7 +812,10 @@ static int hid_read_cb(uint16_t conn_handle, const struct ble_gatt_error *error,
 bool bt_hid_keyboard_active(void)
 {
     for (int i = 0; i < MAX_LINKS; i++)
-        if (s_link[i].used && s_link[i].kbd.valid) return true;
+        /* A mouse that also declares a keyboard counts only once it has
+         * typed - see usb_hid_keyboard_present() (issue 38). */
+        if (s_link[i].used && s_link[i].kbd.valid &&
+            (s_link[i].kbd_typed || !s_link[i].mouse.valid)) return true;
     return false;
 }
 
@@ -1071,6 +1075,7 @@ static void bt_kbd_handle(hid_link_t *L, const uint8_t *p, int plen)
         if (!hid_keycode_translate(u, mods, &ev)) continue;
         ESP_LOGI(TAG, "key: usage=0x%02x mods=0x%02x -> '%s'",
                  (unsigned)u, (unsigned)mods, ev.text);
+        L->kbd_typed = true;
         ui_kbd_feed(ev.text, ev.mods);
     }
 

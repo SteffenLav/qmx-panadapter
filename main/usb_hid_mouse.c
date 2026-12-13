@@ -57,6 +57,8 @@ typedef struct {
     hid_kbd_layout_t         k;          // valid => read fields from it
     uint8_t                  kprev[KBD_SLOTS];   // keys held, for edge detection
     uint8_t                  kprev_n;
+    uint8_t                  addr;       // USB device; one device, many interfaces
+    bool                     typed;      // this keyboard has produced a real key
 } usb_if_t;
 
 static usb_if_t s_if[MAX_IFACES];        // written by conn_task and the HID task;
@@ -70,10 +72,27 @@ static QueueHandle_t s_conn_q;
 // 2026-11-30, operator: "when i click it the vfo changes - but the pointer is
 // not visible"). The BLE side already clears only at link_count() == 0.
 static volatile int  s_mouse_count = 0;      // USB mouse interfaces up
-static volatile int  s_kbd_count = 0;        // USB keyboard interfaces up
 
 bool usb_hid_mouse_present(void) { return s_mouse_count > 0; }
-bool usb_hid_keyboard_present(void) { return s_kbd_count > 0; }
+static bool addr_has_mouse(uint8_t addr)
+{
+    for (int i = 0; i < MAX_IFACES; i++)
+        if (s_if[i].used && s_if[i].proto == HID_PROTOCOL_MOUSE && s_if[i].addr == addr)
+            return true;
+    return false;
+}
+
+/* Issue 38: many mice declare a keyboard interface for their macro buttons, and
+ * counting it hid the on-screen keyboard with no way to type. A keyboard on a
+ * device that is also a mouse counts only once it has typed. */
+bool usb_hid_keyboard_present(void)
+{
+    for (int i = 0; i < MAX_IFACES; i++)
+        if (s_if[i].used && s_if[i].proto == HID_PROTOCOL_KEYBOARD &&
+            (s_if[i].typed || !addr_has_mouse(s_if[i].addr)))
+            return true;
+    return false;
+}
 
 void usb_hid_mouse_get(int *x, int *y, uint8_t *buttons)
 {
@@ -187,6 +206,7 @@ static void kbd_report(usb_if_t *I, const uint8_t *data, size_t len)
         if (!hid_keycode_translate(u, mods, &ev)) continue;
         ESP_LOGI(TAG, "key: usage=0x%02x mods=0x%02x -> '%s'",
                  (unsigned)u, (unsigned)mods, ev.text);
+        I->typed = true;
         ui_kbd_feed(ev.text, ev.mods);
     }
     for (int k = 0; k < n; k++) I->kprev[k] = now[k];
@@ -198,8 +218,6 @@ static void if_release(usb_if_t *I)
     if (I->proto == HID_PROTOCOL_MOUSE) {
         if (s_mouse_count > 0) s_mouse_count--;
         if (s_mouse_count == 0) hid_cursor_set_present(HID_CURSOR_SRC_USB, false);
-    } else if (I->proto == HID_PROTOCOL_KEYBOARD && s_kbd_count > 0) {
-        s_kbd_count--;
     }
     I->used = false;
 }
@@ -252,6 +270,7 @@ static void dev_open(hid_host_device_handle_t hdl)
     usb_if_t *I = if_alloc(hdl);
     if (!I) { ESP_LOGW(TAG, "no free interface slot - ignored"); return; }
     I->proto = p.proto;
+    I->addr  = p.addr;
 
     const hid_host_device_config_t dc = { .callback = iface_cb, .callback_arg = NULL };
     esp_err_t e = hid_host_device_open(hdl, &dc);
@@ -304,7 +323,6 @@ static void dev_open(hid_host_device_handle_t hdl)
         hid_cursor_set_present(HID_CURSOR_SRC_USB, true);
         ESP_LOGI(TAG, "mouse ready");
     } else {
-        s_kbd_count++;
         ESP_LOGI(TAG, "keyboard ready");
     }
 }
