@@ -3212,6 +3212,7 @@ static lv_obj_t *s_bandplan_obj  = NULL;
 // fail, it starts a tune-to-dial gesture instead.
 #define BP_CATCH_PX 92
 static lv_obj_t *s_bp_catch      = NULL;
+static bool ui_ham_bands_off(void);   /* NavTex/WeFax, defined at the strip */
 static lv_obj_t *s_bp_seg[BANDPLAN_MAX_SEG];
 static lv_obj_t *s_bp_seg_lbl[BANDPLAN_MAX_SEG];
 static lv_obj_t *s_bp_span       = NULL;  // translucent block: the slice of the band currently visible on the spectrum/waterfall
@@ -6216,7 +6217,7 @@ static void rit_pill_sync(void)
 
     bool want_hidden = (ui_mode_get() == UI_MODE_FT8) || s_drawer_open ||
                        /* F10: WeFax covers this corner with its picture */
-                       (ui_mode_get() == UI_MODE_RTTY && rtty_variant() == RTTY_VAR_WEFAX) ||
+                       ui_ham_bands_off() ||   /* and NavTex: RIT does not reach I/Q */
                        reader_view_is_active() || help_triage_is_open() ||
                        any_modal_open();
 
@@ -7150,6 +7151,15 @@ static inline void bp_set_w(lv_obj_t *o, int16_t *cache, int w)
  * times out), nothing is applied and nothing is stored, so `valid` stays false
  * and the next poll paints. The gate can only ever skip a repaint that would
  * have been pixel-identical to the one already on screen. */
+/* NavTex and WeFax are receive-only services outside the ham bands: no band
+ * strip to drag and no band to change (operator, 2026-12-13). */
+static bool ui_ham_bands_off(void)
+{
+    if (ui_mode_get() != UI_MODE_RTTY) return false;
+    const rtty_variant_t v = rtty_variant();
+    return v == RTTY_VAR_NAVTEX || v == RTTY_VAR_WEFAX;
+}
+
 typedef struct {
     bool     valid;
     uint32_t freq_hz;
@@ -7168,6 +7178,7 @@ typedef struct {
      * under the left pane ("Phone? And where is CW?"). A 10 Hz dial move
      * repainted it correctly. */
     uint8_t  page;
+    uint8_t  bands_off;   /* NavTex/WeFax: a variant change on the same page */
 } bp_inputs_t;
 static bp_inputs_t s_bp_last_in;
 
@@ -7223,6 +7234,7 @@ static void update_bandplan_strip(uint32_t freq_hz)
                                           : ui_get_pan_offset_hz());
     in.dragging = s_bp_dragging;
     in.page     = (uint8_t)ui_mode_get();
+    in.bands_off = ui_ham_bands_off();
     compute_passband_edges_hz(&in.pb_lo_hz, &in.pb_hi_hz);
 
     if (s_bp_last_in.valid && bp_caches_valid &&
@@ -7231,7 +7243,7 @@ static void update_bandplan_strip(uint32_t freq_hz)
         return;
     }
     s_bp_last_in = in;
-    if (n <= 0 || n > BANDPLAN_MAX_SEG) {
+    if (in.bands_off || n <= 0 || n > BANDPLAN_MAX_SEG) {
         // Not inside a known amateur band. The strip used to vanish entirely;
         // Samuel W7STF asked for it to stay, and he is right - an empty row reads
         // as something broken, and the strip's presence is also what makes the
@@ -7254,7 +7266,8 @@ static void update_bandplan_strip(uint32_t freq_hz)
         lv_obj_clear_flag(s_bp_seg[0], LV_OBJ_FLAG_HIDDEN);
 
         lv_label_set_text(s_bp_seg_lbl[0],
-                          s_bp_dragging ? "" : "Out of band  -  drag to tune");
+                          in.bands_off ? "Ham bands de-activated"
+                          : s_bp_dragging ? "" : "Out of band  -  drag to tune");
         bp_set_x(s_bp_seg_lbl[0], &bp_lx[0], 0);
         bp_set_w(s_bp_seg_lbl[0], &bp_lw[0], W_BP);
         // Same rule the in-band labels follow: never while the strip is being
@@ -7270,7 +7283,9 @@ static void update_bandplan_strip(uint32_t freq_hz)
         // itself - see the OOB branch of touch_event_cb). It is the one thing
         // that makes this row worth its height out of band, and it is also what
         // makes the gesture discoverable at all.
-        if (s_bp_knob && !s_bp_dragging) {
+        if (in.bands_off) {
+            if (s_bp_knob) lv_obj_add_flag(s_bp_knob, LV_OBJ_FLAG_HIDDEN);
+        } else if (s_bp_knob && !s_bp_dragging) {
             bp_set_w(s_bp_knob, &bp_knobw, BP_OOB_KNOB_W_PX);
             bp_set_x(s_bp_knob, &bp_knobx, W_BP / 2 - BP_OOB_KNOB_W_PX / 2);
             lv_obj_clear_flag(s_bp_knob, LV_OBJ_FLAG_HIDDEN);
@@ -11316,6 +11331,12 @@ static void top_bar_apply_mode(void)
      * Band, Freq and Zoom stay live - it is a tuning page, like CW. */
     const bool bw_dead = (m == UI_MODE_RTTY);
 
+    /* NavTex and WeFax (2026-12-13): no ham band to pick. Freq stays, for the
+     * other SITOR-B channels and an unlisted station. WeFax also covers the
+     * spectrum with its picture, so there is nothing to zoom. */
+    const bool band_dead = ui_ham_bands_off();
+    const bool zoom_dead = band_dead && rtty_variant() == RTTY_VAR_WEFAX;
+
     /* Same order as the hit_zones[] table this indexes - Band, Mode, BW, Freq,
      * Zoom - so TOPBAR_ZONE_FREQ addresses the label and its zone together. */
     lv_obj_t *labels[N_TOPBAR_HIT_ZONES] = { s_band_label, s_mode_label, s_bw_label,
@@ -11325,6 +11346,8 @@ static void top_bar_apply_mode(void)
         bool live = !inert || (i == TOPBAR_ZONE_FREQ && freq_live);
         if (i == TOPBAR_ZONE_MODE && mode_dead) live = false;
         if (i == TOPBAR_ZONE_BW && bw_dead) live = false;
+        if (i == 0 && band_dead) live = false;   /* Band */
+        if (i == 4 && zoom_dead) live = false;   /* Zoom */
 
         /* The LABELS are clickable in their own right, with 90-110 px click
          * halos (ext_click_area, so they are hittable on glass) that between
@@ -15207,6 +15230,11 @@ static void touch_event_cb(lv_event_t *e)
 
     // p.x is screen-x; matches canvas-x because spectrum/waterfall are full-width at x=0.
     if (p.x < 0 || p.x >= DISPLAY_H_RES) return;
+
+    /* Every event of a touch on the strip, not only the press: a refused press
+     * alone lets PRESSING and RELEASED fall into the spectrum gesture code. */
+    if ((lv_event_get_target(e) == s_bandplan_obj || lv_event_get_target(e) == s_bp_catch)
+        && ui_ham_bands_off()) return;
 
     // Band-plan strip: self-contained drag-to-tune, fully separate from the
     // spectrum gesture code below - see s_touch_on_bandplan's comment.
