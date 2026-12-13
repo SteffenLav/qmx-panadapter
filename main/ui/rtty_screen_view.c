@@ -812,7 +812,7 @@ static void apply_variant(void)
     const bool nav = s_var == RTTY_VAR_NAVTEX;   /* F09: receive only */
     const bool one = psk || ol || nav;  /* no M/S tone pair, no Reverse */
     lv_label_set_text(s_title, psk ? "MODE: PSK31" : ol ? "MODE: OLIVIA"
-                               : nav ? "MODE: NAVTEX" : "MODE: RTTY");
+                               : nav ? "MODE:\nNAVTEX" : "MODE: RTTY");
     /* At 48 pt "MODE: PSK31" is 326 px and "MODE: OLIVIA" 350 px, in a 320 px
      * pane: tighten, not shrink. */
     lv_obj_set_style_text_letter_space(s_title, ol ? -3 : psk ? -1 : 0, 0);
@@ -823,8 +823,10 @@ static void apply_variant(void)
      * no level measurement and shows the copy bar alone. */
     lv_obj_t *c[10];
     for (int i = 0; i < 10; i++) c[i] = lv_obj_get_child(s_box, i);
-    /* F09: "MODE: NAVTEX" does not fit at 48 pt. The WeFax size. */
-    lv_obj_set_style_text_font(s_title, nav ? &lv_font_montserrat_32 : &lv_font_montserrat_48, 0);
+    /* F09: "MODE: NAVTEX" does not fit one line at 48 pt, so it takes two
+     * (operator, 12-13: the smaller font looked wrong). The bar box moves down;
+     * there is room, NavTex has no TX buttons. */
+    lv_obj_set_y(s_box, nav ? 124 : 70);
     const int bx = one ? 68 : 50;
     s_bar_w = one ? BAR_W - 14 : BAR_W;
     lv_label_set_text(c[0], psk ? "Sig" : "M");
@@ -854,7 +856,7 @@ static void apply_variant(void)
     set_hidden(s_btn_stop, nav);
     for (int i = 0; i < 5; i++) set_hidden(s_tx_btn[i], nav);
     set_hidden(s_lbl_afc, nav);
-    if (nav) lv_obj_set_pos(s_btn_clear, 10, 236);
+    if (nav) lv_obj_set_pos(s_btn_clear, 10, 244);
     s_shown_oliv = -1;
     s_tx_style = -1;
 }
