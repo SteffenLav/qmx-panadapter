@@ -140,25 +140,25 @@ bool cloudlog_upload_pending(cloudlog_upload_result_t *result)
     result->failed   = 0;
     result->error[0] = '\0';
 
-    qmx_settings_t cfg;
-    settings_load_all(&cfg);
+    SETTINGS_ON_HEAP(cfg);
+    settings_load_all(cfg);
 
-    if (!cfg.cloudlog_url[0] || !cfg.cloudlog_key[0]) {
+    if (!cfg->cloudlog_url[0] || !cfg->cloudlog_key[0]) {
         snprintf(result->error, sizeof(result->error), "Cloudlog is not set up yet");
         return false;
     }
 
-    if (!cloudlog_address_ok(cfg.cloudlog_url, result->error, sizeof(result->error))) {
+    if (!cloudlog_address_ok(cfg->cloudlog_url, result->error, sizeof(result->error))) {
         ESP_LOGW(TAG, "refusing upload: %s", result->error);
         return false;
     }
 
     int total = adif_log_count();
-    uint32_t start = cfg.cloudlog_uploaded_n;
+    uint32_t start = cfg->cloudlog_uploaded_n;
     if ((int)start >= total) return true;    // nothing pending
 
     char url[160];
-    cloudlog_api_url(cfg.cloudlog_url, "qso", url, sizeof url);
+    cloudlog_api_url(cfg->cloudlog_url, "qso", url, sizeof url);
 
     // PSRAM: this is well over the 16 KB threshold below which IDF forces an
     // allocation into scarce internal RAM (see the malloc audit in CLAUDE.md).
@@ -188,8 +188,8 @@ bool cloudlog_upload_pending(cloudlog_upload_result_t *result)
         if (batch_end == n) break;   // nothing readable
 
         char esc_key[128], esc_stn[24];
-        json_escape(cfg.cloudlog_key, esc_key, sizeof(esc_key));
-        json_escape(cfg.cloudlog_station[0] ? cfg.cloudlog_station : "1",
+        json_escape(cfg->cloudlog_key, esc_key, sizeof(esc_key));
+        json_escape(cfg->cloudlog_station[0] ? cfg->cloudlog_station : "1",
                     esc_stn, sizeof(esc_stn));
 
         int hdr = snprintf(body, CL_BODY_CAP,
@@ -230,7 +230,7 @@ bool cloudlog_upload_pending(cloudlog_upload_result_t *result)
                      (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
                      (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
             snprintf(result->error, sizeof(result->error),
-                     "could not reach %.32s: %.20s", cfg.cloudlog_url, esp_err_to_name(err));
+                     "could not reach %.32s: %.20s", cfg->cloudlog_url, esp_err_to_name(err));
             result->failed = 1;
             esp_http_client_cleanup(client);
             break;

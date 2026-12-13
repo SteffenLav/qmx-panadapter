@@ -2945,10 +2945,10 @@ void rx_audio_init(void)
 {
     if (s_task) return;  // already initialised
 
-    qmx_settings_t cfg;
-    settings_load_all(&cfg);
-    s_enabled = cfg.rx_audio_en;
-    s_volume  = cfg.rx_audio_vol;
+    SETTINGS_ON_HEAP(cfg);
+    settings_load_all(cfg);
+    s_enabled = cfg->rx_audio_en;
+    s_volume  = cfg->rx_audio_vol;
     rx_audio_apply_settings();   // gain ceiling, the three pan controls, binaural on/off
     // NOT net_quiet - that stays OTA-only (see net_quiet.h). Standing
     // feeds that should hold off while RX audio is on (SelfSpotter and
@@ -3200,8 +3200,8 @@ static void preopen_body(void)
     // codec open for the whole session; the task only writes when RX audio is
     // active. Gated on the persisted enable flag so units that never use RX
     // audio don't claim I2S/DMA at all (and there's zero risk to USB host).
-    qmx_settings_t cfg;
-    settings_load_all(&cfg);
+    SETTINGS_ON_HEAP(cfg);
+    settings_load_all(cfg);
     /* ⛔ THE WEB-RADIO PLAYER IS THE SECOND CONSUMER OF THIS OUTPUT, and it
      * cannot open the codec itself - by the time the operator taps a station
      * the USB host has the DMA RAM. So the player's flag has to be read HERE,
@@ -3211,11 +3211,11 @@ static void preopen_body(void)
      * rx_audio_en was at its default false, the codec was never opened, and
      * every station tap answered "The audio output is not open". The player
      * looked broken; the gate was one boot earlier. */
-    if (!cfg.rx_audio_en && !cfg.webradio_en) {
+    if (!cfg->rx_audio_en && !cfg->webradio_en) {
         ESP_LOGI(TAG, "preopen skipped (RX audio and web radio both disabled)");
         return;
     }
-    s_volume = cfg.rx_audio_vol;
+    s_volume = cfg->rx_audio_vol;
 
     // Same reasoning as the I2S channel below: claim the forward ring (96 KB PSRAM)
     // now, before WiFi/BLE/spots fragment internal RAM. See dsp.c.

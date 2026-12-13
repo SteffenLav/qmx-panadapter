@@ -1326,16 +1326,16 @@ void bt_hid_mouse_init(void)
 {
     if (s_started) return;
 
-    qmx_settings_t s;
-    settings_load_all(&s);
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
     // What the setting said when THIS session started, recorded before the
     // early return so it is captured whichever way the decision went. It is
     // the honest answer to "will the radio be on for the rest of this boot" -
     // s_started cannot answer that, because it stays false for the several
     // seconds NimBLE waits on the C6 link, and the drawer can be opened inside
     // that window (#270, Don N2VGU).
-    s_boot_en = s.bt_mouse_en;
-    if (!s.bt_mouse_en) {
+    s_boot_en = s->bt_mouse_en;
+    if (!s->bt_mouse_en) {
         ESP_LOGI(TAG, "BLE mouse disabled in settings - stack not started");
         return;
     }

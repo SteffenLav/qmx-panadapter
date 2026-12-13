@@ -118,11 +118,11 @@ bool ft8_robot_occupancy_ready(void)
 
 void ft8_robot_stand_down(const char *reason)
 {
-    qmx_settings_t qs;
-    settings_load_all(&qs);
-    if (!qs.ft8_filters.robot_en) return;        // already off - say nothing
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
+    if (!qs->ft8_filters.robot_en) return;        // already off - say nothing
 
-    ft8_filters_t f = qs.ft8_filters;
+    ft8_filters_t f = qs->ft8_filters;
     f.robot_en = false;
     settings_set_ft8_filters(&f);
     s_robot_qso = false;
@@ -136,9 +136,9 @@ void ft8_robot_stand_down(const char *reason)
 
 void ft8_robot_tick(int64_t slot_sec)
 {
-    qmx_settings_t qs;
-    settings_load_all(&qs);
-    const ft8_filters_t *f = &qs.ft8_filters;
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
+    const ft8_filters_t *f = &qs->ft8_filters;
 
     if (!f->robot_en) { s_robot_qso = false; return; }
 
@@ -173,7 +173,7 @@ void ft8_robot_tick(int64_t slot_sec)
     // Reached IDLE: any prior robot QSO has ended.
     s_robot_qso = false;
 
-    if (!qs.my_callsign[0] || !qs.my_grid[0]) return;  // can't TX without identity
+    if (!qs->my_callsign[0] || !qs->my_grid[0]) return;  // can't TX without identity
 
     // Scan the live decode list for CQ callers heard in THIS slot (so the
     // reply parity is the next slot and the data is fresh), apply the filters,
@@ -213,7 +213,7 @@ void ft8_robot_tick(int64_t slot_sec)
         if (snap[i].last_utc != slot_sec)        continue;  // not this slot
         if (!is_cq(snap[i].last_text))           continue;  // not a CQ
         if (!snap[i].call[0])                    continue;
-        if (strcmp(snap[i].call, qs.my_callsign) == 0) continue;  // our own echo
+        if (strcmp(snap[i].call, qs->my_callsign) == 0) continue;  // our own echo
         if (f->excl_worked_before &&
             adif_log_contains_call_on_band(snap[i].call, cat_get_frequency())) continue;
         // ...and never inside the recently-worked grace window, checkbox or not.
@@ -232,7 +232,7 @@ void ft8_robot_tick(int64_t slot_sec)
          * grey-listing" happens to be off is the complaint, not the fix
          * (Randy N4OPI). ft8_greylist_skip_now() marks these forced. */
         if (ft8_greylist_skipped_by_hand(snap[i].call)) continue;
-        if (qs.greylist_en && ft8_greylist_contains(snap[i].call)) continue;
+        if (qs->greylist_en && ft8_greylist_contains(snap[i].call)) continue;
         if (!ft8_filter_match(snap[i].last_text, f)) continue;   // include/exclude terms
         /* A CQ aimed at a group we are demonstrably not in (Randy N4OPI).
          * Off by default; the classifier reports MAYBE whenever it cannot be
@@ -242,7 +242,7 @@ void ft8_robot_tick(int64_t slot_sec)
         if (f->robot_skip_directed_cq) {
             char why[96];
             if (ft8_cq_direction(snap[i].last_text, snap[i].call,
-                                 qs.my_callsign, qs.my_state, why, sizeof why)
+                                 qs->my_callsign, qs->my_state, why, sizeof why)
                     == FT8_CQ_NOT_FOR_US) {
                 ESP_LOGI(TAG, "passing over %s: %s", snap[i].call, why);
                 continue;
@@ -256,7 +256,7 @@ void ft8_robot_tick(int64_t slot_sec)
         // takes it if automatic mode is on; in guided mode the operator taps it.
         if (hound_on && ft8_hound_looks_like_fox(&snap[i])) continue;
 
-        double score = rank_score(&snap[i], (ft8_robot_priority_t)f->robot_priority, qs.my_grid);
+        double score = rank_score(&snap[i], (ft8_robot_priority_t)f->robot_priority, qs->my_grid);
         if (best_idx < 0 || score > best_score) {
             best_idx   = i;
             best_score = score;

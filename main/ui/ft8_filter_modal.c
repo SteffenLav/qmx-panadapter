@@ -134,9 +134,9 @@ static void save_btn_cb(lv_event_t *e)
     /* Start from what is saved, not from zero: the roster fields (#25) live
      * in the same ft8_filters_t but are edited in the Roster window, and a
      * zeroed struct would switch them all off on every Options save. */
-    qmx_settings_t cur;
-    settings_load_all(&cur);
-    ft8_filters_t f = cur.ft8_filters;
+    SETTINGS_ON_HEAP(cur);
+    settings_load_all(cur);
+    ft8_filters_t f = cur->ft8_filters;
 
     for (int i = 0; i < 2; i++) {
         f.incl_en[i] = lv_obj_has_state(s_cb_incl[i], LV_STATE_CHECKED);
@@ -774,9 +774,9 @@ void ft8_filter_modal_show(void)
     modal_build();
     if (s_open) return;
 
-    qmx_settings_t s;
-    settings_load_all(&s);
-    const ft8_filters_t *f = &s.ft8_filters;
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    const ft8_filters_t *f = &s->ft8_filters;
 
     for (int i = 0; i < 2; i++) {
         apply_checkbox_state(s_cb_incl[i], f->incl_en[i]);
@@ -797,7 +797,7 @@ void ft8_filter_modal_show(void)
     lv_dropdown_set_selected(s_dd_robot_pri,
                              f->robot_priority <= FT8_ROBOT_PRI_DISTANT ? f->robot_priority : 0);
     apply_checkbox_state(s_cb_auto_pileup, f->auto_pileup);
-    apply_checkbox_state(s_cb_greylist, s.greylist_en);
+    apply_checkbox_state(s_cb_greylist, s->greylist_en);
     apply_checkbox_state(s_cb_manual_pick, f->cq_manual_pick);
     {
         // 0 = never written (pre-existing NVS blob) - show the same 90 s the
@@ -807,11 +807,11 @@ void ft8_filter_modal_show(void)
             if (MAX_AGE_OPTS[i] == f->max_age_sec) { idx = i; break; }
         lv_dropdown_set_selected(s_dd_max_age, idx);
     }
-    lv_dropdown_set_selected(s_dd_hound, s.hound_mode <= 2 ? s.hound_mode : 0);
+    lv_dropdown_set_selected(s_dd_hound, s->hound_mode <= 2 ? s->hound_mode : 0);
     update_unattended_warn();   // shows the warning if robot OR auto-pileup is on
-    apply_checkbox_state(s_cb_field_day, s.field_day_en);
-    lv_textarea_set_text(s_ta_fd_class, s.fd_class);
-    lv_textarea_set_text(s_ta_fd_section, s.fd_section);
+    apply_checkbox_state(s_cb_field_day, s->field_day_en);
+    lv_textarea_set_text(s_ta_fd_class, s->fd_class);
+    lv_textarea_set_text(s_ta_fd_section, s->fd_section);
 
     // "Sync Time" used to be hidden in FT4 mode because the timing-offset calc
     // was silently wrong for FT4's block geometry; fixed 2026-06-30

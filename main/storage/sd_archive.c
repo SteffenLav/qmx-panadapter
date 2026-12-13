@@ -1891,9 +1891,9 @@ static void sd_archive_task(void *arg)
         // WiFi-aware gating. Read the user's on/off INTENT live (not
         // wifi_is_connected) - the interference comes from esp_hosted/SDIO being
         // active at all, which includes scanning and reconnect attempts.
-        qmx_settings_t gs;
-        settings_load_all(&gs);
-        const bool wifi_on = gs.wifi_enabled;
+        SETTINGS_ON_HEAP(gs);
+        settings_load_all(gs);
+        const bool wifi_on = gs->wifi_enabled;
 
         /* Bottom-bar dot, reconciled every pass from what the card actually
          * did - see s_last_write_ok_us. GREEN = a write landed inside the

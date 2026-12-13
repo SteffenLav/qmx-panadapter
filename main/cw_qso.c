@@ -740,9 +740,9 @@ static bool strcasestr_portable(const char *hay, const char *needle)
  * makes a direct tap on the memory send the same thing NEXT does. */
 static bool compose(char *out, size_t out_sz, int mem_idx, bool prefix_target)
 {
-    qmx_settings_t s;
-    settings_load_all(&s);
-    const char *m = s.cw_msg_set ? s.cw_msg_b[mem_idx] : s.cw_msg[mem_idx];
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    const char *m = s->cw_msg_set ? s->cw_msg_b[mem_idx] : s->cw_msg[mem_idx];
     if (!m[0]) return false;
     char tgt[CALL_MAX];
     cw_qso_get_target(tgt, sizeof(tgt));
@@ -786,8 +786,8 @@ bool cw_qso_on_next_sent(void)
         // was actually keyed (cw_qso_note_sent()), not a literal - a Contest
         // macro keying 5NN must not log 599. RST rcvd only if the capture
         // heard one - never fabricated (the FT8 lesson, v1.3.4).
-        qmx_settings_t s;
-        settings_load_all(&s);
+        SETTINGS_ON_HEAP(s);
+        settings_load_all(s);
         char tgt[CALL_MAX], rst[4], sent[4], ser_sent[8], ser_rcvd[8];
         cw_qso_get_target(tgt, sizeof(tgt));
         cw_qso_get_rst_rcvd(rst, sizeof(rst));
@@ -798,8 +798,8 @@ bool cw_qso_on_next_sent(void)
         portEXIT_CRITICAL(&s_mux);
         adif_qso_t q = {
             .their_call = tgt,
-            .my_call    = s.my_callsign,
-            .my_grid    = s.my_grid,
+            .my_call    = s->my_callsign,
+            .my_grid    = s->my_grid,
             .their_grid = "",
             .freq_hz    = cat_get_frequency(),  // 0 with no radio = sim/test record
             .mode       = "CW",
@@ -809,7 +809,7 @@ bool cw_qso_on_next_sent(void)
             // Only when a contest name is actually set (settings.h,
             // settings_set_cw_contest_name) - so an ordinary CW QSO never
             // picks up a stale CONTEST_ID left over from a past contest.
-            .contest_name = s.cw_contest_name[0] ? s.cw_contest_name : NULL,
+            .contest_name = s->cw_contest_name[0] ? s->cw_contest_name : NULL,
             .stx_string   = ser_sent[0] ? ser_sent : NULL,
             .srx_string   = ser_rcvd[0] ? ser_rcvd : NULL,
         };

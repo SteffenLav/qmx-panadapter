@@ -151,16 +151,16 @@ bool qrz_upload_pending(qrz_upload_result_t *result)
     result->failed   = 0;
     result->error[0] = '\0';
 
-    qmx_settings_t cfg;
-    settings_load_all(&cfg);
+    SETTINGS_ON_HEAP(cfg);
+    settings_load_all(cfg);
 
-    if (!cfg.qrz_api_key[0]) {
+    if (!cfg->qrz_api_key[0]) {
         snprintf(result->error, sizeof(result->error), "no QRZ API key set");
         return false;
     }
 
     int total = adif_log_count();
-    uint32_t start = cfg.qrz_uploaded_n;
+    uint32_t start = cfg->qrz_uploaded_n;
     if ((int)start >= total) {
         return true;  // nothing pending
     }
@@ -176,7 +176,7 @@ bool qrz_upload_pending(qrz_upload_result_t *result)
 
         bool ok = false;
         char reason[80];
-        if (!qrz_post_one(cfg.qrz_api_key, record, &ok, reason, sizeof(reason))) {
+        if (!qrz_post_one(cfg->qrz_api_key, record, &ok, reason, sizeof(reason))) {
             snprintf(result->error, sizeof(result->error), "%s", reason);
             result->failed = 1;
             break;

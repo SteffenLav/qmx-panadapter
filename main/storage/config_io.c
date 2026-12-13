@@ -35,8 +35,8 @@ static const char *yn(bool b) { return b ? "true" : "false"; }
 // ---- Export -------------------------------------------------------------
 char *config_io_export(size_t *out_len)
 {
-    qmx_settings_t c;
-    settings_load_all(&c);
+    SETTINGS_ON_HEAP(c);
+    settings_load_all(c);
 
     // Plain malloc() of 8 KB would be forced into internal RAM (below IDF's
     // CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL threshold), which is the one scarce
@@ -55,125 +55,125 @@ char *config_io_export(size_t *out_len)
     APP("# text - this file is a complete backup; keep it private.\n\n");
 
     APP("[settings]\n");
-    APP("callsign           = %s\n", c.my_callsign);
-    APP("grid               = %s\n", c.my_grid);
-    APP("wifi_ssid          = %s\n", c.wifi_ssid);
-    APP("wifi_pass          = %s\n", c.wifi_pass);
+    APP("callsign           = %s\n", c->my_callsign);
+    APP("grid               = %s\n", c->my_grid);
+    APP("wifi_ssid          = %s\n", c->wifi_ssid);
+    APP("wifi_pass          = %s\n", c->wifi_pass);
     /* Static IP. Empty wifi_ip means DHCP - and an empty value here restores
        DHCP on import, which is what clearing the field is meant to do. */
-    APP("wifi_ip            = %s\n", c.wifi_ip);
-    APP("wifi_mask          = %s\n", c.wifi_mask);
-    APP("wifi_gw            = %s\n", c.wifi_gw);
-    APP("wifi_dns           = %s\n", c.wifi_dns);
-    APP("wifi_enabled       = %s\n", yn(c.wifi_enabled));
-    APP("cw_pitch_hz        = %u\n", (unsigned)c.cw_pitch_hz);
-    APP("if_cal_hz          = %d\n", (int)c.cw_cal_hz);
-    APP("sb_lowcut_hz       = %u\n", (unsigned)c.sb_lowcut_hz);
-    APP("ft4_freq_hz        = %u\n", (unsigned)c.ft4_freq_hz);
-    APP("js8_freq_hz        = %u\n", (unsigned)c.js8_freq_hz);
-    APP("iq_balance         = %s\n", yn(c.iq_enabled));
-    APP("flat_spectrum      = %s\n", yn(c.flat_mode));
-    APP("still_spectrum     = %s\n", yn(c.still_view));
-    APP("spots              = %s\n", yn(c.spots_en));
-    APP("spots_rbn          = %s\n", yn(c.rbn_en));
-    APP("spot_map           = %s\n", yn(c.spotmap_en));
-    APP("spots_sota         = %s\n", yn(c.sota_en));
-    APP("wspr_enabled       = %s\n", yn(c.wspr_en));   /* the WSPR page master switch - default off */
-    APP("cw_page_enabled    = %s\n", yn(c.cw_page_en)); /* the CW page master switch - default OFF, see settings.h */
-    if (c.rtty.valid) {   /* R019: only once set - the defaults live in rtty_rx.c */
-        APP("rtty_offset_hz     = %d\n", (int)c.rtty.offset_hz);
-        APP("rtty_baud          = %.2f\n", c.rtty.baud_x100 / 100.0);
-        APP("rtty_shift_hz      = %u\n", (unsigned)c.rtty.shift_hz);
-        APP("rtty_reverse       = %s\n", yn(c.rtty.reverse));
-        APP("rtty_afc           = %s\n", yn(c.rtty.afc));
-        APP("rtty_squelch       = %s\n", yn(c.rtty.squelch));
-        APP("rtty_auto          = %s\n", yn(c.rtty.auto_mode));
+    APP("wifi_ip            = %s\n", c->wifi_ip);
+    APP("wifi_mask          = %s\n", c->wifi_mask);
+    APP("wifi_gw            = %s\n", c->wifi_gw);
+    APP("wifi_dns           = %s\n", c->wifi_dns);
+    APP("wifi_enabled       = %s\n", yn(c->wifi_enabled));
+    APP("cw_pitch_hz        = %u\n", (unsigned)c->cw_pitch_hz);
+    APP("if_cal_hz          = %d\n", (int)c->cw_cal_hz);
+    APP("sb_lowcut_hz       = %u\n", (unsigned)c->sb_lowcut_hz);
+    APP("ft4_freq_hz        = %u\n", (unsigned)c->ft4_freq_hz);
+    APP("js8_freq_hz        = %u\n", (unsigned)c->js8_freq_hz);
+    APP("iq_balance         = %s\n", yn(c->iq_enabled));
+    APP("flat_spectrum      = %s\n", yn(c->flat_mode));
+    APP("still_spectrum     = %s\n", yn(c->still_view));
+    APP("spots              = %s\n", yn(c->spots_en));
+    APP("spots_rbn          = %s\n", yn(c->rbn_en));
+    APP("spot_map           = %s\n", yn(c->spotmap_en));
+    APP("spots_sota         = %s\n", yn(c->sota_en));
+    APP("wspr_enabled       = %s\n", yn(c->wspr_en));   /* the WSPR page master switch - default off */
+    APP("cw_page_enabled    = %s\n", yn(c->cw_page_en)); /* the CW page master switch - default OFF, see settings.h */
+    if (c->rtty.valid) {   /* R019: only once set - the defaults live in rtty_rx.c */
+        APP("rtty_offset_hz     = %d\n", (int)c->rtty.offset_hz);
+        APP("rtty_baud          = %.2f\n", c->rtty.baud_x100 / 100.0);
+        APP("rtty_shift_hz      = %u\n", (unsigned)c->rtty.shift_hz);
+        APP("rtty_reverse       = %s\n", yn(c->rtty.reverse));
+        APP("rtty_afc           = %s\n", yn(c->rtty.afc));
+        APP("rtty_squelch       = %s\n", yn(c->rtty.squelch));
+        APP("rtty_auto          = %s\n", yn(c->rtty.auto_mode));
     }
     /* R030. Always printed: off is a state worth restoring. */
-    APP("rtty_contest       = %s\n", yn(c.rtty_contest.on));
-    APP("rtty_contest_name  = %s\n", c.rtty_contest.name);
-    APP("rtty_contest_exch  = %s\n", c.rtty_contest.exch);
-    APP("rtty_contest_next  = %u\n", (unsigned)(c.rtty_contest.serial_next ? c.rtty_contest.serial_next : 1));
-    APP("zoom               = %.2f\n", (double)c.zoom_factor);
-    APP("colormap           = %u\n", (unsigned)c.colormap_idx);
-    APP("spectrum_h         = %u\n", (unsigned)c.spectrum_h);
-    APP("brightness         = %u\n", (unsigned)c.brightness_pct);
-    APP("ema_alpha          = %.2f\n", (double)c.ema_alpha);
-    APP("db_min             = %.0f\n", (double)c.db_min);
-    APP("db_max             = %.0f\n", (double)c.db_max);
-    APP("wf_black_db        = %.0f\n", (double)c.wf_black_db);
-    APP("wf_contrast_db     = %.0f\n", (double)c.wf_contrast_db);
-    APP("wf_floor_blend     = %u\n", (unsigned)c.wf_floor_blend);
-    APP("wf_window          = %u\n", (unsigned)c.wf_window);
-    APP("wf_rows_per_s      = %u\n", (unsigned)c.wf_rows_per_s);
-    APP("display_flip       = %s\n", yn(c.display_flip));
-    APP("qmx_vol_db         = %u\n", (unsigned)c.qmx_vol_db);
-    APP("cw_tx_offset_hz    = %d\n", (int)c.cw_tx_offset_hz);   // 0 = off (CW only)
-    APP("swr_limit_x10      = %u\n", (unsigned)c.swr_limit_x10); // 0 = off, else x10 (30 = 3.0:1)
-    APP("js8_submode        = %u\n", (unsigned)c.js8_submode);   // JS8Call NSUBMODE: 0 Normal 1 Fast 2 Turbo 4 Slow
+    APP("rtty_contest       = %s\n", yn(c->rtty_contest.on));
+    APP("rtty_contest_name  = %s\n", c->rtty_contest.name);
+    APP("rtty_contest_exch  = %s\n", c->rtty_contest.exch);
+    APP("rtty_contest_next  = %u\n", (unsigned)(c->rtty_contest.serial_next ? c->rtty_contest.serial_next : 1));
+    APP("zoom               = %.2f\n", (double)c->zoom_factor);
+    APP("colormap           = %u\n", (unsigned)c->colormap_idx);
+    APP("spectrum_h         = %u\n", (unsigned)c->spectrum_h);
+    APP("brightness         = %u\n", (unsigned)c->brightness_pct);
+    APP("ema_alpha          = %.2f\n", (double)c->ema_alpha);
+    APP("db_min             = %.0f\n", (double)c->db_min);
+    APP("db_max             = %.0f\n", (double)c->db_max);
+    APP("wf_black_db        = %.0f\n", (double)c->wf_black_db);
+    APP("wf_contrast_db     = %.0f\n", (double)c->wf_contrast_db);
+    APP("wf_floor_blend     = %u\n", (unsigned)c->wf_floor_blend);
+    APP("wf_window          = %u\n", (unsigned)c->wf_window);
+    APP("wf_rows_per_s      = %u\n", (unsigned)c->wf_rows_per_s);
+    APP("display_flip       = %s\n", yn(c->display_flip));
+    APP("qmx_vol_db         = %u\n", (unsigned)c->qmx_vol_db);
+    APP("cw_tx_offset_hz    = %d\n", (int)c->cw_tx_offset_hz);   // 0 = off (CW only)
+    APP("swr_limit_x10      = %u\n", (unsigned)c->swr_limit_x10); // 0 = off, else x10 (30 = 3.0:1)
+    APP("js8_submode        = %u\n", (unsigned)c->js8_submode);   // JS8Call NSUBMODE: 0 Normal 1 Fast 2 Turbo 4 Slow
     /* ⛔ THE ONE SETTING THAT EXISTS TO PROTECT THE RADIO, and it was
      * missing from the backup until 2026-10-12, the same cycle that added
      * it. A restore silently returned the operator to "no ceiling", on a
      * radio he had said must never see 12 V. Adding state and serving it
      * are one step - see power_cal_modal.c's header for the two field
      * cases the ceiling came from. 0 = no ceiling, sweep the full table. */
-    APP("pa_ceiling_x10     = %u\n", (unsigned)c.pa_ceiling_x10);  // 0 = none, else x10 (115 = 11.5 V)
-    APP("rxaud_gain_d10     = %u\n", (unsigned)c.rxaud_gain_d10);       // AGC ceiling / 10 (20 = 200)
-    APP("rxaud_pan_width    = %u\n", (unsigned)c.rxaud_pan_width_x10);  // stereo width x10 (18 = 1.8)
-    APP("rxaud_pan_blend    = %u\n", (unsigned)c.rxaud_pan_blend_x100); // cross-feed x100  (15 = 0.15)
-    APP("rxaud_pan_overlap  = %u\n", (unsigned)c.rxaud_pan_ovlp_x100);  // filter overlap x100 (30 = 0.30)
-    APP("rxaud_agc_attack_ms  = %u\n", (unsigned)c.rxaud_agc_attack_ms);  // AGC attack, ms (default 3)
-    APP("rxaud_agc_release_ms = %u\n", (unsigned)c.rxaud_agc_release_ms); // AGC release, ms (default 150)
+    APP("pa_ceiling_x10     = %u\n", (unsigned)c->pa_ceiling_x10);  // 0 = none, else x10 (115 = 11.5 V)
+    APP("rxaud_gain_d10     = %u\n", (unsigned)c->rxaud_gain_d10);       // AGC ceiling / 10 (20 = 200)
+    APP("rxaud_pan_width    = %u\n", (unsigned)c->rxaud_pan_width_x10);  // stereo width x10 (18 = 1.8)
+    APP("rxaud_pan_blend    = %u\n", (unsigned)c->rxaud_pan_blend_x100); // cross-feed x100  (15 = 0.15)
+    APP("rxaud_pan_overlap  = %u\n", (unsigned)c->rxaud_pan_ovlp_x100);  // filter overlap x100 (30 = 0.30)
+    APP("rxaud_agc_attack_ms  = %u\n", (unsigned)c->rxaud_agc_attack_ms);  // AGC attack, ms (default 3)
+    APP("rxaud_agc_release_ms = %u\n", (unsigned)c->rxaud_agc_release_ms); // AGC release, ms (default 150)
     /* The AM demodulator's own filter, half-bandwidth in units of 100 Hz. Not
      * the radio's AM filter, which is fixed at 3.2 kHz and is not in the I/Q
      * path - see RX_AUDIO_AM_HALF_BW_HZ in audio/rx_audio.h. */
-    APP("rxaud_am_half_bw_h100 = %u\n", (unsigned)c.rxaud_am_half_bw_h100);
-    APP("rxaud_agc_off        = %s\n", yn(c.rxaud_agc_off));            // AGC bypass: fixed gain at the ceiling
-    APP("hp_mute            = %s\n", yn(c.hp_mute_en));            // mute speaker when headphones are in
-    APP("psk_rx_en          = %d\n", c.psk_rx_en ? 1 : 0);       // propagation feedback (who hears me)
-    APP("bt_mouse_en        = %d\n", c.bt_mouse_en ? 1 : 0);     // BLE mouse
-    APP("cluster_en         = %d\n", c.cluster_en ? 1 : 0);      // DX cluster feed (phone spots)
-    APP("binaural_en        = %d\n", c.binaural_en ? 1 : 0);     // panoramic CW split
-    APP("rx_audio_vol       = %u\n", (unsigned)c.rx_audio_vol);
-    APP("charge_limit       = %s\n", yn(c.charge_limit_en));
-    APP("charge_limit_pct   = %u\n", (unsigned)c.charge_limit_pct);
-    APP("display_sleep_min  = %u\n", (unsigned)c.display_sleep_min);
-    APP("relay_pin          = %u\n", (unsigned)c.gpio_relay_pin);
-    APP("relay_active_high  = %s\n", yn(c.gpio_relay_level));
-    APP("relay_ms           = %u\n", (unsigned)c.gpio_relay_ms);
-    APP("relay_solo_pin     = %s\n", yn(c.gpio_relay_solo));
+    APP("rxaud_am_half_bw_h100 = %u\n", (unsigned)c->rxaud_am_half_bw_h100);
+    APP("rxaud_agc_off        = %s\n", yn(c->rxaud_agc_off));            // AGC bypass: fixed gain at the ceiling
+    APP("hp_mute            = %s\n", yn(c->hp_mute_en));            // mute speaker when headphones are in
+    APP("psk_rx_en          = %d\n", c->psk_rx_en ? 1 : 0);       // propagation feedback (who hears me)
+    APP("bt_mouse_en        = %d\n", c->bt_mouse_en ? 1 : 0);     // BLE mouse
+    APP("cluster_en         = %d\n", c->cluster_en ? 1 : 0);      // DX cluster feed (phone spots)
+    APP("binaural_en        = %d\n", c->binaural_en ? 1 : 0);     // panoramic CW split
+    APP("rx_audio_vol       = %u\n", (unsigned)c->rx_audio_vol);
+    APP("charge_limit       = %s\n", yn(c->charge_limit_en));
+    APP("charge_limit_pct   = %u\n", (unsigned)c->charge_limit_pct);
+    APP("display_sleep_min  = %u\n", (unsigned)c->display_sleep_min);
+    APP("relay_pin          = %u\n", (unsigned)c->gpio_relay_pin);
+    APP("relay_active_high  = %s\n", yn(c->gpio_relay_level));
+    APP("relay_ms           = %u\n", (unsigned)c->gpio_relay_ms);
+    APP("relay_solo_pin     = %s\n", yn(c->gpio_relay_solo));
     /* Strings, not the raw enum: a backup file is read by hand as often as by
        this importer, and "relay"/"unit_gps" says which cable is plugged in
        where 1 would not. Written AFTER the relay triplet so the file reads in
        the order the importer applies it - though the importer buffers the mode
        anyway, because an edited file has no such order. */
-    APP("port_a_mode        = %s\n", port_a_mode_str(c.port_a_mode));
+    APP("port_a_mode        = %s\n", port_a_mode_str(c->port_a_mode));
     /* Which input the board listens to, and the jack's analogue gain.
        The source is LATCHED AT BOOT, so a restored backup needs a restart
        before it is actually listening to what this line says - the import
        logs that rather than leaving it to be discovered. */
-    APP("rx_source          = %s\n", rx_source_str(c.rx_source));
-    APP("line_in_gain_db    = %u\n", (unsigned)c.line_in_gain_db);
+    APP("rx_source          = %s\n", rx_source_str(c->rx_source));
+    APP("line_in_gain_db    = %u\n", (unsigned)c->line_in_gain_db);
     /* #302: 0 = 14.074.000, 1 = 14,074,000 */
-    APP("freq_sep_style     = %u\n", (unsigned)c.freq_sep_style);
-    APP("qmx_gps            = %s\n", yn(c.qmx_gps));
-    APP("freq_keypad_10key  = %s\n", yn(c.freq_kp_calc));
-    APP("onboarded          = %s\n", yn(c.onboarded));
-    APP("qrz_key            = %s\n", c.qrz_api_key);
-    APP("qrz_lookup_user    = %s\n", c.qrz_lookup_user);
-    APP("qrz_lookup_pass    = %s\n", c.qrz_lookup_pass);
-    APP("hamqth_user        = %s\n", c.hamqth_user);
-    APP("hamqth_pass        = %s\n", c.hamqth_pass);
-    APP("eqsl_user          = %s\n", c.eqsl_user);
-    APP("eqsl_pass          = %s\n", c.eqsl_pswd);
-    APP("cloudlog_url       = %s\n", c.cloudlog_url);
-    APP("cloudlog_key       = %s\n", c.cloudlog_key);
-    APP("cloudlog_station   = %s\n", c.cloudlog_station);
-    APP("lotw_dxcc          = %s\n", c.lotw_dxcc);
-    APP("lotw_cqz           = %s\n", c.lotw_cqz);
-    APP("lotw_ituz          = %s\n", c.lotw_ituz);
-    APP("lotw_state         = %s\n", c.lotw_state);
-    APP("lotw_county        = %s\n", c.lotw_county);
+    APP("freq_sep_style     = %u\n", (unsigned)c->freq_sep_style);
+    APP("qmx_gps            = %s\n", yn(c->qmx_gps));
+    APP("freq_keypad_10key  = %s\n", yn(c->freq_kp_calc));
+    APP("onboarded          = %s\n", yn(c->onboarded));
+    APP("qrz_key            = %s\n", c->qrz_api_key);
+    APP("qrz_lookup_user    = %s\n", c->qrz_lookup_user);
+    APP("qrz_lookup_pass    = %s\n", c->qrz_lookup_pass);
+    APP("hamqth_user        = %s\n", c->hamqth_user);
+    APP("hamqth_pass        = %s\n", c->hamqth_pass);
+    APP("eqsl_user          = %s\n", c->eqsl_user);
+    APP("eqsl_pass          = %s\n", c->eqsl_pswd);
+    APP("cloudlog_url       = %s\n", c->cloudlog_url);
+    APP("cloudlog_key       = %s\n", c->cloudlog_key);
+    APP("cloudlog_station   = %s\n", c->cloudlog_station);
+    APP("lotw_dxcc          = %s\n", c->lotw_dxcc);
+    APP("lotw_cqz           = %s\n", c->lotw_cqz);
+    APP("lotw_ituz          = %s\n", c->lotw_ituz);
+    APP("lotw_state         = %s\n", c->lotw_state);
+    APP("lotw_county        = %s\n", c->lotw_county);
     /* ⛔ EVERYTHING BELOW WAS MISSING FROM THE BACKUP UNTIL 2026-09-18.
      *
      * Found by auditing qmx_settings_t against this file field by field, after
@@ -187,51 +187,51 @@ char *config_io_export(size_t *out_len)
      * save-and-restore silently reverted both. Add the two halves in the SAME
      * commit - the import and export key sets must be equal, and a diff of the
      * two is the cheapest test there is. */
-    APP("bandplan_region    = %u\n", (unsigned)c.bandplan_region);   // 0=auto 1=R1 2=R2 3=R3
-    APP("tune_snap_hz       = %u\n", (unsigned)c.tune_snap_hz);   // 0=off, else 250/500/1000
-    APP("rit_pill           = %s\n", yn(c.rit_pill_show));
-    APP("spur_mode          = %u\n", (unsigned)c.spur_mode);   // 0=off 1=subtract 2=interpolate
-    APP("cw_decode          = %s\n", yn(c.cw_decode_en));
-    APP("cw_decode_rows     = %u\n", (unsigned)c.cw_decode_rows);
-    APP("log_view_all       = %s\n", yn(c.log_view_all));
-    APP("spots_mode_filter  = %s\n", yn(c.spots_mode_filter));
-    APP("drawer_expert      = %s\n", yn(c.drawer_expert));
-    APP("distance_in_miles  = %s\n", yn(c.distance_in_miles));
-    APP("freq_keypad_small  = %s\n", yn(c.freq_kp_small));
-    APP("freq_keypad_dx     = %d\n", (int)c.freq_kp_dx);
-    APP("freq_keypad_dy     = %d\n", (int)c.freq_kp_dy);
+    APP("bandplan_region    = %u\n", (unsigned)c->bandplan_region);   // 0=auto 1=R1 2=R2 3=R3
+    APP("tune_snap_hz       = %u\n", (unsigned)c->tune_snap_hz);   // 0=off, else 250/500/1000
+    APP("rit_pill           = %s\n", yn(c->rit_pill_show));
+    APP("spur_mode          = %u\n", (unsigned)c->spur_mode);   // 0=off 1=subtract 2=interpolate
+    APP("cw_decode          = %s\n", yn(c->cw_decode_en));
+    APP("cw_decode_rows     = %u\n", (unsigned)c->cw_decode_rows);
+    APP("log_view_all       = %s\n", yn(c->log_view_all));
+    APP("spots_mode_filter  = %s\n", yn(c->spots_mode_filter));
+    APP("drawer_expert      = %s\n", yn(c->drawer_expert));
+    APP("distance_in_miles  = %s\n", yn(c->distance_in_miles));
+    APP("freq_keypad_small  = %s\n", yn(c->freq_kp_small));
+    APP("freq_keypad_dx     = %d\n", (int)c->freq_kp_dx);
+    APP("freq_keypad_dy     = %d\n", (int)c->freq_kp_dy);
 
-    APP("ft8_mode           = %u\n", (unsigned)c.ft8_op_mode);   // 0=FT8 1=FT4
-    APP("ft8_early_decode   = %s\n", yn(c.ft8_early_decode));
-    APP("ft8_greylist       = %s\n", yn(c.greylist_en));
-    APP("pskreporter        = %s\n", yn(c.pskreporter_en));
-    APP("tx_tone_hz         = %u\n", (unsigned)c.tx_tone_hz);
-    APP("tx_tone_hold       = %s\n", yn(c.tx_tone_hold));
+    APP("ft8_mode           = %u\n", (unsigned)c->ft8_op_mode);   // 0=FT8 1=FT4
+    APP("ft8_early_decode   = %s\n", yn(c->ft8_early_decode));
+    APP("ft8_greylist       = %s\n", yn(c->greylist_en));
+    APP("pskreporter        = %s\n", yn(c->pskreporter_en));
+    APP("tx_tone_hz         = %u\n", (unsigned)c->tx_tone_hz);
+    APP("tx_tone_hold       = %s\n", yn(c->tx_tone_hold));
     /* Exported because this file is a BACKUP, not a recommendation. Restoring
        it ON means the red bezel is on screen and the radio is not keyed, which
        is visible and safe; dropping it silently would mean a restored unit
        behaves differently from the one that was saved. */
-    APP("sim_mode           = %s\n", yn(c.sim_mode_en));
-    APP("field_day          = %s\n", yn(c.field_day_en));
-    APP("fd_class           = %s\n", c.fd_class);
-    APP("fd_section         = %s\n", c.fd_section);
-    APP("activation_type    = %u\n", (unsigned)c.act_type);   // 0=none 1=POTA 2=SOTA
-    APP("activation_ref     = %s\n", c.act_ref);
-    APP("activation_sig     = %s\n", c.act_sig);
+    APP("sim_mode           = %s\n", yn(c->sim_mode_en));
+    APP("field_day          = %s\n", yn(c->field_day_en));
+    APP("fd_class           = %s\n", c->fd_class);
+    APP("fd_section         = %s\n", c->fd_section);
+    APP("activation_type    = %u\n", (unsigned)c->act_type);   // 0=none 1=POTA 2=SOTA
+    APP("activation_ref     = %s\n", c->act_ref);
+    APP("activation_sig     = %s\n", c->act_sig);
 
-    APP("wspr_dial_hz       = %lu\n", (unsigned long)c.wspr_dial_hz);
-    APP("wspr_tx            = %s\n", yn(c.wspr_tx_en));
-    APP("wspr_tx_dbm        = %d\n", (int)c.wspr_tx_dbm);
-    APP("wspr_tx_cycles     = %u\n", (unsigned)c.wspr_tx_cycles);   // 0 = receive only
-    APP("wspr_rx_cycles     = %u\n", (unsigned)c.wspr_rx_cycles);
-    APP("wspr_band_hop      = %s\n", yn(c.wspr_hop_en));
-    APP("wspr_hop_mask      = %u\n", (unsigned)c.wspr_hop_mask);
-    APP("ft8_hop_mask       = %u\n", (unsigned)c.ft8_hop_mask);
-    APP("ft8_hop_minutes    = %u\n", (unsigned)c.ft8_hop_dwell_min);
-    APP("ft8_cq_period      = %s\n", c.ft8_cq_parity == 0 ? "even" : c.ft8_cq_parity == 1 ? "odd" : "any");
-    APP("ft8_hop_cq_split   = %s\n", yn(c.ft8_hop_cq_split));
-    APP("wspr_hop_cycles    = %u\n", (unsigned)c.wspr_hop_stay_cycles);
-    APP("wspr_publish       = %s\n", yn(c.wspr_net_en));
+    APP("wspr_dial_hz       = %lu\n", (unsigned long)c->wspr_dial_hz);
+    APP("wspr_tx            = %s\n", yn(c->wspr_tx_en));
+    APP("wspr_tx_dbm        = %d\n", (int)c->wspr_tx_dbm);
+    APP("wspr_tx_cycles     = %u\n", (unsigned)c->wspr_tx_cycles);   // 0 = receive only
+    APP("wspr_rx_cycles     = %u\n", (unsigned)c->wspr_rx_cycles);
+    APP("wspr_band_hop      = %s\n", yn(c->wspr_hop_en));
+    APP("wspr_hop_mask      = %u\n", (unsigned)c->wspr_hop_mask);
+    APP("ft8_hop_mask       = %u\n", (unsigned)c->ft8_hop_mask);
+    APP("ft8_hop_minutes    = %u\n", (unsigned)c->ft8_hop_dwell_min);
+    APP("ft8_cq_period      = %s\n", c->ft8_cq_parity == 0 ? "even" : c->ft8_cq_parity == 1 ? "odd" : "any");
+    APP("ft8_hop_cq_split   = %s\n", yn(c->ft8_hop_cq_split));
+    APP("wspr_hop_cycles    = %u\n", (unsigned)c->wspr_hop_stay_cycles);
+    APP("wspr_publish       = %s\n", yn(c->wspr_net_en));
 
     // LoTW callsign cert + private key, single-line base64 DER (full-backup
     // decision: the config file already carries wifi/qrz/eqsl secrets in
@@ -246,47 +246,47 @@ char *config_io_export(size_t *out_len)
     }
 
     APP("\n[cq]\n");
-    APP("active = %u\n", (unsigned)(c.cq_sel + 1));   // 1-based for the user
-    APP("1 = %s\n", c.cq_msg[0]);
-    APP("2 = %s\n", c.cq_msg[1]);
-    APP("3 = %s\n", c.cq_msg[2]);
-    APP("stop_after = %u\n", (unsigned)c.cq_max_calls);   // 0 = keep calling
-    APP("hound_mode = %u\n", (unsigned)c.hound_mode);     // 0 off, 1 guided, 2 auto
-    APP("listen_every = %u\n", (unsigned)c.cq_listen_every);  // 0 = never pause to listen
+    APP("active = %u\n", (unsigned)(c->cq_sel + 1));   // 1-based for the user
+    APP("1 = %s\n", c->cq_msg[0]);
+    APP("2 = %s\n", c->cq_msg[1]);
+    APP("3 = %s\n", c->cq_msg[2]);
+    APP("stop_after = %u\n", (unsigned)c->cq_max_calls);   // 0 = keep calling
+    APP("hound_mode = %u\n", (unsigned)c->hound_mode);     // 0 off, 1 guided, 2 auto
+    APP("listen_every = %u\n", (unsigned)c->cq_listen_every);  // 0 = never pause to listen
 
     APP("\n[cw]\n");
     APP("# keyer memories 1-6; {MYCALL}, {PARK} and {CALL} expand at send time\n");
-    for (int i = 0; i < 6; i++) APP("%d = %s\n", i + 1, c.cw_msg[i]);
-    APP("park = %s\n", c.cw_park);
-    APP("contest = %s\n", c.cw_contest_name);  // CONTEST_ID on every CW QSO logged while set
+    for (int i = 0; i < 6; i++) APP("%d = %s\n", i + 1, c->cw_msg[i]);
+    APP("park = %s\n", c->cw_park);
+    APP("contest = %s\n", c->cw_contest_name);  // CONTEST_ID on every CW QSO logged while set
 
     APP("\n[ft8_filters]\n");
-    APP("include1_on = %s\n", yn(c.ft8_filters.incl_en[0]));
-    APP("include1    = %s\n", c.ft8_filters.incl_text[0]);
-    APP("include2_on = %s\n", yn(c.ft8_filters.incl_en[1]));
-    APP("include2    = %s\n", c.ft8_filters.incl_text[1]);
-    APP("exclude1_on = %s\n", yn(c.ft8_filters.excl_en[0]));
-    APP("exclude1    = %s\n", c.ft8_filters.excl_text[0]);
-    APP("exclude2_on = %s\n", yn(c.ft8_filters.excl_en[1]));
-    APP("exclude2    = %s\n", c.ft8_filters.excl_text[1]);
-    APP("exclude_worked_before = %s\n", yn(c.ft8_filters.excl_worked_before));
-    APP("exclude_plain_cq      = %s\n", yn(c.ft8_filters.excl_plain_cq));
-    APP("only_cq               = %s\n", yn(c.ft8_filters.incl_cq_only));
-    APP("cq_show_others        = %s\n", yn(c.ft8_filters.cq_show_others));
-    APP("hide_worked_before    = %s\n", yn(c.ft8_filters.hide_worked_before));
-    APP("robot_skip_directed_cq = %s\n", yn(c.ft8_filters.robot_skip_directed_cq));
-    APP("tap_auto_work         = %s\n", yn(c.ft8_filters.tap_auto_work));
-    APP("keep_calling_busy     = %s\n", yn(c.ft8_filters.keep_calling_busy));
-    APP("roster_only_wanted    = %s\n", yn(c.ft8_filters.roster_only_wanted));
-    APP("roster_wanted         = %s\n", c.ft8_filters.roster_wanted ? "not_confirmed" : "new");
-    APP("roster_count          = %s\n", c.ft8_filters.roster_band_mode ? "band" : "mixed");
-    APP("roster_lotw_only      = %s\n", yn(c.ft8_filters.roster_lotw_only));
-    APP("roster_new_calls      = %s\n", yn(c.ft8_filters.roster_new_calls));
-    APP("roster_rr73_cq        = %s\n", yn(c.ft8_filters.roster_rr73_cq));
-    APP("roster_wavelog        = %s\n", yn(c.ft8_filters.roster_wavelog));
+    APP("include1_on = %s\n", yn(c->ft8_filters.incl_en[0]));
+    APP("include1    = %s\n", c->ft8_filters.incl_text[0]);
+    APP("include2_on = %s\n", yn(c->ft8_filters.incl_en[1]));
+    APP("include2    = %s\n", c->ft8_filters.incl_text[1]);
+    APP("exclude1_on = %s\n", yn(c->ft8_filters.excl_en[0]));
+    APP("exclude1    = %s\n", c->ft8_filters.excl_text[0]);
+    APP("exclude2_on = %s\n", yn(c->ft8_filters.excl_en[1]));
+    APP("exclude2    = %s\n", c->ft8_filters.excl_text[1]);
+    APP("exclude_worked_before = %s\n", yn(c->ft8_filters.excl_worked_before));
+    APP("exclude_plain_cq      = %s\n", yn(c->ft8_filters.excl_plain_cq));
+    APP("only_cq               = %s\n", yn(c->ft8_filters.incl_cq_only));
+    APP("cq_show_others        = %s\n", yn(c->ft8_filters.cq_show_others));
+    APP("hide_worked_before    = %s\n", yn(c->ft8_filters.hide_worked_before));
+    APP("robot_skip_directed_cq = %s\n", yn(c->ft8_filters.robot_skip_directed_cq));
+    APP("tap_auto_work         = %s\n", yn(c->ft8_filters.tap_auto_work));
+    APP("keep_calling_busy     = %s\n", yn(c->ft8_filters.keep_calling_busy));
+    APP("roster_only_wanted    = %s\n", yn(c->ft8_filters.roster_only_wanted));
+    APP("roster_wanted         = %s\n", c->ft8_filters.roster_wanted ? "not_confirmed" : "new");
+    APP("roster_count          = %s\n", c->ft8_filters.roster_band_mode ? "band" : "mixed");
+    APP("roster_lotw_only      = %s\n", yn(c->ft8_filters.roster_lotw_only));
+    APP("roster_new_calls      = %s\n", yn(c->ft8_filters.roster_new_calls));
+    APP("roster_rr73_cq        = %s\n", yn(c->ft8_filters.roster_rr73_cq));
+    APP("roster_wavelog        = %s\n", yn(c->ft8_filters.roster_wavelog));
     {
         char gl[48];
-        subdiv_groups_format(c.ft8_filters.roster_sub_groups, gl, sizeof gl);
+        subdiv_groups_format(c->ft8_filters.roster_sub_groups, gl, sizeof gl);
         APP("roster_states         = %s\n", gl[0] ? gl : "none");
     }
 
@@ -314,7 +314,7 @@ char *config_io_export(size_t *out_len)
     APP("# An empty value removes that band. Names are case-insensitive.\n");
     APP("# band = volt_x10:watts_x100, ...   (measured at a dummy load)\n");
     for (int i = 0; i < PWRCAL_MAX_BANDS; i++) {
-        const pwr_cal_band_t *r = &c.pwr_cal.bands[i];
+        const pwr_cal_band_t *r = &c->pwr_cal.bands[i];
         if (!r->band[0]) continue;
         bool any = false;
         for (int k = 0; k < PWRCAL_STEPS; k++) if (r->voltage_x10[k]) { any = true; break; }
@@ -337,7 +337,7 @@ char *config_io_export(size_t *out_len)
     APP("# An empty value removes that band. Names are case-insensitive.\n");
     APP("# band = watts   (what you asked for, not what was measured)\n");
     for (int i = 0; i < PWRCAL_MAX_BANDS; i++) {
-        const pwr_target_band_t *t = &c.pwr_target.bands[i];
+        const pwr_target_band_t *t = &c->pwr_target.bands[i];
         if (!t->band[0] || !t->target_w_x100) continue;
         APP("%s = %u.%02u\n", t->band,
             (unsigned)(t->target_w_x100 / 100), (unsigned)(t->target_w_x100 % 100));
@@ -388,19 +388,19 @@ int config_io_import(char *text)
     if (!text) return 0;
 
     // ft8_filters are merged into the current value and written once at the end.
-    qmx_settings_t cur;
-    settings_load_all(&cur);
-    ft8_filters_t filt = cur.ft8_filters;
+    SETTINGS_ON_HEAP(cur);
+    settings_load_all(cur);
+    ft8_filters_t filt = cur->ft8_filters;
     bool filt_touched = false;
 
     // Static IP: the four fields are one setting, so they are collected here
     // and applied once at the end. Seeded from the CURRENT values so a file
     // carrying only some of them cannot half-erase the rest.
     char sip[16], smask[16], sgw[16], sdns[16];
-    snprintf(sip,   sizeof sip,   "%s", cur.wifi_ip);
-    snprintf(smask, sizeof smask, "%s", cur.wifi_mask);
-    snprintf(sgw,   sizeof sgw,   "%s", cur.wifi_gw);
-    snprintf(sdns,  sizeof sdns,  "%s", cur.wifi_dns);
+    snprintf(sip,   sizeof sip,   "%s", cur->wifi_ip);
+    snprintf(smask, sizeof smask, "%s", cur->wifi_mask);
+    snprintf(sgw,   sizeof sgw,   "%s", cur->wifi_gw);
+    snprintf(sdns,  sizeof sdns,  "%s", cur->wifi_dns);
     bool sip_touched = false;
 
     // Remembered networks, collected across the [wifi_known] section and applied
@@ -415,20 +415,20 @@ int config_io_import(char *text)
     /* Buffered pairs: both of these are set through a single call that takes
        every component at once, so a file carrying only one of them must not
        zero the other. Same shape as the static-IP quartet above. */
-    int16_t kp_dx = cur.freq_kp_dx, kp_dy = cur.freq_kp_dy;
+    int16_t kp_dx = cur->freq_kp_dx, kp_dy = cur->freq_kp_dy;
     bool    kp_touched = false;
-    uint8_t act_type = cur.act_type;
+    uint8_t act_type = cur->act_type;
     char    act_ref[16];
     bool    act_touched = false;
-    snprintf(act_ref, sizeof act_ref, "%s", cur.act_ref);
+    snprintf(act_ref, sizeof act_ref, "%s", cur->act_ref);
     /* The port owner is buffered like the pairs above, and applied LAST: the
        mode decides whether the relay triplet drives pins at all, so reading it
        before the wiring it supersedes would hand the port to whichever half of
        the file happened to come first. */
-    uint8_t port_mode = cur.port_a_mode;
+    uint8_t port_mode = cur->port_a_mode;
     bool    port_touched = false;
 
-    uint8_t rx_src     = cur.rx_source;
+    uint8_t rx_src     = cur->rx_source;
     bool    rx_touched = false;
 
     section_t sec = SEC_NONE;

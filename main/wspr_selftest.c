@@ -112,10 +112,10 @@ static void record_spot(const wspr_decode_result_t *r, int64_t cycle_utc)
      * right to complain even though the memset above happens to save it. */
     if (cty) snprintf(sp.cty, sizeof(sp.cty), "%s", cty);
 
-    qmx_settings_t qs;
-    settings_load_all(&qs);
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
     double mlat, mlon, tlat, tlon;
-    if (qs.my_grid[0] && maidenhead_to_latlon(qs.my_grid, &mlat, &mlon) &&
+    if (qs->my_grid[0] && maidenhead_to_latlon(qs->my_grid, &mlat, &mlon) &&
         maidenhead_to_latlon(sp.grid, &tlat, &tlon)) {
         sp.km          = (int32_t)haversine_km(mlat, mlon, tlat, tlon);
         sp.bearing_deg = (int16_t)bearing_deg(mlat, mlon, tlat, tlon);

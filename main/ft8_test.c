@@ -226,14 +226,14 @@ ft8_op_mode_t ft8_op_mode_get(void)
     // module exists.
     if (!s_op_mode_loaded) {
         s_op_mode_loaded = true;
-        qmx_settings_t cfg;
-        settings_load_all(&cfg);
+        SETTINGS_ON_HEAP(cfg);
+        settings_load_all(cfg);
         /* Three-way now, and an unknown or unimplemented stored value falls
          * back to FT8 rather than to whatever the enum's first member is. A
          * device that stored JS8 before it worked must not come up in it. */
-        if (cfg.ft8_op_mode == (uint8_t)FT8_OP_MODE_FT4) {
+        if (cfg->ft8_op_mode == (uint8_t)FT8_OP_MODE_FT4) {
             s_op_mode = FT8_OP_MODE_FT4;
-        } else if (cfg.ft8_op_mode == (uint8_t)FT8_OP_MODE_JS8 &&
+        } else if (cfg->ft8_op_mode == (uint8_t)FT8_OP_MODE_JS8 &&
                    ftx_protocol_is_implemented(FTX_PROTOCOL_JS8)) {
             s_op_mode = FT8_OP_MODE_JS8;
         } else {
@@ -1988,9 +1988,9 @@ static void wait_for_cat_ready(void)
     int64_t t0 = esp_timer_get_time();
     int64_t last_update = t0;
     while (!cat_is_ready()) {
-        qmx_settings_t s;
-        settings_load_all(&s);
-        if (s.sim_mode_en) {
+        SETTINGS_ON_HEAP(s);
+        settings_load_all(s);
+        if (s->sim_mode_en) {
             ESP_LOGI(TAG, "sim mode ON - not waiting for QMX (no radio needed)");
             return;
         }
@@ -2413,9 +2413,9 @@ static void decode_candidate_range(monitor_t *mon, const decode_ctx_t *dc,
     // already applies to spot reporting - this closes the matching gap on
     // the RX/display side. Loaded once per call (both decode-task cores),
     // not per candidate - settings_load_all() is a cheap RAM-cached read.
-    qmx_settings_t sim_qs;
-    settings_load_all(&sim_qs);
-    bool sim_suppresses_real = sim_qs.sim_mode_en;
+    SETTINGS_ON_HEAP(sim_qs);
+    settings_load_all(sim_qs);
+    bool sim_suppresses_real = sim_qs->sim_mode_en;
     /* ⭐⭐ WORK-STEALING, NOT AN EVEN SPLIT - the even split was costing 8x.
      *
      * This used to be `for (i = start; i < n_cand; i += step)`: core 1 took the
@@ -3037,9 +3037,9 @@ static void wsx_result_reset(decode_result_t *out)
 
 static void wsx_params_now(wsx_params_t *p, bool *sim_mode, int64_t slot_sec)
 {
-    qmx_settings_t qs;
-    settings_load_all(&qs);
-    *sim_mode = qs.sim_mode_en;
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
+    *sim_mode = qs->sim_mode_en;
     wsx_default_params(p);
     /* WSJT-X's AP passes use the operator's own call; no call = no MyCall AP,
      * exactly as ft8apset does with a blank mycall. */
@@ -3324,9 +3324,9 @@ static void wsx_piece_pass(int64_t job_slot_sec)
     int n_seen = 0;
     for (int k = 0; k < pl->n_base; k++) ft8_encode(pl->base[k], seen[n_seen++]);
 
-    qmx_settings_t qs;
-    settings_load_all(&qs);
-    const bool sim_mode = qs.sim_mode_en;
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
+    const bool sim_mode = qs->sim_mode_en;
 
     /* Slot peak -> int16 full scale, in place: exactly how slotcap_take()
      * writes the corpus, the input on which the port was proved identical to
@@ -4864,9 +4864,9 @@ static void ft8_task(void *arg)
     // decodes as "<...> THEIRCALL" and is never recognised as addressed to us.
     ft8_hash_init();
     {
-        qmx_settings_t id_cfg;
-        settings_load_all(&id_cfg);
-        if (id_cfg.my_callsign[0]) ft8_hash_seed(id_cfg.my_callsign);
+        SETTINGS_ON_HEAP(id_cfg);
+        settings_load_all(id_cfg);
+        if (id_cfg->my_callsign[0]) ft8_hash_seed(id_cfg->my_callsign);
     }
 
     // Fresh gate state for this ft8_task instance (the counters are static and
@@ -5229,11 +5229,11 @@ static void ft8_task(void *arg)
             // that its tail lands past that point (our ~560 ms RX latency eats
             // into the margin) can be clipped and miss decoding. Operator-
             // toggleable so it can be turned off if a given band's yield suffers.
-            qmx_settings_t cut_cfg;
-            settings_load_all(&cut_cfg);
+            SETTINGS_ON_HEAP(cut_cfg);
+            settings_load_all(cut_cfg);
             bool want_early_cut = ft8_qso_is_busy(NULL, 0) ||
                                   (ft8_tx_get_status(NULL, 0, NULL) == FT8_TX_ARMED) ||
-                                  cut_cfg.ft8_early_decode ||
+                                  cut_cfg->ft8_early_decode ||
                                   /* A band hop at the end of this slot needs
                                    * the gap the early cut makes: the burst
                                    * ends at 12.64 s, so nothing is lost. */
@@ -5545,9 +5545,9 @@ static void ft8_task(void *arg)
                 }
             } else {
                 s_buf_busy[bi] = false;   // capture failed: release the monitor
-                qmx_settings_t sim_chk;
-                settings_load_all(&sim_chk);
-                if (sim_chk.sim_mode_en) {
+                SETTINGS_ON_HEAP(sim_chk);
+                settings_load_all(sim_chk);
+                if (sim_chk->sim_mode_en) {
                     // Sim mode with no QMX audio: capture timing out is the
                     // NORMAL case, not an error. The phantom stations inject
                     // decodes directly (ft8_sim.c -> ft8_screen_record_decode),
@@ -5566,10 +5566,10 @@ static void ft8_task(void *arg)
                     // or the advance would scan before the reply exists. With
                     // it ON both the injection and this advance run before /
                     // at the boundary (the whole point of the toggle).
-                    if (!sim_chk.ft8_early_decode) vTaskDelay(pdMS_TO_TICKS(3500));
+                    if (!sim_chk->ft8_early_decode) vTaskDelay(pdMS_TO_TICKS(3500));
                     ESP_LOGI(TAG, "slot %d UTC %lld: no audio (sim) - running QSO advance%s",
                              slot_idx, (long long)slot_sec,
-                             sim_chk.ft8_early_decode ? "" : " (late, early-decode OFF)");
+                             sim_chk->ft8_early_decode ? "" : " (late, early-decode OFF)");
                     if (ft8_hop_slot_on_current_band(slot_sec))   /* see decode_slot() */
                         ft8_qso_advance(slot_sec);
                     // Robot auto-answer must tick here too - it normally runs

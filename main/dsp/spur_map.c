@@ -697,9 +697,9 @@ void spur_map_init(void)
         s_mode = SPUR_MODE_OFF;
         return;
     }
-    qmx_settings_t st;
-    settings_load_all(&st);
-    s_mode = (spur_mode_t)st.spur_mode;
+    SETTINGS_ON_HEAP(st);
+    settings_load_all(st);
+    s_mode = (spur_mode_t)st->spur_mode;
     if (s_mode > SPUR_MODE_INTERPOLATE) s_mode = SPUR_MODE_OFF;
     ESP_LOGI(TAG, "spur suppression at boot: %s",
              s_mode == SPUR_MODE_OFF ? "off" :

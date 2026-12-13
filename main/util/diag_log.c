@@ -96,14 +96,14 @@ void diag_log_write_session_header(void)
              heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / (1024.0f * 1024.0f),
              heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / (1024.0f * 1024.0f));
 
-    qmx_settings_t s;
-    settings_load_all(&s);
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
     ESP_LOGI(TAG, "operator: callsign='%s' grid='%s'",
-             s.my_callsign[0] ? s.my_callsign : "(unset)",
-             s.my_grid[0]     ? s.my_grid     : "(unset)");
+             s->my_callsign[0] ? s->my_callsign : "(unset)",
+             s->my_grid[0]     ? s->my_grid     : "(unset)");
 
     ESP_LOGI(TAG, "wifi: configured_ssid='%s' connected=%s ip=%s rssi=%ddBm",
-             s.wifi_ssid[0] ? s.wifi_ssid : "(none)",
+             s->wifi_ssid[0] ? s->wifi_ssid : "(none)",
              wifi_is_connected() ? "yes" : "no",
              wifi_get_ip(), wifi_get_rssi_dbm());
 

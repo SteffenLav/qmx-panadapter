@@ -1116,6 +1116,16 @@ void settings_init(void);
 // written. Always succeeds (falls back to defaults silently).
 void settings_load_all(qmx_settings_t *out);
 
+/* T228: qmx_settings_t is 4376 bytes (measured 2026-12-13). Never put one on a
+ * task stack. SETTINGS_ON_HEAP(s) gives a zeroed PSRAM buffer that is freed
+ * when s goes out of scope; fill it with settings_load_all(s). Never NULL:
+ * without memory it returns one shared spare, so a reader still works.
+ * check_settings_stack.py refuses a build that declares one on the stack. */
+qmx_settings_t *settings_buf_alloc(void);
+void settings_buf_free(qmx_settings_t **p);
+#define SETTINGS_ON_HEAP(name) \
+    qmx_settings_t *name __attribute__((cleanup(settings_buf_free))) = settings_buf_alloc()
+
 // Per-field setters. Each schedules a debounced flush to NVS — fast
 // repeated calls (e.g. a slider drag) only result in one flash write
 // after the user pauses.

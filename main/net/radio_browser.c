@@ -273,17 +273,17 @@ int radio_browser_fetch(rb_station_t *out, int max, int radius_km)
     if (!out || max <= 0) return -3;
     if (max > RB_MAX_STATIONS) max = RB_MAX_STATIONS;
 
-    qmx_settings_t cfg;
-    settings_load_all(&cfg);
-    if (!cfg.my_grid[0]) {
+    SETTINGS_ON_HEAP(cfg);
+    settings_load_all(cfg);
+    if (!cfg->my_grid[0]) {
         snprintf(s_err, sizeof(s_err), "Set your grid square first");
         return -1;
     }
 
     float lat = 0.0f, lon = 0.0f;
-    js8_grid_to_latlon(cfg.my_grid, &lat, &lon);
+    js8_grid_to_latlon(cfg->my_grid, &lat, &lon);
     if (lat == 0.0f && lon == 0.0f) {
-        snprintf(s_err, sizeof(s_err), "'%s' is not a grid I can read", cfg.my_grid);
+        snprintf(s_err, sizeof(s_err), "'%s' is not a grid I can read", cfg->my_grid);
         return -1;
     }
 

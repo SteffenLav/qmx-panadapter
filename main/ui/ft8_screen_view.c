@@ -1417,56 +1417,56 @@ static void rebuild_list(void)
        is what makes it safe to call from the HTTP task too. */
     ft8_screen_sort_rows(snap, n, s_my_call, s_pin_call);
 
-    qmx_settings_t qs;
-    settings_load_all(&qs);
-    if (s_distance_in_miles != qs.distance_in_miles && s_lbl_hdr_km) {
-        lv_label_set_text(s_lbl_hdr_km, qs.distance_in_miles ? "MI" : "KM");
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
+    if (s_distance_in_miles != qs->distance_in_miles && s_lbl_hdr_km) {
+        lv_label_set_text(s_lbl_hdr_km, qs->distance_in_miles ? "MI" : "KM");
     }
-    s_distance_in_miles = qs.distance_in_miles;
+    s_distance_in_miles = qs->distance_in_miles;
 
     // Keep the own-call cache (used for the red own-call row highlight) and
     // grid-derived location live, not just refreshed on FT8 screen entry
     // (ft8_screen_view_show()) - saving the callsign/grid via the CQ modal
     // while already sitting on the FT8 screen never re-triggers show(), so
     // the highlight would otherwise stay dead until a mode bounce.
-    if (qs.my_callsign[0]) {
+    if (qs->my_callsign[0]) {
         size_t ci;
-        for (ci = 0; ci < sizeof(s_my_call) - 1 && qs.my_callsign[ci]; ci++)
-            s_my_call[ci] = (qs.my_callsign[ci] >= 'a' && qs.my_callsign[ci] <= 'z')
-                           ? (char)(qs.my_callsign[ci] - 32) : qs.my_callsign[ci];
+        for (ci = 0; ci < sizeof(s_my_call) - 1 && qs->my_callsign[ci]; ci++)
+            s_my_call[ci] = (qs->my_callsign[ci] >= 'a' && qs->my_callsign[ci] <= 'z')
+                           ? (char)(qs->my_callsign[ci] - 32) : qs->my_callsign[ci];
         s_my_call[ci] = 0;
     }
     s_user_loc_valid = false;
-    if (qs.my_grid[0]) {
-        s_user_loc_valid = maidenhead_to_latlon(qs.my_grid, &s_user_lat, &s_user_lon);
+    if (qs->my_grid[0]) {
+        s_user_loc_valid = maidenhead_to_latlon(qs->my_grid, &s_user_lat, &s_user_lon);
     }
 
     // While we're running our own CQ, hide other stations' CQ rows so replies
     // addressed to us aren't buried under unrelated CQ traffic. The "exclude
     // plain CQ" filter applies the same hide unconditionally.
-    bool hide_cq = (ft8_qso_cq_filter_active() && !qs.ft8_filters.cq_show_others)
-                   || qs.ft8_filters.excl_plain_cq;
+    bool hide_cq = (ft8_qso_cq_filter_active() && !qs->ft8_filters.cq_show_others)
+                   || qs->ft8_filters.excl_plain_cq;
 
     // Hide worked-before stations outright, when the operator asks for it
     // (Randy N4OPI). Per row, by the band the row was HEARD on (dial_hz):
     // since band hopping keeps rows across a hop, one repaint can hold two
     // bands. hide_wb_freq is the fallback for a row with no dial.
-    bool     hide_wb      = qs.ft8_filters.hide_worked_before;
+    bool     hide_wb      = qs->ft8_filters.hide_worked_before;
     uint32_t hide_wb_freq = hide_wb ? cat_get_frequency() : 0;
 
     // Roster (#25): one bounded catch-up of the DXCC index per repaint, never
     // one per row. Then "Only wanted entities" hides by the same tag that
     // colours the COUNTRY cell.
     award_tick(2000);
-    s_roster_band_mode = qs.ft8_filters.roster_band_mode != 0;
-    s_roster_sub_groups = qs.ft8_filters.roster_sub_groups;
+    s_roster_band_mode = qs->ft8_filters.roster_band_mode != 0;
+    s_roster_sub_groups = qs->ft8_filters.roster_sub_groups;
     const roster_filter_t rf = {
-        .only_wanted = qs.ft8_filters.roster_only_wanted,
-        .wanted      = qs.ft8_filters.roster_wanted,
+        .only_wanted = qs->ft8_filters.roster_only_wanted,
+        .wanted      = qs->ft8_filters.roster_wanted,
         .band_mode   = s_roster_band_mode,
-        .new_calls   = qs.ft8_filters.roster_new_calls,
-        .lotw_only   = qs.ft8_filters.roster_lotw_only,
-        .sub_groups  = qs.ft8_filters.roster_sub_groups,
+        .new_calls   = qs->ft8_filters.roster_new_calls,
+        .lotw_only   = qs->ft8_filters.roster_lotw_only,
+        .sub_groups  = qs->ft8_filters.roster_sub_groups,
     };
     uint32_t wanted_freq  = (rf.only_wanted || rf.lotw_only) ? cat_get_frequency() : 0;
 
@@ -1491,9 +1491,9 @@ static void rebuild_list(void)
     ft8_qso_get_working_target(s_qso_active_target, sizeof(s_qso_active_target));
 
     {
-        qmx_settings_t gq;
-        settings_load_all(&gq);
-        s_greylist_en = gq.greylist_en;
+        SETTINGS_ON_HEAP(gq);
+        settings_load_all(gq);
+        s_greylist_en = gq->greylist_en;
     }
 
     int row = 0;
@@ -1555,9 +1555,9 @@ static void rebuild_list(void)
                 int64_t sidx = ((int64_t)snap[i].last_utc * 1000 + cq_per_ms / 2) / cq_per_ms;
                 if (((sidx % 2) == 0) == cq_tx_even) continue;
             }
-            if (!js8_list && qs.ft8_filters.incl_cq_only &&
-                !award_roster_calling(snap[i].last_text, qs.ft8_filters.roster_rr73_cq)) continue;
-            if (!ft8_filter_match(snap[i].last_text, &qs.ft8_filters)) continue;
+            if (!js8_list && qs->ft8_filters.incl_cq_only &&
+                !award_roster_calling(snap[i].last_text, qs->ft8_filters.roster_rr73_cq)) continue;
+            if (!ft8_filter_match(snap[i].last_text, &qs->ft8_filters)) continue;
         }
         keep[i] = true;
     }
@@ -2831,10 +2831,10 @@ static void t_clock_cb(lv_timer_t *t)
         char cq_line[24] = "";
         int  cq_sent = ft8_qso_get_cq_calls_sent();
         if (cq_sent >= 0 && tx_st != FT8_TX_IDLE) {
-            qmx_settings_t cqs;
-            settings_load_all(&cqs);
-            if (cqs.cq_max_calls > 0)
-                snprintf(cq_line, sizeof(cq_line), "\ncall %d of %d", cq_sent + 1, cqs.cq_max_calls);
+            SETTINGS_ON_HEAP(cqs);
+            settings_load_all(cqs);
+            if (cqs->cq_max_calls > 0)
+                snprintf(cq_line, sizeof(cq_line), "\ncall %d of %d", cq_sent + 1, cqs->cq_max_calls);
             else
                 snprintf(cq_line, sizeof(cq_line), "\ncall %d", cq_sent + 1);
         }
@@ -4919,14 +4919,14 @@ static bool js8_send_grid(char *out, size_t out_len)
     js8_target_get(call, sizeof(call));
     if (!call[0]) { snprintf(out, out_len, "Tap a station first"); return false; }
 
-    qmx_settings_t cfg;
-    settings_load_all(&cfg);
-    if (!cfg.my_callsign[0] || !cfg.my_grid[0]) {
+    SETTINGS_ON_HEAP(cfg);
+    settings_load_all(cfg);
+    if (!cfg->my_callsign[0] || !cfg->my_grid[0]) {
         snprintf(out, out_len, "Set your callsign and grid first");
         return false;
     }
     char msg[64];
-    snprintf(msg, sizeof(msg), "%s %s %.4s", call, cfg.my_callsign, cfg.my_grid);
+    snprintf(msg, sizeof(msg), "%s %s %.4s", call, cfg->my_callsign, cfg->my_grid);
 
     char err[64];
     if (!js8_ftx_start(msg, 0, err, sizeof(err))) {
@@ -5027,9 +5027,9 @@ static void js8_grid_btn_cb(lv_event_t *e)
     if (!js8_send_grid(msg, sizeof(msg))) {
         /* The one refusal with somewhere to go: no callsign or grid set yet
          * means the identity modal, the same as a failed manual reply. */
-        qmx_settings_t cfg;
-        settings_load_all(&cfg);
-        if (!cfg.my_callsign[0] || !cfg.my_grid[0]) {
+        SETTINGS_ON_HEAP(cfg);
+        settings_load_all(cfg);
+        if (!cfg->my_callsign[0] || !cfg->my_grid[0]) {
             ui_toast(msg);
             identity_config_modal_show();
             return;

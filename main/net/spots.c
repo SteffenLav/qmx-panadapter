@@ -1145,8 +1145,8 @@ static void spots_task(void *arg)
             sota_backoff_s = rbncl_backoff_s = rbnself_backoff_s = 0;  // an explicit ask resets every backoff
         }
 
-        qmx_settings_t s;
-        settings_load_all(&s);
+        SETTINGS_ON_HEAP(s);
+        settings_load_all(s);
         int64_t now = esp_timer_get_time();
 
         // Clear a source's slice when it is switched off. Merely stopping the
@@ -1164,21 +1164,21 @@ static void spots_task(void *arg)
         // live picture of the band, and toggling the lane off mid-session must
         // not erase it (the operator's only way to clear it is the explicit
         // Flush button, rbn_self_spots_clear()).
-        if (was_pota_en    && !s.spots_en)   spots_publish(SPOT_SRC_POTA,    NULL, 0);
-        if (was_sota_en    && !s.sota_en)    spots_publish(SPOT_SRC_SOTA,    NULL, 0);
-        if (was_rbn_en     && !s.rbn_en)     spots_publish(SPOT_SRC_RBN,     NULL, 0);
-        if (was_cluster_en && !s.cluster_en) spots_publish(SPOT_SRC_CLUSTER, NULL, 0);
-        was_pota_en    = s.spots_en;
-        was_sota_en    = s.sota_en;
-        was_rbn_en     = s.rbn_en;
-        was_cluster_en = s.cluster_en;
+        if (was_pota_en    && !s->spots_en)   spots_publish(SPOT_SRC_POTA,    NULL, 0);
+        if (was_sota_en    && !s->sota_en)    spots_publish(SPOT_SRC_SOTA,    NULL, 0);
+        if (was_rbn_en     && !s->rbn_en)     spots_publish(SPOT_SRC_RBN,     NULL, 0);
+        if (was_cluster_en && !s->cluster_en) spots_publish(SPOT_SRC_CLUSTER, NULL, 0);
+        was_pota_en    = s->spots_en;
+        was_sota_en    = s->sota_en;
+        was_rbn_en     = s->rbn_en;
+        was_cluster_en = s->cluster_en;
 
         if (!wifi_is_connected()) continue;
 
         // net_quiet: an OTA verify needs internal heap, and a POTA fetch is a
         // whole TLS session built and torn down. Skipping it costs one polling
         // interval; colliding with the verify has cost a watchdog reset.
-        if (s.spots_en && now >= next_pota_us && !net_quiet_active() && !bg_feed_gate_active()) {
+        if (s->spots_en && now >= next_pota_us && !net_quiet_active() && !bg_feed_gate_active()) {
             fetch_pota();
             bool ok = (spots_age_s() == 0);
             next_pota_us = esp_timer_get_time() +
@@ -1198,7 +1198,7 @@ static void spots_task(void *arg)
         if (!net_quiet_active() && !bg_feed_gate_active() && sched_take_request())
             fetch_sched();
 
-        if (s.sota_en && now >= next_sota_us && !net_quiet_active() && !bg_feed_gate_active()) {
+        if (s->sota_en && now >= next_sota_us && !net_quiet_active() && !bg_feed_gate_active()) {
             bool ok = fetch_sota();
             if (ok) {
                 sota_backoff_s = 0;
@@ -1217,9 +1217,9 @@ static void spots_task(void *arg)
         // RBN + DX cluster lane (2026-11-06, replacing net/rbn.c + net/dxcluster.c).
         // One fetch serves both toggles; due whenever EITHER is on, same
         // reasoning fetch_rbn_cluster()'s want_rbn/want_cluster split gives.
-        if ((s.rbn_en || s.cluster_en) && now >= next_rbncl_us &&
+        if ((s->rbn_en || s->cluster_en) && now >= next_rbncl_us &&
             !net_quiet_active() && !bg_feed_gate_active()) {
-            bool ok = fetch_rbn_cluster(s.rbn_en, s.cluster_en);
+            bool ok = fetch_rbn_cluster(s->rbn_en, s->cluster_en);
             if (ok) {
                 rbncl_backoff_s = 0;
             } else {
@@ -1233,7 +1233,7 @@ static void spots_task(void *arg)
 
         // Self-spotting rides on rbn_en alone, same as the old rbn.c (the
         // self-spot check only ever ran inside RBN's own live session).
-        if (s.rbn_en && now >= next_rbnself_us && !net_quiet_active() && !bg_feed_gate_active()) {
+        if (s->rbn_en && now >= next_rbnself_us && !net_quiet_active() && !bg_feed_gate_active()) {
             bool ok = fetch_rbn_self();
             if (ok) {
                 rbnself_backoff_s = 0;

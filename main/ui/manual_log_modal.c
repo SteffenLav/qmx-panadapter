@@ -220,8 +220,8 @@ static void log_cb(lv_event_t *e)
         return;
     }
 
-    qmx_settings_t cfg;
-    settings_load_all(&cfg);
+    SETTINGS_ON_HEAP(cfg);
+    settings_load_all(cfg);
 
     const char *sent = lv_textarea_get_text(s_ta_sent);
     const char *rcvd = lv_textarea_get_text(s_ta_rcvd);
@@ -229,8 +229,8 @@ static void log_cb(lv_event_t *e)
     char om[24];
     adif_qso_t qso = {
         .their_call = call,
-        .my_call    = cfg.my_callsign,
-        .my_grid    = cfg.my_grid,
+        .my_call    = cfg->my_callsign,
+        .my_grid    = cfg->my_grid,
         .their_grid = NULL,
         .freq_hz    = ui_get_dial_freq_hz(),
         .mode       = mode,

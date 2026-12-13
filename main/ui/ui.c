@@ -5246,11 +5246,11 @@ static void sim_border_keepalive_cb(lv_timer_t *t)
     // anything (operator, 2026-08-11). Change-detected, so this costs a settings
     // read per second and nothing else.
     {
-        qmx_settings_t s;
-        settings_load_all(&s);
+        SETTINGS_ON_HEAP(s);
+        settings_load_all(s);
         bool changed = false;
-        if (s.sim_mode_en != s_sim_mode_en) {
-            s_sim_mode_en = s.sim_mode_en;
+        if (s->sim_mode_en != s_sim_mode_en) {
+            s_sim_mode_en = s->sim_mode_en;
             ESP_LOGI(TAG, "FT8 simulation mode changed elsewhere: %s",
                      s_sim_mode_en ? "ON (radio not keyed)" : "off");
             // Keep BOTH drawer checkboxes honest (FT8 page + WSPR "Test station").
@@ -5266,8 +5266,8 @@ static void sim_border_keepalive_cb(lv_timer_t *t)
         // cw_sim_en write from anywhere other than this drawer checkbox (none
         // exists yet - see the sim_mode_en comment and T142) would otherwise
         // leave the CW bezel breathing, or not breathing, on a stale state.
-        if (s.cw_sim_en != s_cw_sim_en) {
-            s_cw_sim_en = s.cw_sim_en;
+        if (s->cw_sim_en != s_cw_sim_en) {
+            s_cw_sim_en = s->cw_sim_en;
             ESP_LOGI(TAG, "CW simulation mode changed elsewhere: %s",
                      s_cw_sim_en ? "ON (radio not keyed)" : "off");
             if (s_check_cw_sim) {
@@ -10005,22 +10005,22 @@ void ui_init(lv_display_t *disp)
              TOP_BAR_H, SPECTRUM_H, LABEL_BAR_H, WATERFALL_H, BOTTOM_BAR_H);
     // Load CW trim from NVS so bin shift is correct from first frame.
     {
-        qmx_settings_t s;
-        settings_load_all(&s);
-        s_cw_cal_hz = s.cw_cal_hz;
+        SETTINGS_ON_HEAP(s);
+        settings_load_all(s);
+        s_cw_cal_hz = s->cw_cal_hz;
         ESP_LOGI(TAG, "CW trim loaded from NVS: %d Hz", (int)s_cw_cal_hz);
-        s_freq_calc_layout = s.freq_kp_calc;
+        s_freq_calc_layout = s->freq_kp_calc;
         ESP_LOGI(TAG, "Freq keypad layout loaded from NVS: %s", s_freq_calc_layout ? "10-key" : "phone");
-        s_freq_kp_dx = s.freq_kp_dx;
-        s_freq_kp_dy = s.freq_kp_dy;
-        s_freq_kp_small = s.freq_kp_small;
+        s_freq_kp_dx = s->freq_kp_dx;
+        s_freq_kp_dy = s->freq_kp_dy;
+        s_freq_kp_small = s->freq_kp_small;
         // Resource-monitor overlay: restore position and shown/hidden state.
         // The panel is content-sized (LV_SIZE_CONTENT) and still holds its
         // empty boot-time label here, so RESMON_PANEL_W/H are only a rough
         // sanity bound against a corrupt/stale NVS value landing off-screen -
         // the live drag clamp (resmon_drag_cb) uses the panel's real size.
         {
-            int dx = s.resmon_dx, dy = s.resmon_dy;
+            int dx = s->resmon_dx, dy = s->resmon_dy;
             if (dx < 0) dx = 0;
             if (dy < 0) dy = 0;
             if (dx > DISPLAY_H_RES - RESMON_PANEL_W) dx = DISPLAY_H_RES - RESMON_PANEL_W;
@@ -10029,13 +10029,13 @@ void ui_init(lv_display_t *disp)
             s_resmon_dy = (int16_t)dy;
             if (s_resmon_panel) {
                 lv_obj_set_pos(s_resmon_panel, dx, dy);
-                if (s.resmon_en) lv_obj_clear_flag(s_resmon_panel, LV_OBJ_FLAG_HIDDEN);
+                if (s->resmon_en) lv_obj_clear_flag(s_resmon_panel, LV_OBJ_FLAG_HIDDEN);
             }
         }
-        s_passband_width_hz = s.passband_width_hz;  // band-plan passband indicator shows the real width from boot, not a generic default
+        s_passband_width_hz = s->passband_width_hz;  // band-plan passband indicator shows the real width from boot, not a generic default
         // Load zoom from NVS; pan always resets to 0 on boot.
-        if (s.zoom_factor >= 1.0f && s.zoom_factor <= 24.0f)
-            s_zoom_factor = s.zoom_factor;
+        if (s->zoom_factor >= 1.0f && s->zoom_factor <= 24.0f)
+            s_zoom_factor = s->zoom_factor;
         ui_set_zoom(s_zoom_factor, 0);
         ESP_LOGI(TAG, "Zoom loaded from NVS: %.1f", (double)s_zoom_factor);
         // Saved backlight brightness is NOT applied here - doing so mid-build
@@ -10045,13 +10045,13 @@ void ui_init(lv_display_t *disp)
         // hang/crash in ui_init() into a permanently-lit blank/white panel
         // instead of a dark one). main.c reads the same NVS value and passes
         // it to display_fade_in_backlight() once ui_init() has fully returned.
-        ESP_LOGI(TAG, "Brightness loaded from NVS: %u%% (applied after ui_init returns)", (unsigned)s.brightness_pct);
+        ESP_LOGI(TAG, "Brightness loaded from NVS: %u%% (applied after ui_init returns)", (unsigned)s->brightness_pct);
         // Last UI mode (Panadapter/FT8) is restored later by
         // ui_apply_saved_mode(), called from main.c once the FT8/CAT/audio
         // subsystems have been initialized (ft8_screen_view_show() and
         // ft8_self_test() depend on mutexes set up by ft8_screen_init()
         // etc., which haven't run yet at this point in boot).
-        s_saved_ui_mode = s.last_ui_mode;
+        s_saved_ui_mode = s->last_ui_mode;
     }
     // Floating freq tooltip shown above finger during tap-to-tune.
     s_tune_tooltip = lv_label_create(lv_screen_active());
@@ -10072,9 +10072,9 @@ void ui_init(lv_display_t *disp)
 
     // Display sleep (#34): 1 Hz idle check against the persisted timeout.
     {
-        qmx_settings_t scfg;
-        settings_load_all(&scfg);
-        s_sleep_timeout_min = scfg.display_sleep_min;
+        SETTINGS_ON_HEAP(scfg);
+        settings_load_all(scfg);
+        s_sleep_timeout_min = scfg->display_sleep_min;
         lv_timer_create(sleep_poll_cb, 1000, NULL);
     }
 
@@ -10241,9 +10241,9 @@ static void server_mode_ended(const char *why)
 
 static void display_sleep_wake(void)
 {
-    qmx_settings_t c;
-    settings_load_all(&c);
-    display_set_brightness(c.brightness_pct);
+    SETTINGS_ON_HEAP(c);
+    settings_load_all(c);
+    display_set_brightness(c->brightness_pct);
     indev_enable_all(true);
     // Reset each indev's state as well. Re-enabling mid-gesture can otherwise
     // leave LVGL holding a press it never saw released, so the first real touch
@@ -10298,9 +10298,9 @@ static void pinch_poll_cb(lv_timer_t *t)
         esp_lcd_touch_read_data(s_tp);
         if (s_tp->data.points >= 1) {
             if (!s_wake_pending) {
-                qmx_settings_t c;
-                settings_load_all(&c);
-                display_set_brightness(c.brightness_pct);
+                SETTINGS_ON_HEAP(c);
+                settings_load_all(c);
+                display_set_brightness(c->brightness_pct);
                 s_wake_pending = true;
             }
         } else if (s_wake_pending) {
@@ -17654,25 +17654,25 @@ static void sync_cb(lv_obj_t *cb, bool on)
 
 static void drawer_refresh_checkboxes(void)
 {
-    qmx_settings_t c;
-    settings_load_all(&c);
-    sync_cb(s_check_distance_miles, c.distance_in_miles);
-    sync_cb(s_check_wspr_miles,     c.distance_in_miles);
-    sync_cb(s_check_ft8_early,      c.ft8_early_decode);
-    sync_cb(s_check_pskrep,         c.pskreporter_en);
-    sync_cb(s_check_sim_mode,       c.sim_mode_en);
-    sync_cb(s_check_wspr_test,      c.sim_mode_en);
-    sync_cb(s_check_cw_sim,         c.cw_sim_en);
-    sync_cb(s_check_spots,          c.spots_en);
-    sync_cb(s_check_rbn,            c.rbn_en);
-    sync_cb(s_check_cluster,        c.cluster_en);
-    sync_cb(s_check_sota,           c.sota_en);
-    sync_cb(s_check_spotmode,       c.spots_mode_filter);
-    sync_cb(s_check_cw_decode,      c.cw_decode_en);
-    sync_cb(s_check_wspr_net,       c.wspr_net_en);
-    sync_cb(s_check_charge_limit,   c.charge_limit_en);
-    sync_cb(s_cb_bt,                c.bt_mouse_en);
-    sync_cb(s_check_rit_pill,       c.rit_pill_show);
+    SETTINGS_ON_HEAP(c);
+    settings_load_all(c);
+    sync_cb(s_check_distance_miles, c->distance_in_miles);
+    sync_cb(s_check_wspr_miles,     c->distance_in_miles);
+    sync_cb(s_check_ft8_early,      c->ft8_early_decode);
+    sync_cb(s_check_pskrep,         c->pskreporter_en);
+    sync_cb(s_check_sim_mode,       c->sim_mode_en);
+    sync_cb(s_check_wspr_test,      c->sim_mode_en);
+    sync_cb(s_check_cw_sim,         c->cw_sim_en);
+    sync_cb(s_check_spots,          c->spots_en);
+    sync_cb(s_check_rbn,            c->rbn_en);
+    sync_cb(s_check_cluster,        c->cluster_en);
+    sync_cb(s_check_sota,           c->sota_en);
+    sync_cb(s_check_spotmode,       c->spots_mode_filter);
+    sync_cb(s_check_cw_decode,      c->cw_decode_en);
+    sync_cb(s_check_wspr_net,       c->wspr_net_en);
+    sync_cb(s_check_charge_limit,   c->charge_limit_en);
+    sync_cb(s_cb_bt,                c->bt_mouse_en);
+    sync_cb(s_check_rit_pill,       c->rit_pill_show);
     sync_cb(s_check_server,         ui_get_server_mode());
     /* These three are owned by a module rather than read straight from the
        struct, so they are asked rather than copied. */
@@ -17994,8 +17994,8 @@ static void drawer_build(void)
     // slider below; the shared drawer_sliders[] loop applies the common
     // thin-track/knob/hit-test tweaks.
     {
-        qmx_settings_t vcfg;
-        settings_load_all(&vcfg);
+        SETTINGS_ON_HEAP(vcfg);
+        settings_load_all(vcfg);
 
         /* 152: the caption added 2026-11-02 wraps to two 24 px lines from
          * y=76, so it ends at 124 in what was a 126 px box - flush, with 2 px
@@ -18004,7 +18004,7 @@ static void drawer_build(void)
         lv_obj_t *sec = drawer_section(DRAWER_SEC_QMXVOL, y, 152);
         s_lbl_qmx_vol = lv_label_create(sec);
         char vbuf[32];
-        snprintf(vbuf, sizeof(vbuf), "QMX volume: %u dB", (unsigned)vcfg.qmx_vol_db);
+        snprintf(vbuf, sizeof(vbuf), "QMX volume: %u dB", (unsigned)vcfg->qmx_vol_db);
         lv_label_set_text(s_lbl_qmx_vol, vbuf);
         lv_obj_set_style_text_color(s_lbl_qmx_vol, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(s_lbl_qmx_vol, &lv_font_montserrat_28, 0);
@@ -18016,7 +18016,7 @@ static void drawer_build(void)
         // selected by the volume control knob"), so the slider can reach every
         // value the LCD can show - nothing more, nothing less.
         lv_slider_set_range(s_slider_qmx_vol, 0, CAT_AF_GAIN_DB_MAX);
-        lv_slider_set_value(s_slider_qmx_vol, vcfg.qmx_vol_db, LV_ANIM_OFF);
+        lv_slider_set_value(s_slider_qmx_vol, vcfg->qmx_vol_db, LV_ANIM_OFF);
         lv_obj_align(s_slider_qmx_vol, LV_ALIGN_TOP_LEFT, 0, 40);
         lv_obj_add_event_cb(s_slider_qmx_vol, drawer_slider_qmx_vol_cb, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(s_slider_qmx_vol, drawer_slider_qmx_vol_cb, LV_EVENT_RELEASED, NULL);
@@ -18341,8 +18341,8 @@ static void drawer_build(void)
     // Touch wakes it; a two-finger double-tap blanks immediately. Kept in
     // both Panadapter and FT8 modes (it's a device-level setting).
     {
-        qmx_settings_t scfg;
-        settings_load_all(&scfg);
+        SETTINGS_ON_HEAP(scfg);
+        settings_load_all(scfg);
 
         lv_obj_t *sec = drawer_section(DRAWER_SEC_SLEEP, y, 124);
         lv_obj_t *hdr = lv_label_create(sec);
@@ -18366,7 +18366,7 @@ static void drawer_build(void)
         lv_obj_set_style_text_font(s_dropdown_sleep, &lv_font_montserrat_28, 0);
         uint32_t sel = 0;
         for (uint32_t i = 0; i < sizeof(k_sleep_min_opts); i++)
-            if (k_sleep_min_opts[i] == scfg.display_sleep_min) { sel = i; break; }
+            if (k_sleep_min_opts[i] == scfg->display_sleep_min) { sel = i; break; }
         lv_dropdown_set_selected(s_dropdown_sleep, sel);
         lv_obj_add_event_cb(s_dropdown_sleep, drawer_dropdown_sleep_cb, LV_EVENT_VALUE_CHANGED, NULL);
         // Style the lazily-created option list: montserrat_28 (match the closed
@@ -18380,8 +18380,8 @@ static void drawer_build(void)
     // with a hysteresis resume) to reduce long-term wear from sitting at
     // 100% on a permanently-plugged-in unit.
     {
-        qmx_settings_t ccfg;
-        settings_load_all(&ccfg);
+        SETTINGS_ON_HEAP(ccfg);
+        settings_load_all(ccfg);
 
         lv_obj_t *sec = drawer_section(DRAWER_SEC_CHARGE, y, 136);
         lv_obj_t *chg_lbl = lv_label_create(sec);
@@ -18389,13 +18389,13 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(chg_lbl, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(chg_lbl, &lv_font_montserrat_28, 0);
         lv_obj_align(chg_lbl, LV_ALIGN_TOP_LEFT, 0, 10);
-        s_check_charge_limit = make_drawer_checkbox(sec, ccfg.charge_limit_en,
+        s_check_charge_limit = make_drawer_checkbox(sec, ccfg->charge_limit_en,
                                                      drawer_check_charge_limit_cb, NULL);
         lv_obj_align(s_check_charge_limit, LV_ALIGN_TOP_RIGHT, 0, 6);
 
         char cbuf[28];
         s_lbl_charge_limit_pct = lv_label_create(sec);
-        snprintf(cbuf, sizeof(cbuf), "Stop charging at: %u%%", (unsigned)ccfg.charge_limit_pct);
+        snprintf(cbuf, sizeof(cbuf), "Stop charging at: %u%%", (unsigned)ccfg->charge_limit_pct);
         lv_label_set_text(s_lbl_charge_limit_pct, cbuf);
         lv_obj_set_style_text_color(s_lbl_charge_limit_pct, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(s_lbl_charge_limit_pct, &lv_font_montserrat_28, 0);
@@ -18403,7 +18403,7 @@ static void drawer_build(void)
         s_slider_charge_limit_pct = lv_slider_create(sec);
         lv_obj_set_size(s_slider_charge_limit_pct, DRAWER_W - 32, 30);
         lv_slider_set_range(s_slider_charge_limit_pct, 50, 100);
-        lv_slider_set_value(s_slider_charge_limit_pct, ccfg.charge_limit_pct, LV_ANIM_OFF);
+        lv_slider_set_value(s_slider_charge_limit_pct, ccfg->charge_limit_pct, LV_ANIM_OFF);
         lv_obj_align(s_slider_charge_limit_pct, LV_ALIGN_TOP_LEFT, 0, 96);
         lv_obj_add_event_cb(s_slider_charge_limit_pct, drawer_slider_charge_limit_pct_cb, LV_EVENT_VALUE_CHANGED, NULL);
         y += 136;
@@ -18459,9 +18459,9 @@ static void drawer_build(void)
         char blbuf[32];
         uint8_t bl_pct = 100;
         {
-            qmx_settings_t scfg4;
-            settings_load_all(&scfg4);
-            bl_pct = scfg4.brightness_pct;
+            SETTINGS_ON_HEAP(scfg4);
+            settings_load_all(scfg4);
+            bl_pct = scfg4->brightness_pct;
         }
         snprintf(blbuf, sizeof(blbuf), "Display brightness: %u%%", (unsigned)bl_pct);
         lv_label_set_text(s_lbl_brightness, blbuf);
@@ -18756,9 +18756,9 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(il_lbl, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(il_lbl, &lv_font_montserrat_28, 0);
         lv_obj_align(il_lbl, LV_ALIGN_TOP_LEFT, 0, 128);
-        qmx_settings_t ilcfg;
-        settings_load_all(&ilcfg);
-        s_check_tx_subnet = make_drawer_checkbox(sec, ilcfg.tx_subnet_interlock,
+        SETTINGS_ON_HEAP(ilcfg);
+        settings_load_all(ilcfg);
+        s_check_tx_subnet = make_drawer_checkbox(sec, ilcfg->tx_subnet_interlock,
                                                  drawer_check_tx_subnet_cb, NULL);
         lv_obj_align(s_check_tx_subnet, LV_ALIGN_TOP_RIGHT, 0, 124);
 
@@ -18829,9 +18829,9 @@ static void drawer_build(void)
         lv_obj_align(s_dropdown_bpregion, LV_ALIGN_TOP_LEFT, 0, 40);
         lv_obj_set_style_text_font(s_dropdown_bpregion, &lv_font_montserrat_28, 0);
         {
-            qmx_settings_t bcfg;
-            settings_load_all(&bcfg);
-            if (bcfg.bandplan_region <= 3) lv_dropdown_set_selected(s_dropdown_bpregion, bcfg.bandplan_region);
+            SETTINGS_ON_HEAP(bcfg);
+            settings_load_all(bcfg);
+            if (bcfg->bandplan_region <= 3) lv_dropdown_set_selected(s_dropdown_bpregion, bcfg->bandplan_region);
         }
         lv_obj_add_event_cb(s_dropdown_bpregion, drawer_dropdown_bpregion_cb, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(s_dropdown_bpregion, drawer_dropdown_cmap_open_cb, LV_EVENT_CLICKED, NULL);
@@ -18911,9 +18911,9 @@ static void drawer_build(void)
         lv_obj_set_style_text_font(bt_lbl, &lv_font_montserrat_28, 0);
         lv_obj_align(bt_lbl, LV_ALIGN_TOP_LEFT, 0, 50);
         {
-            qmx_settings_t bc;
-            settings_load_all(&bc);
-            s_cb_bt = make_drawer_checkbox(sec, bc.bt_mouse_en, drawer_bt_cb, NULL);
+            SETTINGS_ON_HEAP(bc);
+            settings_load_all(bc);
+            s_cb_bt = make_drawer_checkbox(sec, bc->bt_mouse_en, drawer_bt_cb, NULL);
         }
         // x offset 0, matching every other drawer checkbox (Live spots, RBN,
         // Flip 180...). -8 put this one visibly out of the column.
@@ -19067,8 +19067,8 @@ static void drawer_build(void)
     // all of them, in ONE section so they hide and reflow together in FT8 mode -
     // the lane only exists on the panadapter page.
     {
-        qmx_settings_t scfg_spots;
-        settings_load_all(&scfg_spots);
+        SETTINGS_ON_HEAP(scfg_spots);
+        settings_load_all(scfg_spots);
         lv_obj_t *sec = drawer_section(DRAWER_SEC_SPOTS, y, 278);   /* four source rows + the mode-filter row */
         // Reordered and renamed (operator, 2026-09-16): "POTA spots / SOTA
         // spots / CW spots / Phone spots", each row's text coloured to match
@@ -19084,7 +19084,7 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(hdr, lv_color_hex(SPOTS_COL_POTA), 0);
         lv_obj_set_style_text_font(hdr, &lv_font_montserrat_28, 0);
         lv_obj_align(hdr, LV_ALIGN_TOP_LEFT, 0, 10);
-        s_check_spots = make_drawer_checkbox(sec, scfg_spots.spots_en, drawer_spots_cb, NULL);
+        s_check_spots = make_drawer_checkbox(sec, scfg_spots->spots_en, drawer_spots_cb, NULL);
         lv_obj_align(s_check_spots, LV_ALIGN_TOP_RIGHT, 0, 6);
 
         // SOTA: summit activations by way of spothole.app. Same weight and
@@ -19096,7 +19096,7 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(sota_lbl, lv_color_hex(SPOTS_COL_POTA), 0);
         lv_obj_set_style_text_font(sota_lbl, &lv_font_montserrat_28, 0);
         lv_obj_align(sota_lbl, LV_ALIGN_TOP_LEFT, 0, 62);
-        s_check_sota = make_drawer_checkbox(sec, scfg_spots.sota_en, drawer_sota_cb, NULL);
+        s_check_sota = make_drawer_checkbox(sec, scfg_spots->sota_en, drawer_sota_cb, NULL);
         lv_obj_align(s_check_sota, LV_ALIGN_TOP_RIGHT, 0, 62);
 
         // RBN: CW skimmers, the only source with its own colour (green) -
@@ -19109,7 +19109,7 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(rbn_lbl, lv_color_hex(SPOTS_COL_RBN), 0);
         lv_obj_set_style_text_font(rbn_lbl, &lv_font_montserrat_28, 0);
         lv_obj_align(rbn_lbl, LV_ALIGN_TOP_LEFT, 0, 114);
-        s_check_rbn = make_drawer_checkbox(sec, scfg_spots.rbn_en, drawer_rbn_cb, NULL);
+        s_check_rbn = make_drawer_checkbox(sec, scfg_spots->rbn_en, drawer_rbn_cb, NULL);
         lv_obj_align(s_check_rbn, LV_ALIGN_TOP_RIGHT, 0, 114);
 
         // DX cluster: the only source carrying PHONE spots - RBN is skimmers
@@ -19121,7 +19121,7 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(dxc_lbl, lv_color_hex(SPOTS_COL_POTA), 0);
         lv_obj_set_style_text_font(dxc_lbl, &lv_font_montserrat_28, 0);
         lv_obj_align(dxc_lbl, LV_ALIGN_TOP_LEFT, 0, 166);
-        s_check_cluster = make_drawer_checkbox(sec, scfg_spots.cluster_en, drawer_cluster_cb, NULL);
+        s_check_cluster = make_drawer_checkbox(sec, scfg_spots->cluster_en, drawer_cluster_cb, NULL);
         lv_obj_align(s_check_cluster, LV_ALIGN_TOP_RIGHT, 0, 166);
 
         // Not a source - a filter over all four, so it sits below them with a
@@ -19134,7 +19134,7 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(smf_lbl, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(smf_lbl, &lv_font_montserrat_28, 0);
         lv_obj_align(smf_lbl, LV_ALIGN_TOP_LEFT, 0, 228);
-        s_check_spotmode = make_drawer_checkbox(sec, scfg_spots.spots_mode_filter,
+        s_check_spotmode = make_drawer_checkbox(sec, scfg_spots->spots_mode_filter,
                                                 drawer_spotmode_cb, NULL);
         lv_obj_align(s_check_spotmode, LV_ALIGN_TOP_RIGHT, 0, 228);
         y += 278;
@@ -19197,10 +19197,10 @@ static void drawer_build(void)
         // value - and because each slider's callback reads the OTHER slider's
         // on-screen value, dragging one would then clobber the other back to
         // the default. Reading the stored value here fixes both.
-        qmx_settings_t dbcfg;
-        settings_load_all(&dbcfg);
-        int db_min_v = (int)dbcfg.db_min;
-        int db_max_v = (int)dbcfg.db_max;
+        SETTINGS_ON_HEAP(dbcfg);
+        settings_load_all(dbcfg);
+        int db_min_v = (int)dbcfg->db_min;
+        int db_max_v = (int)dbcfg->db_max;
 
         lv_obj_t *sec = drawer_section(DRAWER_SEC_DBRANGE, y, 212);
         lv_obj_t *db_hdr = lv_label_create(sec);
@@ -19256,9 +19256,9 @@ static void drawer_build(void)
         // class of bug as the dB Range sliders above: main.c applies
         // cfg.ema_alpha to the render pipeline at boot, but the slider used to
         // build at 0.40 regardless of the saved value).
-        qmx_settings_t smcfg;
-        settings_load_all(&smcfg);
-        int alpha_v = (int)(smcfg.ema_alpha * 100.0f + 0.5f);
+        SETTINGS_ON_HEAP(smcfg);
+        settings_load_all(smcfg);
+        int alpha_v = (int)(smcfg->ema_alpha * 100.0f + 0.5f);
         if (alpha_v < 5)   alpha_v = 5;
         if (alpha_v > 100) alpha_v = 100;
 
@@ -19300,7 +19300,7 @@ static void drawer_build(void)
         lv_obj_align(s_dropdown_peak, LV_ALIGN_TOP_LEFT, 0, 148);
         lv_obj_set_style_text_font(s_dropdown_peak, &lv_font_montserrat_28, 0);
         for (size_t i = 0; i < sizeof(PEAK_STEPS) / sizeof(PEAK_STEPS[0]); i++) {
-            if (PEAK_STEPS[i] == smcfg.spec_peak_s) {
+            if (PEAK_STEPS[i] == smcfg->spec_peak_s) {
                 lv_dropdown_set_selected(s_dropdown_peak, (uint32_t)i);
                 break;
             }
@@ -19338,8 +19338,8 @@ static void drawer_build(void)
         // CW transmit offset (Roy KI0ER): don't zero-beat the station you are
         // calling. Centre of the slider is OFF, so "no offset" is one obvious
         // place rather than a value you have to know. Steps of 10 Hz.
-        qmx_settings_t cwcfg;
-        settings_load_all(&cwcfg);
+        SETTINGS_ON_HEAP(cwcfg);
+        settings_load_all(cwcfg);
         s_lbl_cwtxoff = lv_label_create(sec);
         lv_obj_set_style_text_color(s_lbl_cwtxoff, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(s_lbl_cwtxoff, &lv_font_montserrat_28, 0);
@@ -19354,12 +19354,12 @@ static void drawer_build(void)
         // whether or not they ever open settings. Verified on hardware by
         // planting 800 Hz before flashing: "CW TX offset 800 Hz is outside the
         // +/-300 range - clamped to 300" at t+3.0 s.
-        int cwoff = cwcfg.cw_tx_offset_hz;
+        int cwoff = cwcfg->cw_tx_offset_hz;
         if (cwoff >  CW_TX_OFFSET_MAX_HZ) cwoff =  CW_TX_OFFSET_MAX_HZ;
         if (cwoff < -CW_TX_OFFSET_MAX_HZ) cwoff = -CW_TX_OFFSET_MAX_HZ;
-        if (cwoff != cwcfg.cw_tx_offset_hz) {
+        if (cwoff != cwcfg->cw_tx_offset_hz) {
             ESP_LOGW(TAG, "CW TX offset %d Hz is outside the +/-%d range - clamped to %d",
-                     cwcfg.cw_tx_offset_hz, CW_TX_OFFSET_MAX_HZ, cwoff);
+                     cwcfg->cw_tx_offset_hz, CW_TX_OFFSET_MAX_HZ, cwoff);
             settings_set_cw_tx_offset_hz((int16_t)cwoff);
         }
         ui_set_cw_tx_offset_label(cwoff);
@@ -19405,7 +19405,7 @@ static void drawer_build(void)
         {
             /* cwcfg is already loaded above in this scope - no second copy of a
                multi-kilobyte struct on the stack. */
-            s_check_cw_decode = make_drawer_checkbox(sec, cwcfg.cw_decode_en,
+            s_check_cw_decode = make_drawer_checkbox(sec, cwcfg->cw_decode_en,
                                                  drawer_cw_decode_cb, NULL);
             lv_obj_align(s_check_cw_decode, LV_ALIGN_TOP_LEFT, 0, 240);
             lv_obj_t *dl = lv_label_create(sec);
@@ -19581,9 +19581,9 @@ static void drawer_build(void)
         s_lbl_ifcal = lv_label_create(sec);
         char ifbuf[24];
         {
-            qmx_settings_t scfg2;
-            settings_load_all(&scfg2);
-            snprintf(ifbuf, sizeof(ifbuf), "CW trim: %+d Hz", (int)scfg2.cw_cal_hz);
+            SETTINGS_ON_HEAP(scfg2);
+            settings_load_all(scfg2);
+            snprintf(ifbuf, sizeof(ifbuf), "CW trim: %+d Hz", (int)scfg2->cw_cal_hz);
         }
         lv_label_set_text(s_lbl_ifcal, ifbuf);
         lv_obj_set_style_text_color(s_lbl_ifcal, lv_color_hex(0xFFFFFF), 0);
@@ -19594,9 +19594,9 @@ static void drawer_build(void)
         lv_obj_set_size(s_slider_ifcal, DRAWER_W - 32, 30);
         lv_slider_set_range(s_slider_ifcal, -100, 100);
         {
-            qmx_settings_t scfg3;
-            settings_load_all(&scfg3);
-            lv_slider_set_value(s_slider_ifcal, (int)scfg3.cw_cal_hz, LV_ANIM_OFF);
+            SETTINGS_ON_HEAP(scfg3);
+            settings_load_all(scfg3);
+            lv_slider_set_value(s_slider_ifcal, (int)scfg3->cw_cal_hz, LV_ANIM_OFF);
         }
         lv_obj_align(s_slider_ifcal, LV_ALIGN_TOP_LEFT, 0, 70);
         lv_obj_add_event_cb(s_slider_ifcal, drawer_slider_ifcal_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -19618,9 +19618,9 @@ static void drawer_build(void)
         lv_obj_align(s_dropdown_cmap, LV_ALIGN_TOP_LEFT, 0, 40);
         lv_obj_set_style_text_font(s_dropdown_cmap, &lv_font_montserrat_28, 0);
         {
-            qmx_settings_t scfg;
-            settings_load_all(&scfg);
-            if (scfg.colormap_idx < 4) lv_dropdown_set_selected(s_dropdown_cmap, scfg.colormap_idx);
+            SETTINGS_ON_HEAP(scfg);
+            settings_load_all(scfg);
+            if (scfg->colormap_idx < 4) lv_dropdown_set_selected(s_dropdown_cmap, scfg->colormap_idx);
         }
         lv_obj_add_event_cb(s_dropdown_cmap, drawer_dropdown_cmap_cb, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(s_dropdown_cmap, drawer_dropdown_cmap_open_cb, LV_EVENT_CLICKED, NULL);
@@ -19646,9 +19646,9 @@ static void drawer_build(void)
         lv_obj_align(dd, LV_ALIGN_TOP_LEFT, 0, 40);
         lv_obj_set_style_text_font(dd, &lv_font_montserrat_28, 0);
         {
-            qmx_settings_t fcfg;
-            settings_load_all(&fcfg);
-            lv_dropdown_set_selected(dd, fcfg.freq_sep_style == 1 ? 1 : 0);
+            SETTINGS_ON_HEAP(fcfg);
+            settings_load_all(fcfg);
+            lv_dropdown_set_selected(dd, fcfg->freq_sep_style == 1 ? 1 : 0);
         }
         lv_obj_add_event_cb(dd, drawer_dropdown_freqsep_cb, LV_EVENT_VALUE_CHANGED, NULL);
         /* ...the SLEEP opener, not the colour-map one. LVGL caps an option
@@ -19693,8 +19693,8 @@ static void drawer_build(void)
     // blend / FFT window. All slide live - changes scroll in from the top of
     // the waterfall as you drag.
     {
-        qmx_settings_t wcfg;
-        settings_load_all(&wcfg);
+        SETTINGS_ON_HEAP(wcfg);
+        settings_load_all(wcfg);
 
         // 404 = 484 minus the 80 px the removed "Adaptive floor" row occupied
         // (it was 384 before spur suppression was added at the bottom). This
@@ -19714,7 +19714,7 @@ static void drawer_build(void)
 
         // Black level
         s_lbl_wf_black = lv_label_create(sec);
-        snprintf(wbuf, sizeof(wbuf), "Black level: %d dB", (int)(wcfg.wf_black_db + 0.5f));
+        snprintf(wbuf, sizeof(wbuf), "Black level: %d dB", (int)(wcfg->wf_black_db + 0.5f));
         lv_label_set_text(s_lbl_wf_black, wbuf);
         lv_obj_set_style_text_color(s_lbl_wf_black, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(s_lbl_wf_black, &lv_font_montserrat_28, 0);
@@ -19722,13 +19722,13 @@ static void drawer_build(void)
         s_slider_wf_black = lv_slider_create(sec);
         lv_obj_set_size(s_slider_wf_black, DRAWER_W - 32, 30);
         lv_slider_set_range(s_slider_wf_black, 0, 30);
-        lv_slider_set_value(s_slider_wf_black, (int)(wcfg.wf_black_db + 0.5f), LV_ANIM_OFF);
+        lv_slider_set_value(s_slider_wf_black, (int)(wcfg->wf_black_db + 0.5f), LV_ANIM_OFF);
         lv_obj_align(s_slider_wf_black, LV_ALIGN_TOP_LEFT, 0, 72);
         lv_obj_add_event_cb(s_slider_wf_black, drawer_slider_wf_black_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
         // Contrast (dB span)
         s_lbl_wf_contrast = lv_label_create(sec);
-        snprintf(wbuf, sizeof(wbuf), "Contrast: %d dB", (int)(wcfg.wf_contrast_db + 0.5f));
+        snprintf(wbuf, sizeof(wbuf), "Contrast: %d dB", (int)(wcfg->wf_contrast_db + 0.5f));
         lv_label_set_text(s_lbl_wf_contrast, wbuf);
         lv_obj_set_style_text_color(s_lbl_wf_contrast, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(s_lbl_wf_contrast, &lv_font_montserrat_28, 0);
@@ -19736,7 +19736,7 @@ static void drawer_build(void)
         s_slider_wf_contrast = lv_slider_create(sec);
         lv_obj_set_size(s_slider_wf_contrast, DRAWER_W - 32, 30);
         lv_slider_set_range(s_slider_wf_contrast, 10, 80);
-        lv_slider_set_value(s_slider_wf_contrast, (int)(wcfg.wf_contrast_db + 0.5f), LV_ANIM_OFF);
+        lv_slider_set_value(s_slider_wf_contrast, (int)(wcfg->wf_contrast_db + 0.5f), LV_ANIM_OFF);
         lv_obj_align(s_slider_wf_contrast, LV_ALIGN_TOP_LEFT, 0, 144);
         lv_obj_add_event_cb(s_slider_wf_contrast, drawer_slider_wf_contrast_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
@@ -19769,7 +19769,7 @@ static void drawer_build(void)
         lv_obj_set_size(s_dropdown_wf_window, DRAWER_W - 32, 50);
         lv_obj_align(s_dropdown_wf_window, LV_ALIGN_TOP_LEFT, 0, 220);
         lv_obj_set_style_text_font(s_dropdown_wf_window, &lv_font_montserrat_28, 0);
-        if (wcfg.wf_window <= 2) lv_dropdown_set_selected(s_dropdown_wf_window, wcfg.wf_window);
+        if (wcfg->wf_window <= 2) lv_dropdown_set_selected(s_dropdown_wf_window, wcfg->wf_window);
         lv_obj_add_event_cb(s_dropdown_wf_window, drawer_dropdown_wf_window_cb, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(s_dropdown_wf_window, drawer_dropdown_cmap_open_cb, LV_EVENT_CLICKED, NULL);
 
@@ -19801,7 +19801,7 @@ static void drawer_build(void)
         lv_obj_align(s_dropdown_wf_speed, LV_ALIGN_TOP_LEFT, 0, 316);
         lv_obj_set_style_text_font(s_dropdown_wf_speed, &lv_font_montserrat_28, 0);
         lv_dropdown_set_selected(s_dropdown_wf_speed,
-                                 (uint32_t)wf_rate_step_index(wcfg.wf_rows_per_s));
+                                 (uint32_t)wf_rate_step_index(wcfg->wf_rows_per_s));
         lv_obj_add_event_cb(s_dropdown_wf_speed, drawer_dropdown_wf_speed_cb, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(s_dropdown_wf_speed, drawer_dropdown_cmap_open_cb, LV_EVENT_CLICKED, NULL);
 
@@ -19854,9 +19854,9 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(rp_lbl, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(rp_lbl, &lv_font_montserrat_28, 0);
         lv_obj_align(rp_lbl, LV_ALIGN_TOP_LEFT, 0, 10);
-        qmx_settings_t rpcfg;
-        settings_load_all(&rpcfg);
-        s_rit_pill_show = rpcfg.rit_pill_show;
+        SETTINGS_ON_HEAP(rpcfg);
+        settings_load_all(rpcfg);
+        s_rit_pill_show = rpcfg->rit_pill_show;
         s_check_rit_pill = make_drawer_checkbox(sec, s_rit_pill_show,
                                                 drawer_check_rit_pill_cb, NULL);
         lv_obj_align(s_check_rit_pill, LV_ALIGN_TOP_RIGHT, 0, 6);
@@ -19872,9 +19872,9 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(dist_lbl, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(dist_lbl, &lv_font_montserrat_28, 0);
         lv_obj_align(dist_lbl, LV_ALIGN_TOP_LEFT, 0, 10);
-        qmx_settings_t scfg_dist;
-        settings_load_all(&scfg_dist);
-        s_distance_in_miles = scfg_dist.distance_in_miles;
+        SETTINGS_ON_HEAP(scfg_dist);
+        settings_load_all(scfg_dist);
+        s_distance_in_miles = scfg_dist->distance_in_miles;
         s_check_distance_miles = make_drawer_checkbox(sec, s_distance_in_miles, drawer_check_distance_miles_cb, NULL);
         lv_obj_align(s_check_distance_miles, LV_ALIGN_TOP_RIGHT, 0, 6);
 
@@ -19887,7 +19887,7 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(early_lbl, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(early_lbl, &lv_font_montserrat_28, 0);
         lv_obj_align(early_lbl, LV_ALIGN_TOP_LEFT, 0, 66);
-        s_ft8_early_decode = scfg_dist.ft8_early_decode;
+        s_ft8_early_decode = scfg_dist->ft8_early_decode;
         s_check_ft8_early = make_drawer_checkbox(sec, s_ft8_early_decode, drawer_check_ft8_early_cb, NULL);
         lv_obj_align(s_check_ft8_early, LV_ALIGN_TOP_RIGHT, 0, 62);
 
@@ -19898,7 +19898,7 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(psk_lbl, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(psk_lbl, &lv_font_montserrat_28, 0);
         lv_obj_align(psk_lbl, LV_ALIGN_TOP_LEFT, 0, 122);
-        s_check_pskrep = make_drawer_checkbox(sec, scfg_dist.pskreporter_en, drawer_check_pskrep_cb, NULL);
+        s_check_pskrep = make_drawer_checkbox(sec, scfg_dist->pskreporter_en, drawer_check_pskrep_cb, NULL);
         lv_obj_align(s_check_pskrep, LV_ALIGN_TOP_RIGHT, 0, 118);
         y += 168;
     }
@@ -19991,9 +19991,9 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(s_lbl_sim_mode, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(s_lbl_sim_mode, &lv_font_montserrat_28, 0);
         lv_obj_align(s_lbl_sim_mode, LV_ALIGN_TOP_LEFT, 0, 10);
-        qmx_settings_t scfg_sim;
-        settings_load_all(&scfg_sim);
-        s_sim_mode_en = scfg_sim.sim_mode_en;
+        SETTINGS_ON_HEAP(scfg_sim);
+        settings_load_all(scfg_sim);
+        s_sim_mode_en = scfg_sim->sim_mode_en;
         s_check_sim_mode = make_drawer_checkbox(sec, s_sim_mode_en, drawer_check_sim_mode_cb, NULL);
         lv_obj_align(s_check_sim_mode, LV_ALIGN_TOP_RIGHT, 0, 6);
         ui_refresh_sim_mode_indicator();   // also re-asserts the checkbox (apply_sim_mode_lock)
@@ -20009,9 +20009,9 @@ static void drawer_build(void)
         lv_obj_set_style_text_color(lbl, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(lbl, &lv_font_montserrat_28, 0);
         lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, 0, 10);
-        qmx_settings_t scfg_cwsim;
-        settings_load_all(&scfg_cwsim);
-        s_cw_sim_en = scfg_cwsim.cw_sim_en;
+        SETTINGS_ON_HEAP(scfg_cwsim);
+        settings_load_all(scfg_cwsim);
+        s_cw_sim_en = scfg_cwsim->cw_sim_en;
         s_check_cw_sim = make_drawer_checkbox(sec, s_cw_sim_en, drawer_check_cw_sim_cb, NULL);
         lv_obj_align(s_check_cw_sim, LV_ALIGN_TOP_RIGHT, 0, 6);
         y += 56;
@@ -20049,8 +20049,8 @@ static void drawer_build(void)
     /* ---- WSPR ------------------------------------------------------------
      * Shown only on the WSPR page (drawer_sec_visible), like the FT8 sections. */
     {
-        qmx_settings_t ws;
-        settings_load_all(&ws);
+        SETTINGS_ON_HEAP(ws);
+        settings_load_all(ws);
 
         /* 270, not 352/302/334: "Allow transmitting" removed (352 -> 302),
          * the calibration-applied hint added (302 -> 334), the "Protect
@@ -20248,8 +20248,8 @@ static void drawer_build(void)
         y += 356;
     }
     {
-        qmx_settings_t ws;
-        settings_load_all(&ws);
+        SETTINGS_ON_HEAP(ws);
+        settings_load_all(ws);
         /* 200, not 100: the bursts-per-transmission dropdown below adds a
          * second header+dropdown pair. SECTION HEIGHT AND THE y += AT THE END
          * OF THIS BLOCK MUST MOVE TOGETHER - this file records a release where
@@ -20281,7 +20281,7 @@ static void drawer_build(void)
         lv_obj_align(tdd, LV_ALIGN_TOP_LEFT, 0, 78);
         lv_obj_set_style_text_font(tdd, &lv_font_montserrat_28, 0);
         {
-            uint8_t t = ws.wspr_tx_cycles;
+            uint8_t t = ws->wspr_tx_cycles;
             if (t > 4) t = 1;
             lv_dropdown_set_selected(tdd, (uint16_t)t);
         }
@@ -20305,7 +20305,7 @@ static void drawer_build(void)
         lv_obj_align(rdd, LV_ALIGN_TOP_LEFT, (DRAWER_W - 48) / 2 + 16, 78);
         lv_obj_set_style_text_font(rdd, &lv_font_montserrat_28, 0);
         {
-            uint8_t r = ws.wspr_rx_cycles;
+            uint8_t r = ws->wspr_rx_cycles;
             if (r < 1 || r > 20) r = 4;
             lv_dropdown_set_selected(rdd, (uint16_t)(r - 1));
         }
@@ -20326,8 +20326,8 @@ static void drawer_build(void)
         y += 260;
     }
     {
-        qmx_settings_t ws;
-        settings_load_all(&ws);
+        SETTINGS_ON_HEAP(ws);
+        settings_load_all(ws);
         /* ⛔ NO SEPARATE ON/OFF SWITCH. The picker already decides it:
          * hop_modal saves settings_set_wspr_hop_en(popcount(mask) > 1), so
          * ticking a second band IS turning hopping on and untickng back to one
@@ -20354,15 +20354,15 @@ static void drawer_build(void)
         y += 104;
     }
     {
-        qmx_settings_t ws;
-        settings_load_all(&ws);
+        SETTINGS_ON_HEAP(ws);
+        settings_load_all(ws);
         lv_obj_t *sec = drawer_section(DRAWER_SEC_WSPRNET, y, 56);
         lv_obj_t *l = lv_label_create(sec);
         lv_label_set_text(l, "Publish spots to wsprnet");
         lv_obj_set_style_text_color(l, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(l, &lv_font_montserrat_28, 0);
         lv_obj_align(l, LV_ALIGN_TOP_LEFT, 0, 10);
-        s_check_wspr_net = make_drawer_checkbox(sec, ws.wspr_net_en, drawer_check_wspr_net_cb, NULL);
+        s_check_wspr_net = make_drawer_checkbox(sec, ws->wspr_net_en, drawer_check_wspr_net_cb, NULL);
         lv_obj_align(s_check_wspr_net, LV_ALIGN_TOP_RIGHT, 0, 6);
         y += 56;
     }
@@ -21600,9 +21600,9 @@ static void drawer_slider_cwtxoff_cb(lv_event_t *e)
 static void drawer_cwtxoff_nudge_cb(lv_event_t *e)
 {
     int delta = (int)(intptr_t)lv_event_get_user_data(e);
-    qmx_settings_t c;
-    settings_load_all(&c);
-    int hz = (int)c.cw_tx_offset_hz + delta;
+    SETTINGS_ON_HEAP(c);
+    settings_load_all(c);
+    int hz = (int)c->cw_tx_offset_hz + delta;
     if (hz >  CW_TX_OFFSET_MAX_HZ) hz =  CW_TX_OFFSET_MAX_HZ;
     if (hz < -CW_TX_OFFSET_MAX_HZ) hz = -CW_TX_OFFSET_MAX_HZ;
     settings_set_cw_tx_offset_hz((int16_t)hz);
@@ -21882,8 +21882,8 @@ static void bt_restart_start_breathing(lv_obj_t *lbl)
 static void drawer_bt_restart_refresh(void)
 {
     if (!s_bt_restart_btn || !s_drawer_sections[DRAWER_SEC_BT]) return;
-    qmx_settings_t s;
-    settings_load_all(&s);
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
 
     // Repaint the tick from the stored setting, not from whatever this drawer
     // was built with. bt_mouse_en can also be changed from the web Settings
@@ -21892,11 +21892,11 @@ static void drawer_bt_restart_refresh(void)
     // drawer contradicting itself. lv_obj_add_state()/clear_state() do not
     // send VALUE_CHANGED, so this cannot re-enter drawer_bt_cb().
     if (s_cb_bt) {
-        if (s.bt_mouse_en) lv_obj_add_state(s_cb_bt, LV_STATE_CHECKED);
+        if (s->bt_mouse_en) lv_obj_add_state(s_cb_bt, LV_STATE_CHECKED);
         else               lv_obj_clear_state(s_cb_bt, LV_STATE_CHECKED);
     }
 
-    const bool pending = (s.bt_mouse_en != bt_hid_mouse_enabled_at_boot());
+    const bool pending = (s->bt_mouse_en != bt_hid_mouse_enabled_at_boot());
     const int  h       = pending ? DRAWER_BT_H_PENDING : DRAWER_BT_H_PLAIN;
 
     // ⛔ RE-ASSERT THE ANIMATION EVERY TIME, ABOVE THE "nothing moved" GUARD.
@@ -24028,9 +24028,9 @@ static void kbd_sc_zoom_out(void) { kbd_zoom_step(false); }
 
 static void kbd_bright_step(int delta)
 {
-    qmx_settings_t c;
-    settings_load_all(&c);
-    int p = (int)c.brightness_pct + delta;
+    SETTINGS_ON_HEAP(c);
+    settings_load_all(c);
+    int p = (int)c->brightness_pct + delta;
     if (p < 10)  p = 10;      // never to zero: that is what Display off is for,
     if (p > 100) p = 100;     // and a dark screen with no way back is a trap
     display_set_brightness(p);
@@ -24100,9 +24100,9 @@ static kbd_bindings_t s_kbd_bind;
 
 static void kbd_bindings_load(void)
 {
-    qmx_settings_t c;
-    settings_load_all(&c);
-    s_kbd_bind = c.kbd_bindings;
+    SETTINGS_ON_HEAP(c);
+    settings_load_all(c);
+    s_kbd_bind = c->kbd_bindings;
     if (s_kbd_bind.n == 0 || s_kbd_bind.n > KBD_BINDINGS_MAX) {
         // Never configured (or a blob from a build with a different layout) -
         // fall back to the built-ins rather than to NO shortcuts, so an upgrade

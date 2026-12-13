@@ -689,9 +689,9 @@ static void bp_open(void)
     lv_obj_clear_flag(s_bp_panel, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_move_foreground(s_bp_panel);
 
-    qmx_settings_t cs;
-    settings_load_all(&cs);
-    const uint32_t cur = cs.wspr_dial_hz;
+    SETTINGS_ON_HEAP(cs);
+    settings_load_all(cs);
+    const uint32_t cur = cs->wspr_dial_hz;
     for (int k = 0; k < s_bp_n; k++) {
         lv_obj_t *r = lv_obj_create(s_bp_panel);
         lv_obj_set_size(r, EX_W - 16, BP_ROW_H - 2);
@@ -730,9 +730,9 @@ static void bp_open(void)
 static void bp_button_refresh(void)
 {
     if (!s_lbl_dial) return;
-    qmx_settings_t bs;
-    settings_load_all(&bs);
-    const uint32_t hz = bs.wspr_dial_hz;
+    SETTINGS_ON_HEAP(bs);
+    settings_load_all(bs);
+    const uint32_t hz = bs->wspr_dial_hz;
     const char *bn = wspr_band_name_for_dial(hz);
     char fs[20], t[44];
     format_freq_hz(hz, g_freq_style, fs, sizeof(fs));
@@ -913,8 +913,8 @@ static void hop_modal_open_cb(lv_event_t *e)
         ch[i].name = kBands[idx[i]].name;
         ch[i].bit  = idx[i];            /* the mask indexes the FULL table */
     }
-    qmx_settings_t hs;
-    settings_load_all(&hs);
+    SETTINGS_ON_HEAP(hs);
+    settings_load_all(hs);
     /* Says how it works, in the order the questions actually arise. The
      * operator asked all three of these, which is the sign the window was
      * showing controls without explaining them:
@@ -928,7 +928,7 @@ static void hop_modal_open_cb(lv_event_t *e)
         "\n"
         "Fewer than two ticked means no hopping at all: the band\n"
         "selector on the page decides, and the radio stays there.",
-        ch, n, hs.wspr_hop_mask, hop_mask_changed, hop_picker_closed, hop_picker_extra);
+        ch, n, hs->wspr_hop_mask, hop_mask_changed, hop_picker_closed, hop_picker_extra);
 }
 
 /* Opened from the settings drawer now that the button has moved off this page.
@@ -945,8 +945,8 @@ void wspr_screen_view_open_hop_picker(void)
 static void hop_button_refresh(void)
 {
     if (!s_lbl_hop) return;
-    qmx_settings_t hs;
-    settings_load_all(&hs);
+    SETTINGS_ON_HEAP(hs);
+    settings_load_all(hs);
 
     uint8_t bands[16];
     int n = wspr_bands_available(bands, (int)sizeof(bands));
@@ -954,7 +954,7 @@ static void hop_button_refresh(void)
     size_t off = 0;
     int ticked = 0;
     for (int i = 0; i < n && off < sizeof(t) - 8; i++) {
-        if (!(hs.wspr_hop_mask & (1u << bands[i]))) continue;
+        if (!(hs->wspr_hop_mask & (1u << bands[i]))) continue;
         ticked++;
         off += (size_t)snprintf(t + off, sizeof(t) - off, "%s%s",
                                 ticked > 1 ? " " : "", kBands[bands[i]].name);
@@ -1210,10 +1210,10 @@ static void hop_maybe(void)
      * through all three - which is exactly what he asked for the first time. */
     if (!wspr_rx_running()) return;
 
-    qmx_settings_t hs;
-    settings_load_all(&hs);
-    const uint16_t mask = hs.wspr_hop_mask;
-    if (!hs.wspr_hop_en || __builtin_popcount(mask) < 2) {
+    SETTINGS_ON_HEAP(hs);
+    settings_load_all(hs);
+    const uint16_t mask = hs->wspr_hop_mask;
+    if (!hs->wspr_hop_en || __builtin_popcount(mask) < 2) {
         s_hop_hold = s_hop_next = false;
         return;
     }
@@ -1242,8 +1242,8 @@ static void hop_maybe(void)
      * receive dwell, and the rotation below carries on from wherever this
      * leaves the radio. The single forced first burst is not predicted here
      * and goes out on whatever band is current. */
-    if (!manual && hs.wspr_tx_en && hs.wspr_tx_cycles > 0 &&
-        wspr_sched_is_tx_cycle(next_cycle, hs.wspr_tx_cycles, hs.wspr_rx_cycles)) {
+    if (!manual && hs->wspr_tx_en && hs->wspr_tx_cycles > 0 &&
+        wspr_sched_is_tx_cycle(next_cycle, hs->wspr_tx_cycles, hs->wspr_rx_cycles)) {
         int list[N_BANDS], n = 0;
         for (int i = 0; i < N_BANDS; i++) {
             if (!(mask & (1u << i))) continue;
@@ -1252,9 +1252,9 @@ static void hop_maybe(void)
         }
         s_hop_done_cycle = next_cycle;
         if (n < 1) return;
-        const int i = list[wspr_sched_tx_band_slot(next_cycle, hs.wspr_tx_cycles,
-                                                   hs.wspr_rx_cycles, n)];
-        if (kBands[i].dial_hz == hs.wspr_dial_hz) return;
+        const int i = list[wspr_sched_tx_band_slot(next_cycle, hs->wspr_tx_cycles,
+                                                   hs->wspr_rx_cycles, n)];
+        if (kBands[i].dial_hz == hs->wspr_dial_hz) return;
         settings_set_wspr_dial_hz(kBands[i].dial_hz);
         wspr_rx_wf_floor_reset();
         cat_set_frequency_forced(kBands[i].dial_hz);
@@ -1271,8 +1271,8 @@ static void hop_maybe(void)
      * hop is on a cycle count that is a multiple of N since the epoch, so every
      * Tab5 with the same setting hops together. N = 1 is the old behaviour. */
     {
-        const int stay = (hs.wspr_hop_stay_cycles >= 1 && hs.wspr_hop_stay_cycles <= 30)
-                       ? hs.wspr_hop_stay_cycles : 1;
+        const int stay = (hs->wspr_hop_stay_cycles >= 1 && hs->wspr_hop_stay_cycles <= 30)
+                       ? hs->wspr_hop_stay_cycles : 1;
         if (!manual && next_cycle % stay != 0) return;
     }
 
@@ -1280,7 +1280,7 @@ static void hop_maybe(void)
      * table's order and an operator can predict where it goes next. */
     int cur = -1;
     for (int i = 0; i < N_BANDS; i++)
-        if (kBands[i].dial_hz == hs.wspr_dial_hz) { cur = i; break; }
+        if (kBands[i].dial_hz == hs->wspr_dial_hz) { cur = i; break; }
 
     int pick = -1;
     for (int step = 1; step <= N_BANDS; step++) {
@@ -1296,7 +1296,7 @@ static void hop_maybe(void)
         pick = i;
         break;
     }
-    if (pick < 0 || kBands[pick].dial_hz == hs.wspr_dial_hz) {
+    if (pick < 0 || kBands[pick].dial_hz == hs->wspr_dial_hz) {
         s_hop_done_cycle = next_cycle;
         return;
     }
@@ -1456,9 +1456,9 @@ static uint32_t s_mismatch_page_hz;
 static void tx_toggle_cb(lv_event_t *e)
 {
     (void)e;
-    qmx_settings_t st;
-    settings_load_all(&st);
-    const bool turning_off = st.wspr_tx_en;
+    SETTINGS_ON_HEAP(st);
+    settings_load_all(st);
+    const bool turning_off = st->wspr_tx_en;
 
     /* The SWR latch blocks every TX. A tap clears it, as on the FT8 page, and
      * leaves transmit OFF: the operator checks the antenna, then switches on. */
@@ -1503,10 +1503,10 @@ static void tx_toggle_cb(lv_event_t *e)
         return;
     }
     s_tx_wanted_uncal = false;
-    settings_set_wspr_tx_en(!st.wspr_tx_en);
+    settings_set_wspr_tx_en(!st->wspr_tx_en);
     /* Re-roll which cycle transmits next, so the countdown on this very button
      * is right the moment it is pressed rather than at the next boundary. */
-    wspr_rx_tx_schedule_reset(!turning_off, st.wspr_tx_cycles, st.wspr_rx_cycles);
+    wspr_rx_tx_schedule_reset(!turning_off, st->wspr_tx_cycles, st->wspr_rx_cycles);
 
     /* ⭐ SWITCHING OFF STOPS A BURST THAT IS ON THE AIR (Roy KI0ER, 2026-09-01:
      * "if that button is tapped while actively transmitting, nothing happens and
@@ -2798,9 +2798,9 @@ void wspr_screen_view_tick(void)
                     ESP_LOGW(TAG, "dial: CAT never became ready - the radio keeps "
                                   "whatever frequency it is on");
             } else {
-                qmx_settings_t ds;
-                settings_load_all(&ds);
-                const uint32_t want = ds.wspr_dial_hz;
+                SETTINGS_ON_HEAP(ds);
+                settings_load_all(ds);
+                const uint32_t want = ds->wspr_dial_hz;
                 const uint32_t have = cat_get_frequency();
                 if (want && have != want) {
                     /* Forced: the ordinary setter shares a 200 ms rate limit
@@ -2817,7 +2817,7 @@ void wspr_screen_view_tick(void)
                      * uncalibrated, on the new one. Re-resolve now rather
                      * than leaving the radio at whatever the OLD band's
                      * voltage happened to be. */
-                    wspr_pa_apply_declared_dbm(ds.wspr_tx_dbm);
+                    wspr_pa_apply_declared_dbm(ds->wspr_tx_dbm);
                 } else if (want) {
                     ESP_LOGI(TAG, "dial: radio already on %lu Hz", (unsigned long)want);
                 }
@@ -2891,9 +2891,9 @@ void wspr_screen_view_tick(void)
          * start yanking the dial back from under them. */
         {
             static uint32_t s_last_mismatch = 0;
-            qmx_settings_t ms;
-            settings_load_all(&ms);
-            const uint32_t want = ms.wspr_dial_hz;
+            SETTINGS_ON_HEAP(ms);
+            settings_load_all(ms);
+            const uint32_t want = ms->wspr_dial_hz;
             const uint32_t have = cat_get_frequency();
             /* ⚠ AND NOT RIGHT AFTER ANY RETUNE OF THE PAGE'S DIAL. Only the
              * entry push armed the settle below, so every band hop (and the
@@ -2964,8 +2964,8 @@ void wspr_screen_view_tick(void)
      * that the operator should never have to wonder whether it is
      * transmitting. 110 s is a long time to be unsure. */
     {
-        qmx_settings_t st;
-        settings_load_all(&st);
+        SETTINGS_ON_HEAP(st);
+        settings_load_all(st);
 
         char txt[48];
         int secs = 0;
@@ -2983,7 +2983,7 @@ void wspr_screen_view_tick(void)
          * Deliberately NOT a block. It is the operator's radio, and there are
          * legitimate reasons (a low supply, a dummy load, a QMX already turned
          * down). It just may not be silent. */
-        bool unprotected = st.wspr_tx_en && !st.wspr_pa_reduce;
+        bool unprotected = st->wspr_tx_en && !st->wspr_pa_reduce;
 
         /* ⛔ EVERY BRANCH BELOW MUST SET ITS OWN PLATE COLOUR, and one did not.
          * The "TX ON next m:ss" branch set no background at all, so the button
@@ -3005,14 +3005,14 @@ void wspr_screen_view_tick(void)
             snprintf(txt, sizeof(txt), "TX  in %d:%02d%s", secs / 60, secs % 60,
                      unprotected ? "\nFULL PWR" : "");
             plate = UI_COLOR_PRIMARY;
-        } else if (st.wspr_tx_en && !cat_is_ready() && !settings_get_sim_mode_en()) {
+        } else if (st->wspr_tx_en && !cat_is_ready() && !settings_get_sim_mode_en()) {
             /* ⛔ No radio, no countdown (Mark N8MH, 2026-12-05): with the radio
              * gone the button still read "TX ON next 3:xx" for 23 minutes
              * while every arm was refused. Transmit stays ON as a setting;
              * the button says why nothing will go out. */
             snprintf(txt, sizeof(txt), "TX  ON  no radio");
             plate = UI_COLOR_SURFACE_RAISED;
-        } else if (st.wspr_tx_en) {
+        } else if (st->wspr_tx_en) {
             /* ⭐ COUNT DOWN WHENEVER TRANSMIT IS ON, not only while ARMED
              * (operator, 2026-09-02: "TX ON button never count down any more?
              * This was an important info").
@@ -3322,8 +3322,8 @@ void wspr_screen_view_tick(void)
      * with band hopping on the answer CHANGES - a band printed once when the
      * page was built would be wrong for most of the session, which is worse
      * than absent. Blank if the dial matches no WSPR band. */
-    qmx_settings_t bs; settings_load_all(&bs);
-    const char *bn = wspr_band_name_for_dial(bs.wspr_dial_hz);
+    SETTINGS_ON_HEAP(bs); settings_load_all(bs);
+    const char *bn = wspr_band_name_for_dial(bs->wspr_dial_hz);
     if (bn) snprintf(c, sizeof(c), "%sm   cycle  %d:%02d / 2:00", bn, into / 60, into % 60);
     else    snprintf(c, sizeof(c), "cycle  %d:%02d / 2:00", into / 60, into % 60);
     lv_label_set_text(s_lbl_cycle, c);

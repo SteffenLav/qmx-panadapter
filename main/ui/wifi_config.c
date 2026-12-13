@@ -601,10 +601,10 @@ void wifi_config_modal_show(void)
     // with an empty string every time the modal is opened and saved (this
     // was the "WiFi forgets my password / reason=210 can't join" bug). To
     // set an open network, clear the field explicitly.
-    qmx_settings_t s;
-    settings_load_all(&s);
-    lv_textarea_set_text(s_ta_ssid, s.wifi_ssid);
-    lv_textarea_set_text(s_ta_pass, s.wifi_pass);
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    lv_textarea_set_text(s_ta_ssid, s->wifi_ssid);
+    lv_textarea_set_text(s_ta_pass, s->wifi_pass);
     lv_textarea_set_password_mode(s_ta_pass, true);
     s_pass_shown = false;
     if (s_eye_lbl) lv_label_set_text(s_eye_lbl, LV_SYMBOL_EYE_CLOSE);
@@ -612,7 +612,7 @@ void wifi_config_modal_show(void)
     // Sync the WiFi on/off icon from the persisted setting every time the
     // modal opens (there's no other UI surface for it now that the drawer
     // checkbox is gone).
-    s_wifi_on = s.wifi_enabled;
+    s_wifi_on = s->wifi_enabled;
     if (s_wifi_slash) {
         if (s_wifi_on) lv_obj_add_flag(s_wifi_slash, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_clear_flag(s_wifi_slash, LV_OBJ_FLAG_HIDDEN);
@@ -626,5 +626,5 @@ void wifi_config_modal_show(void)
     lv_obj_clear_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_modal);
     s_modal_open = true;
-    ESP_LOGI(TAG, "Modal shown (current SSID='%s')", s.wifi_ssid);
+    ESP_LOGI(TAG, "Modal shown (current SSID='%s')", s->wifi_ssid);
 }

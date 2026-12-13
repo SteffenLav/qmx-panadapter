@@ -27,9 +27,9 @@ static void prompt_close(void)
 // done either way, so a user who declines isn't nagged on the next boot.
 static void start_identity_step(void)
 {
-    qmx_settings_t s;
-    settings_load_all(&s);
-    if (s.my_callsign[0] == '\0' || s.my_grid[0] == '\0') {
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    if (s->my_callsign[0] == '\0' || s->my_grid[0] == '\0') {
         ESP_LOGI(TAG, "offering callsign/grid setup");
         identity_config_modal_show();
     }
@@ -142,15 +142,15 @@ static void onboarding_run(lv_timer_t *t)
 {
     lv_timer_delete(t);   // one-shot
 
-    qmx_settings_t s;
-    settings_load_all(&s);
-    if (s.onboarded) {
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    if (s->onboarded) {
         ESP_LOGI(TAG, "already onboarded; nothing to do");
         return;
     }
 
     // Step 1: WiFi - only prompt if it isn't configured already.
-    if (s.wifi_ssid[0] == '\0') {
+    if (s->wifi_ssid[0] == '\0') {
         prompt_build();
         lv_obj_clear_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(s_modal);

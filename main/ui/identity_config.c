@@ -204,14 +204,14 @@ void identity_config_modal_show(void)
     modal_build();  // no-op if already built (idempotent via s_modal guard)
     if (s_modal_open) return;
 
-    qmx_settings_t s;
-    settings_load_all(&s);
-    lv_textarea_set_text(s_ta_call, s.my_callsign);
-    lv_textarea_set_text(s_ta_grid, s.my_grid);
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    lv_textarea_set_text(s_ta_call, s->my_callsign);
+    lv_textarea_set_text(s_ta_grid, s->my_grid);
 
     lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_modal);
     s_modal_open = true;
-    ESP_LOGI(TAG, "Modal shown (call='%s' grid='%s')", s.my_callsign, s.my_grid);
+    ESP_LOGI(TAG, "Modal shown (call='%s' grid='%s')", s->my_callsign, s->my_grid);
 }

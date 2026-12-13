@@ -161,9 +161,9 @@ static void save_cb(lv_event_t *e)
     (void)e;
     // Only the roster fields; everything else as saved (the Options window
     // underneath does the same the other way round).
-    qmx_settings_t cur;
-    settings_load_all(&cur);
-    ft8_filters_t f = cur.ft8_filters;
+    SETTINGS_ON_HEAP(cur);
+    settings_load_all(cur);
+    ft8_filters_t f = cur->ft8_filters;
     f.roster_only_wanted = lv_obj_has_state(s_cb_only, LV_STATE_CHECKED);
     f.roster_wanted      = (uint8_t)lv_dropdown_get_selected(s_dd_wanted);
     f.roster_band_mode   = (uint8_t)lv_dropdown_get_selected(s_dd_count);
@@ -354,9 +354,9 @@ void ft8_roster_modal_show(void)
 {
     build();
     if (s_open) return;
-    qmx_settings_t s;
-    settings_load_all(&s);
-    const ft8_filters_t *f = &s.ft8_filters;
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    const ft8_filters_t *f = &s->ft8_filters;
     #define SETCB(cb, on) do { if (on) lv_obj_add_state(cb, LV_STATE_CHECKED); else lv_obj_clear_state(cb, LV_STATE_CHECKED); } while (0)
     SETCB(s_cb_only, f->roster_only_wanted);
     SETCB(s_cb_new,  f->roster_new_calls);

@@ -406,6 +406,14 @@ add_custom_command(
     VERBATIM
 )
 
+# T228: a settings copy on a task stack is 4376 bytes. Refuse it at build time.
+add_custom_command(
+    TARGET ${COMPONENT_LIB} PRE_BUILD
+    COMMAND ${PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_settings_stack.py"
+    COMMENT "Checking no settings copy is on a task stack"
+    VERBATIM
+)
+
 # Refuse to build if a PSRAM-stack task can leak its stack: vTaskDelete() on a
 # psram_task_create*() task frees nothing (psram_task.h, #279). 2026-11-11:
 # six tasks did it, one of them 16 KB on every WSPR visit. The rule had been in

@@ -335,11 +335,11 @@ static void update_info_line(void)
 // typed in should take effect on the very next refresh tick.
 static void refresh_own_position(void)
 {
-    qmx_settings_t s;
-    settings_load_all(&s);
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
     bool   was_have = s_have_me;
     double was_lat = s_my_lat, was_lon = s_my_lon;
-    s_have_me = s.my_grid[0] && maidenhead_to_latlon(s.my_grid, &s_my_lat, &s_my_lon);
+    s_have_me = s->my_grid[0] && maidenhead_to_latlon(s->my_grid, &s_my_lat, &s_my_lon);
     // The zoom anchor and every line start here, so the cached map is stale.
     if (s_have_me != was_have || s_my_lat != was_lat || s_my_lon != was_lon) { map_mark_dirty(); map_spots_changed(); }
 }

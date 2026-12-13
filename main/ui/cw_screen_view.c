@@ -338,12 +338,12 @@ static void refresh_mem_labels(void);    // fwd - defined right below, but set_t
 static void refresh_set_toggle(void)
 {
     if (!s_btn_set_a || !s_btn_set_b) return;
-    qmx_settings_t s;
-    settings_load_all(&s);
-    lv_obj_t *on  = s.cw_msg_set ? s_btn_set_b : s_btn_set_a;
-    lv_obj_t *off = s.cw_msg_set ? s_btn_set_a : s_btn_set_b;
-    lv_obj_t *lbl_on  = s.cw_msg_set ? s_lbl_set_b : s_lbl_set_a;
-    lv_obj_t *lbl_off = s.cw_msg_set ? s_lbl_set_a : s_lbl_set_b;
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    lv_obj_t *on  = s->cw_msg_set ? s_btn_set_b : s_btn_set_a;
+    lv_obj_t *off = s->cw_msg_set ? s_btn_set_a : s_btn_set_b;
+    lv_obj_t *lbl_on  = s->cw_msg_set ? s_lbl_set_b : s_lbl_set_a;
+    lv_obj_t *lbl_off = s->cw_msg_set ? s_lbl_set_a : s_lbl_set_b;
     lv_obj_set_style_bg_color(on,  lv_color_hex(UI_COLOR_MODE_CW_TEXT), 0);
     lv_obj_set_style_bg_opa(on, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(off, lv_color_hex(0x2a2f37), 0);
@@ -367,13 +367,13 @@ static void set_toggle_cb(lv_event_t *e)
 // otherwise — either way the operator sees what a tap will actually send.
 static void refresh_mem_labels(void)
 {
-    qmx_settings_t s;
-    settings_load_all(&s);
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
     for (int i = 0; i < N_CW_MEM; i++) {
         if (!s_lbl_mem[i]) continue;
         char exp[CW_SEND_MAX + 1];
         const char *missing = NULL;
-        const char *m = active_cw_msg(&s, i);
+        const char *m = active_cw_msg(s, i);
         const char *txt = m[0] ? m : "(empty)";
         if (m[0] && expand_macros(m, exp, sizeof(exp), &missing))
             txt = exp;
@@ -858,14 +858,14 @@ static void edit_open(int slot)
 {
     (void)slot;
     edit_build();
-    qmx_settings_t s;
-    settings_load_all(&s);
-    s_edit_set = s.cw_msg_set;
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    s_edit_set = s->cw_msg_set;
     if (s_edit_title)
         lv_label_set_text_fmt(s_edit_title, "CW macros - %s",
                                s_edit_set ? "Contest" : "General");
     for (int i = 0; i < N_CW_MEM; i++) {
-        lv_textarea_set_text(s_edit_ta6[i], active_cw_msg(&s, i));
+        lv_textarea_set_text(s_edit_ta6[i], active_cw_msg(s, i));
         lv_obj_remove_state(s_edit_ta6[i], LV_STATE_FOCUSED);
     }
     /* No field is focused on open, so nothing is a paste target yet - a
@@ -1326,9 +1326,9 @@ static void mem_released_cb(lv_event_t *e)
     if (fired) return;                  // the hold opened the editor, or a slide abandoned it
     if (idx < 0 || idx >= N_CW_MEM) return;
 
-    qmx_settings_t s;
-    settings_load_all(&s);
-    const char *m = active_cw_msg(&s, idx);
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    const char *m = active_cw_msg(s, idx);
     if (!m[0]) { edit_open(idx); return; }   // empty slot: edit it
     send_cw_text(m);
 }
@@ -2113,9 +2113,9 @@ static void tick_cb(lv_timer_t *t)
 
     // ESM/card refresh + the phantom practice pump (CW sim only).
     {
-        qmx_settings_t qs;
-        settings_load_all(&qs);
-        if (qs.cw_sim_en) cw_qso_sim_tick();
+        SETTINGS_ON_HEAP(qs);
+        settings_load_all(qs);
+        if (qs->cw_sim_en) cw_qso_sim_tick();
 
         /* ⛔ cw_msg_set CAN ALSO CHANGE WHILE THIS PAGE IS UP, same class of
          * gap as the activation check above. The web's General/Contest
@@ -2127,8 +2127,8 @@ static void tick_cb(lv_timer_t *t)
          * Operator, 2026-11-09: "toggling General/Contest set does not
          * change the Tab5 setting" - it had, just not the display. */
         static int s_msg_set_seen = -1;
-        if ((int)qs.cw_msg_set != s_msg_set_seen) {
-            s_msg_set_seen = qs.cw_msg_set;
+        if ((int)qs->cw_msg_set != s_msg_set_seen) {
+            s_msg_set_seen = qs->cw_msg_set;
             refresh_set_toggle();
             refresh_mem_labels();
         }
@@ -2633,9 +2633,9 @@ void cw_screen_view_show(void)
 {
     if (!s_container) return;
     {
-        qmx_settings_t s;
-        settings_load_all(&s);
-        cw_qso_set_my_call(s.my_callsign);   // capture heuristics need it
+        SETTINGS_ON_HEAP(s);
+        settings_load_all(s);
+        cw_qso_set_my_call(s->my_callsign);   // capture heuristics need it
     }
     refresh_set_toggle();
     refresh_mem_labels();

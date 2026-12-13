@@ -47,9 +47,9 @@ static const char *TAG = "ft8_screen";
 // read (no flash I/O), so this is safe to call every tick.
 static int row_stale_sec(void)
 {
-    qmx_settings_t qs;
-    settings_load_all(&qs);
-    return qs.ft8_filters.max_age_sec ? (int)qs.ft8_filters.max_age_sec : FT8_ROW_STALE_SEC;
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
+    return qs->ft8_filters.max_age_sec ? (int)qs->ft8_filters.max_age_sec : FT8_ROW_STALE_SEC;
 }
 
 // Hard ceiling on the parity-aware aging PAUSE above. The pause itself is right

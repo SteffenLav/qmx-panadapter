@@ -25,10 +25,10 @@ static bool s_auto_started;
 
 ft8_hound_mode_t ft8_hound_mode(void)
 {
-    qmx_settings_t s;
-    settings_load_all(&s);
-    if (s.hound_mode > (uint8_t)FT8_HOUND_AUTO) return FT8_HOUND_AUTO;
-    return (ft8_hound_mode_t)s.hound_mode;
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    if (s->hound_mode > (uint8_t)FT8_HOUND_AUTO) return FT8_HOUND_AUTO;
+    return (ft8_hound_mode_t)s->hound_mode;
 }
 
 // Is this message text a plain CQ (with or without a modifier - "CQ", "CQ DX",
@@ -233,9 +233,9 @@ void ft8_hound_tick(int64_t slot_sec)
     if (st != FT8_QSO_IDLE) return;
     s_auto_started = false;
 
-    qmx_settings_t qs;
-    settings_load_all(&qs);
-    if (!qs.my_callsign[0] || !qs.my_grid[0]) return;   // cannot transmit without identity
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
+    if (!qs->my_callsign[0] || !qs->my_grid[0]) return;   // cannot transmit without identity
 
     // 11 KB on the stack, which is only safe because this runs on the decode
     // task's 64 KB stack - the same reason ft8_robot_tick() can do it. Do NOT

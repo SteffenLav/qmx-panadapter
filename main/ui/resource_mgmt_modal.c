@@ -1300,16 +1300,16 @@ static void modal_build(void)
 // drawer checkbox re-reads its setting on open").
 static void rows_refresh_from_settings(void)
 {
-    qmx_settings_t s;
-    settings_load_all(&s);
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
 
     struct { int row; bool val; } vals[] = {
-        { ROW_SPOTMAP,  s.spotmap_en },
-        { ROW_RBN,      s.rbn_en },
-        { ROW_CLUSTER,  s.cluster_en },
-        { ROW_SPOTS,    s.spots_en },
-        { ROW_PSKRX,    s.psk_rx_en },
-        { ROW_PSKTX,    s.pskreporter_en },
+        { ROW_SPOTMAP,  s->spotmap_en },
+        { ROW_RBN,      s->rbn_en },
+        { ROW_CLUSTER,  s->cluster_en },
+        { ROW_SPOTS,    s->spots_en },
+        { ROW_PSKRX,    s->psk_rx_en },
+        { ROW_PSKTX,    s->pskreporter_en },
         { ROW_BINAURAL, rx_audio_get_binaural_enabled() },
     };
     if (s_cb_audio) {

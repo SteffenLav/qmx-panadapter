@@ -306,10 +306,10 @@ uint8_t *lotw_build_tq8_gz(int from, int max_qsos,
     *signed_out = 0;
     err[0] = '\0';
 
-    qmx_settings_t cfg;
-    settings_load_all(&cfg);
-    if (!cfg.my_callsign[0]) { snprintf(err, errlen, "callsign not set"); return NULL; }
-    if (!cfg.lotw_dxcc[0])   { snprintf(err, errlen, "LoTW DXCC entity not set"); return NULL; }
+    SETTINGS_ON_HEAP(cfg);
+    settings_load_all(cfg);
+    if (!cfg->my_callsign[0]) { snprintf(err, errlen, "callsign not set"); return NULL; }
+    if (!cfg->lotw_dxcc[0])   { snprintf(err, errlen, "LoTW DXCC entity not set"); return NULL; }
     if (!lotw_cert_present()) { snprintf(err, errlen, "no LoTW certificate imported"); return NULL; }
 
     int total = adif_log_count();
@@ -361,19 +361,19 @@ uint8_t *lotw_build_tq8_gz(int from, int max_qsos,
         // the name alone and rejects the combined form outright, so strip
         // anything up to and including a comma rather than fail the upload on
         // a formatting choice the operator can't be expected to know about.
-        const char *county = cfg.lotw_county;
+        const char *county = cfg->lotw_county;
         const char *comma  = strchr(county, ',');
         if (comma) {
             county = comma + 1;
             while (*county == ' ') county++;
         }
         lotw_station_t st = {
-            .callsign   = cfg.my_callsign,
-            .dxcc       = cfg.lotw_dxcc,
-            .gridsquare = cfg.my_grid,
-            .cqz        = cfg.lotw_cqz,
-            .ituz       = cfg.lotw_ituz,
-            .us_state   = cfg.lotw_state,
+            .callsign   = cfg->my_callsign,
+            .dxcc       = cfg->lotw_dxcc,
+            .gridsquare = cfg->my_grid,
+            .cqz        = cfg->lotw_cqz,
+            .ituz       = cfg->lotw_ituz,
+            .us_state   = cfg->lotw_state,
             .us_county  = county,
             .cert_pem   = cert_pem,
         };
@@ -545,19 +545,19 @@ bool lotw_upload_pending(lotw_upload_result_t *result)
     if (!result) return false;
     memset(result, 0, sizeof *result);
 
-    qmx_settings_t cfg;
-    settings_load_all(&cfg);
+    SETTINGS_ON_HEAP(cfg);
+    settings_load_all(cfg);
     if (!lotw_cert_present()) {
         snprintf(result->error, sizeof result->error, "no LoTW certificate imported");
         return false;
     }
-    if (!cfg.lotw_dxcc[0]) {
+    if (!cfg->lotw_dxcc[0]) {
         snprintf(result->error, sizeof result->error, "LoTW DXCC entity not set");
         return false;
     }
 
     int total = adif_log_count();
-    uint32_t cursor = cfg.lotw_uploaded_n;
+    uint32_t cursor = cfg->lotw_uploaded_n;
 
     while ((int)cursor < total) {
         int consumed = 0, nsigned = 0;
@@ -601,7 +601,7 @@ bool lotw_upload_pending(lotw_upload_result_t *result)
         if (msg[0]) snprintf(result->note, sizeof result->note, "%s", msg);
     }
 
-    if (cursor > cfg.lotw_uploaded_n)
+    if (cursor > cfg->lotw_uploaded_n)
         settings_set_lotw_uploaded_n(cursor);
 
     ESP_LOGI(TAG, "upload batch: %d uploaded, %d skipped, %d failed (%s)%s%s",

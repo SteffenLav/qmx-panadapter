@@ -19,9 +19,9 @@ static const char *TAG = "wspr_sim";
 
 bool wspr_sim_enabled(void)
 {
-    qmx_settings_t s;
-    settings_load_all(&s);
-    return s.sim_mode_en;
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    return s->sim_mode_en;
 }
 
 /* FLOAT throughout, not double: the P4's FPU is single-precision only, so a

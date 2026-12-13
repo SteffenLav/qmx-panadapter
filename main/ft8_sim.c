@@ -330,9 +330,9 @@ static bool split_around(const char *full, const char *needle,
 // Landing is instant (pre-synthesized text), so these ARE the landing times.
 static int reply_visibility_delay_sec(void)
 {
-    qmx_settings_t s;
-    settings_load_all(&s);
-    return s.ft8_early_decode ? 13 : 16;
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    return s->ft8_early_decode ? 13 : 16;
 }
 
 // Set (or replace) a phantom's pending message. The expensive synth+decode
@@ -666,8 +666,8 @@ static void ft8_sim_task(void *arg)
             ft8_robot_stand_down("simulation turned off");
         }
 
-        qmx_settings_t s;
-        settings_load_all(&s);
+        SETTINGS_ON_HEAP(s);
+        settings_load_all(s);
         // FT4 WORKS HERE NOW (#256). This used to be FT8-only, and the reason
         // given was honest: the synth was hardcoded to FT8's waveform and the
         // slot arithmetic to a flat 15 s, so phantom traffic in FT4 would have
@@ -698,7 +698,7 @@ static void ft8_sim_task(void *arg)
          * JS8 station list. js8_sim.c is the one that belongs there, and it
          * gates on the same setting with the opposite protocol test - one
          * switch, two simulators, and the protocol decides. */
-        if (!s.sim_mode_en || ui_mode_get() != UI_MODE_FT8 ||
+        if (!s->sim_mode_en || ui_mode_get() != UI_MODE_FT8 ||
             ft8_op_mode_get() == FT8_OP_MODE_JS8) {
             if (was_active) {
                 ESP_LOGI(TAG, "sim mode idle (off, not on the FT8 page, or JS8 - js8_sim has it)");
@@ -728,7 +728,7 @@ static void ft8_sim_task(void *arg)
             last_tx_slot = -1;
             continue;
         }
-        if (!s.my_callsign[0]) {
+        if (!s->my_callsign[0]) {
             if (!warned_no_call) {
                 ESP_LOGW(TAG, "sim mode ON but no callsign set (Settings) - idling, nothing will be injected");
                 warned_no_call = true;
@@ -738,7 +738,7 @@ static void ft8_sim_task(void *arg)
         }
         warned_no_call = false;
         if (!was_active) {
-            ESP_LOGI(TAG, "sim mode ON (my_call=%s)", s.my_callsign);
+            ESP_LOGI(TAG, "sim mode ON (my_call=%s)", s->my_callsign);
             was_active = true;
             // Mirror the OFF transition below: real decodes/pileup callers
             // sitting on screen from before the toggle are exactly as
@@ -752,8 +752,8 @@ static void ft8_sim_task(void *arg)
 
         char my_call[FT8_CALL_MAX_LEN];
         size_t n = 0;
-        for (; s.my_callsign[n] && n < sizeof(my_call) - 1; n++) {
-            my_call[n] = (char)toupper((unsigned char)s.my_callsign[n]);
+        for (; s->my_callsign[n] && n < sizeof(my_call) - 1; n++) {
+            my_call[n] = (char)toupper((unsigned char)s->my_callsign[n]);
         }
         my_call[n] = '\0';
 
@@ -819,7 +819,7 @@ static void ft8_sim_task(void *arg)
                             // if the state calls for it (e.g. 73 ack).
                             if (strcmp(suffix, "RR73") == 0 || strcmp(suffix, "73") == 0)
                                 s_phantoms[i].worked = true;
-                            schedule_phantom_reply(&s_phantoms[i], my_call, suffix, qso_state, s.field_day_en, our_slot);
+                            schedule_phantom_reply(&s_phantoms[i], my_call, suffix, qso_state, s->field_day_en, our_slot);
                             matched = true;
                             break;
                         }

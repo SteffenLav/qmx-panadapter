@@ -79,10 +79,10 @@ static void trim_inplace(char *s)
  * be transmitted, so all three cut it the same way. */
 static void build_default_cq(char *out, size_t len)
 {
-    qmx_settings_t s;
-    settings_load_all(&s);
-    if (s.my_callsign[0] && s.my_grid[0]) {
-        snprintf(out, len, "CQ %s %.4s", s.my_callsign, s.my_grid);
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    if (s->my_callsign[0] && s->my_grid[0]) {
+        snprintf(out, len, "CQ %s %.4s", s->my_callsign, s->my_grid);
     } else {
         snprintf(out, len, "CQ");
     }
@@ -192,18 +192,18 @@ static void apply_fd_tag(const char *base, char *out, size_t len, bool field_day
 void ft8_cq_get_active_text(char *out, size_t len)
 {
     if (!out || !len) return;
-    qmx_settings_t s;
-    settings_load_all(&s);
-    uint8_t sel = (s.cq_sel <= 2) ? s.cq_sel : 0;
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    uint8_t sel = (s->cq_sel <= 2) ? s->cq_sel : 0;
     char base[28];
-    if (s.cq_msg[sel][0]) {
-        strncpy(base, s.cq_msg[sel], sizeof(base) - 1);
+    if (s->cq_msg[sel][0]) {
+        strncpy(base, s->cq_msg[sel], sizeof(base) - 1);
         base[sizeof(base) - 1] = '\0';
     } else {
         build_default_cq(base, sizeof(base));  // empty slot -> default CQ
     }
     trim_inplace(base);   // tolerate an already-stored leading/trailing space
-    apply_fd_tag(base, out, len, s.field_day_en);
+    apply_fd_tag(base, out, len, s->field_day_en);
 }
 
 // Reflect single-selection in the radio column.
@@ -224,9 +224,9 @@ static void apply_radio_state(void)
 static void update_fd_preview(void)
 {
     if (!s_fd_hint) return;
-    qmx_settings_t s;
-    settings_load_all(&s);
-    if (!s.field_day_en) {
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    if (!s->field_day_en) {
         lv_label_set_text(s_fd_hint, "");
         return;
     }
@@ -381,9 +381,9 @@ static void add_suffix_cb(lv_event_t *e)
     (void)e;
     if (s_fd_locked) return;
     if (s_sel < 0 || s_sel >= N_CQ || !s_ta[s_sel]) return;
-    qmx_settings_t s;
-    settings_load_all(&s);
-    if (!s.my_callsign[0] || !s.my_grid[0]) return;  // nothing to add
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    if (!s->my_callsign[0] || !s->my_grid[0]) return;  // nothing to add
 
     lv_obj_t *ta = s_ta[s_sel];
     const char *cur = lv_textarea_get_text(ta);
@@ -391,7 +391,7 @@ static void add_suffix_cb(lv_event_t *e)
     lv_textarea_set_cursor_pos(ta, LV_TEXTAREA_CURSOR_LAST);
     if (len > 0 && cur[len - 1] != ' ') lv_textarea_add_text(ta, " ");
     char tail[24];
-    snprintf(tail, sizeof(tail), "%s %.4s", s.my_callsign, s.my_grid);
+    snprintf(tail, sizeof(tail), "%s %.4s", s->my_callsign, s->my_grid);
     lv_textarea_add_text(ta, tail);
 }
 
@@ -605,20 +605,20 @@ void ft8_cq_modal_show(void)
     modal_build();
     if (s_open) return;
 
-    qmx_settings_t s;
-    settings_load_all(&s);
-    s_sel = (s.cq_sel <= 2) ? s.cq_sel : 0;
-    s_stop_val = s.cq_max_calls;
-    s_listen_val = s.cq_listen_every;
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    s_sel = (s->cq_sel <= 2) ? s->cq_sel : 0;
+    s_stop_val = s->cq_max_calls;
+    s_listen_val = s->cq_listen_every;
     listen_btn_update_label();
     stop_btn_update_label();
 
     // Quick-insert button shows the actual call+grid (or a hint if unset).
     if (s_add_lbl) {
         char lbl[32];
-        if (s.my_callsign[0] && s.my_grid[0]) {
+        if (s->my_callsign[0] && s->my_grid[0]) {
             /* The label must promise exactly what the insert will add. */
-            snprintf(lbl, sizeof(lbl), "+ %s %.4s", s.my_callsign, s.my_grid);
+            snprintf(lbl, sizeof(lbl), "+ %s %.4s", s->my_callsign, s->my_grid);
         } else {
             snprintf(lbl, sizeof(lbl), "+ Call Grid (set ID)");
         }
@@ -626,7 +626,7 @@ void ft8_cq_modal_show(void)
     }
 
     for (int i = 0; i < N_CQ; i++) {
-        if (i == 0 && !s.cq_msg[0][0]) {
+        if (i == 0 && !s->cq_msg[0][0]) {
             char def[28];
             build_default_cq(def, sizeof(def));
             lv_textarea_set_text(s_ta[0], def);
@@ -636,7 +636,7 @@ void ft8_cq_modal_show(void)
             // opened rather than being quietly corrected on the way to the
             // radio. What is on screen is then what actually goes out.
             char shown[28];
-            strncpy(shown, s.cq_msg[i], sizeof(shown) - 1);
+            strncpy(shown, s->cq_msg[i], sizeof(shown) - 1);
             shown[sizeof(shown) - 1] = '\0';
             trim_inplace(shown);
             lv_textarea_set_text(s_ta[i], shown);
@@ -647,7 +647,7 @@ void ft8_cq_modal_show(void)
     // Field Day mode: dim the presets (their modifier word is overridden
     // either way) and show a live, always-accurate preview of what Call CQ
     // will actually transmit for the active preset.
-    apply_fd_dim(s.field_day_en);
+    apply_fd_dim(s->field_day_en);
     update_fd_preview();
 
     lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);

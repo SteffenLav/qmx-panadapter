@@ -1364,10 +1364,10 @@ void time_sync_init(i2c_master_bus_handle_t bus)
 
     // Seed the GPS verdict from the persisted auto-detection (for an offline
     // boot with no SNTP to re-verify); a fresh online detection overrides it.
-    qmx_settings_t icfg;
-    settings_load_all(&icfg);
-    s_qmx_gps_confirmed = icfg.qmx_gps;
-    s_qmx_time_pushed   = icfg.qmx_time_pushed;
+    SETTINGS_ON_HEAP(icfg);
+    settings_load_all(icfg);
+    s_qmx_gps_confirmed = icfg->qmx_gps;
+    s_qmx_time_pushed   = icfg->qmx_time_pushed;
 
     // Discard any verdict reached by the old, broken test, and assume we had set
     // this radio's clock. Both halves are deliberate:

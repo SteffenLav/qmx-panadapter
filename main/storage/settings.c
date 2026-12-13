@@ -1895,6 +1895,21 @@ static void load_from_nvs(qmx_settings_t *out)
  *
  * The narrow accessors are the real fix and they stay: settings_get_upload_cursors(),
  * settings_get_spots_lane(), settings_get_wifi_static(), settings_wifi_known_count(). */
+static EXT_RAM_BSS_ATTR qmx_settings_t s_spare_buf;
+
+qmx_settings_t *settings_buf_alloc(void)
+{
+    qmx_settings_t *p = heap_caps_calloc(1, sizeof(*p), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (p) return p;
+    ESP_LOGE(TAG, "settings buffer: no memory, using the shared spare");
+    return &s_spare_buf;
+}
+
+void settings_buf_free(qmx_settings_t **p)
+{
+    if (p && *p && *p != &s_spare_buf) heap_caps_free(*p);
+}
+
 void settings_load_all(qmx_settings_t *out)
 {
     if (!out) return;
@@ -2531,11 +2546,11 @@ void settings_set_cw_cal_hz(int16_t hz)
  * would. 1 = FT4, 2 = JS8, anything else = FT8. */
 uint32_t settings_get_ftx_freq_hz(uint8_t op_mode)
 {
-    qmx_settings_t c; settings_load_all(&c);
+    SETTINGS_ON_HEAP(c); settings_load_all(c);
     switch (op_mode) {
-        case 1:  return c.ft4_freq_hz;
-        case 2:  return c.js8_freq_hz;
-        default: return c.ft8_freq_hz;
+        case 1:  return c->ft4_freq_hz;
+        case 2:  return c->js8_freq_hz;
+        default: return c->ft8_freq_hz;
     }
 }
 void settings_set_ftx_freq_hz(uint8_t op_mode, uint32_t hz)

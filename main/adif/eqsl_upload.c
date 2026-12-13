@@ -173,16 +173,16 @@ bool eqsl_upload_pending(eqsl_upload_result_t *result)
     result->failed   = 0;
     result->error[0] = '\0';
 
-    qmx_settings_t cfg;
-    settings_load_all(&cfg);
+    SETTINGS_ON_HEAP(cfg);
+    settings_load_all(cfg);
 
-    if (!cfg.eqsl_user[0] || !cfg.eqsl_pswd[0]) {
+    if (!cfg->eqsl_user[0] || !cfg->eqsl_pswd[0]) {
         snprintf(result->error, sizeof(result->error), "no eQSL username/password set");
         return false;
     }
 
     int total = adif_log_count();
-    uint32_t n = cfg.eqsl_uploaded_n;
+    uint32_t n = cfg->eqsl_uploaded_n;
     if ((int)n >= total) {
         return true;  // nothing pending
     }
@@ -213,7 +213,7 @@ bool eqsl_upload_pending(eqsl_upload_result_t *result)
         bool ok = false;
         int added = 0, of_total = 0;
         char reason[96];
-        bool transport_ok = eqsl_post_batch(cfg.eqsl_user, cfg.eqsl_pswd, blob,
+        bool transport_ok = eqsl_post_batch(cfg->eqsl_user, cfg->eqsl_pswd, blob,
                                              &ok, &added, &of_total, reason, sizeof(reason));
         heap_caps_free(blob);
 
@@ -228,7 +228,7 @@ bool eqsl_upload_pending(eqsl_upload_result_t *result)
         n = idx;
     }
 
-    if (n > cfg.eqsl_uploaded_n) {
+    if (n > cfg->eqsl_uploaded_n) {
         settings_set_eqsl_uploaded_n(n);
     }
     return true;

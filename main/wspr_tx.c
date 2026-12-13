@@ -69,9 +69,9 @@ static const char *TAG = "wspr_tx";
  * simulation on takes effect immediately rather than at the next boot. */
 static bool sim_active(void)
 {
-    qmx_settings_t s;
-    settings_load_all(&s);
-    return s.sim_mode_en;
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    return s->sim_mode_en;
 }
 
 #define WSPR_SYMBOL_PERIOD_US   682667  // 8192/12000 s, in microseconds

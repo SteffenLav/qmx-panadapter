@@ -520,15 +520,15 @@ static void note_their_grid(const char *call, const char *grid)
 // (with err) if no callsign is configured.
 static bool load_my_call(char *err, size_t err_len)
 {
-    qmx_settings_t s;
-    settings_load_all(&s);
-    if (!s.my_callsign[0]) {
+    SETTINGS_ON_HEAP(s);
+    settings_load_all(s);
+    if (!s->my_callsign[0]) {
         if (err) snprintf(err, err_len, "Set your callsign first (Settings)");
         return false;
     }
     size_t ci;
-    for (ci = 0; ci < sizeof(s_my_call) - 1 && s.my_callsign[ci]; ci++) {
-        char c = s.my_callsign[ci];
+    for (ci = 0; ci < sizeof(s_my_call) - 1 && s->my_callsign[ci]; ci++) {
+        char c = s->my_callsign[ci];
         s_my_call[ci] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
     }
     s_my_call[ci] = '\0';
@@ -930,8 +930,8 @@ static bool scan_for_reply_to_me(int64_t slot_sec,
     int n = 0;
     ft8_screen_get_all(snap, FT8_CALL_TABLE_SIZE, &n);
 
-    qmx_settings_t qs;
-    settings_load_all(&qs);
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
 
     int     best_idx = -1;
     int16_t best_snr = INT16_MIN;
@@ -947,12 +947,12 @@ static bool scan_for_reply_to_me(int64_t slot_sec,
         // real answer to our CQ. Standard messages always carry a third
         // field, so this only ever admits the nonstd case. cqrun_answer()
         // doesn't need `rest` (it sends OUR measured report either way).
-        if (!ft8_filter_match(snap[i].last_text, &qs.ft8_filters)) continue;
+        if (!ft8_filter_match(snap[i].last_text, &qs->ft8_filters)) continue;
         // Worked-before: tok2 is the answering station's callsign. If we've
         // logged them already ON THIS BAND and the operator enabled the filter,
         // ignore their answer so the CQ keeps running for someone new (same rule
         // the robot applies to CQ callers). Band-aware: a new band is a new slot.
-        if (qs.ft8_filters.excl_worked_before &&
+        if (qs->ft8_filters.excl_worked_before &&
             adif_log_contains_call_on_band(tok2, cat_get_frequency())) continue;
         // ...and never inside the grace window, checkbox or not: the duplicate
         // guard would refuse to LOG the result, so answering would key the radio
@@ -1796,9 +1796,9 @@ static void register_miss(const char *waiting_for)
     // contacts a slot - and grey-listing the DXpedition you are trying to work
     // would be the exact opposite of what the operator wants.
     {
-        qmx_settings_t gq;
-        settings_load_all(&gq);
-        if (gq.greylist_en && tgt[0] && !s_hound_active) ft8_greylist_note_timeout(tgt);
+        SETTINGS_ON_HEAP(gq);
+        settings_load_all(gq);
+        if (gq->greylist_en && tgt[0] && !s_hound_active) ft8_greylist_note_timeout(tgt);
     }
 
     /* s_have_cq_saved alone, same reasoning as the DONE path: a pounce that
@@ -1989,8 +1989,8 @@ bool ft8_qso_start(const ft8_tx_request_t *tx1_req, char *err, size_t err_len)
     // since aged out of the decode table (race with a stale row tap), fall
     // back to the normal grid-based TX1 rather than risk a wrong-parity or
     // bogus-report first message.
-    qmx_settings_t qs;
-    settings_load_all(&qs);
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
 
     ft8_tx_request_t req_to_arm  = *tx1_req;
     ft8_qso_state_t  start_state = FT8_QSO_WAIT_RPT;
@@ -2080,12 +2080,12 @@ bool ft8_qso_start(const ft8_tx_request_t *tx1_req, char *err, size_t err_len)
         ESP_LOGW(TAG, "Fox/Hound has no JS8 form - refusing %s", tx1_req->target_call);
         if (err) snprintf(err, err_len, "Fox/Hound is FT8 only");
         return false;
-    } else if (qs.ft8_filters.skip_tx1 && hound) {
+    } else if (qs->ft8_filters.skip_tx1 && hound) {
         // Skip TX1 vetoed - see the note above. Say so, or this looks like the
         // toggle being ignored at random.
         ESP_LOGI(TAG, "Skip TX1 ignored for %s: a Fox needs the standard "
                       "grid -> report -> R-report exchange", tx1_req->target_call);
-    } else if (qs.ft8_filters.skip_tx1 || js8) {
+    } else if (qs->ft8_filters.skip_tx1 || js8) {
         // The decode-table snapshot is ~11 KB (FT8_CALL_TABLE_SIZE * sizeof(
         // ft8_call_t)) and MUST NOT be a stack local here: ft8_qso_start() runs
         // on the LVGL event-callback's small (~8 KB) task stack when a pounce is
@@ -2374,9 +2374,9 @@ static void cqrun_answer(const char *caller, int caller_freq, int caller_snr,
     // caller who answered on the very first slot of the CQ).
     ft8_pileup_remove(caller);
 
-    qmx_settings_t qs;
-    settings_load_all(&qs);
-    bool fd_mode = qs.field_day_en && qs.fd_class[0] && qs.fd_section[0];
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
+    bool fd_mode = qs->field_day_en && qs->fd_class[0] && qs->fd_section[0];
 
     bool ok;
     char rpt[8];
@@ -2403,7 +2403,7 @@ static void cqrun_answer(const char *caller, int caller_freq, int caller_snr,
         // Field Day: our first reply carries our own class+section (no "R" -
         // this is the first time we're sending it), not a numeric report.
         char exch[FT8_FD_EXCH_LEN];
-        snprintf(exch, sizeof(exch), "%s %s", qs.fd_class, qs.fd_section);
+        snprintf(exch, sizeof(exch), "%s %s", qs->fd_class, qs->fd_section);
         ok = send_next_fd(FT8_TX_KIND_REPLY, caller, our_freq, slot_sec, exch,
                           FT8_QSO_WAIT_ROGER);
         if (ok) ft8_status_set("QSO %s: answered - sending %s", caller, exch);
@@ -2480,8 +2480,8 @@ static void capture_pileup_callers(int64_t slot_sec)
     cur_target[sizeof(cur_target) - 1] = '\0';
     unlock();
 
-    qmx_settings_t qs_cap;
-    settings_load_all(&qs_cap);
+    SETTINGS_ON_HEAP(qs_cap);
+    settings_load_all(qs_cap);
 
     ft8_call_t snap[FT8_CALL_TABLE_SIZE];
     int n = 0;
@@ -2518,7 +2518,7 @@ static void capture_pileup_callers(int64_t slot_sec)
         // legitimate dupe callers from the pileup while the machine was
         // perfectly willing to WORK them (filter off) - inconsistent, and in
         // sim practice sessions it emptied the pileup almost entirely.
-        if (qs_cap.ft8_filters.excl_worked_before &&
+        if (qs_cap->ft8_filters.excl_worked_before &&
             adif_log_contains_call_on_band(tok2, cat_get_frequency())) {
             /* ⭐ THE OTHER HALF OF THE SILENCE. A caller refused HERE never
              * reaches the pile-up at all, so try_start_pileup_pounce()'s own
@@ -2665,8 +2665,8 @@ static void log_pileup_refusal(const ft8_pileup_entry_t *pile, int n,
 
 static bool try_start_pileup_pounce(void)
 {
-    qmx_settings_t qs;
-    settings_load_all(&qs);
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
 
     /* ⭐ THE LIST FIRST, THE SETTINGS SECOND, so the log can say "there were
      * four people waiting and the switch was off" - a different fault from
@@ -2676,7 +2676,7 @@ static bool try_start_pileup_pounce(void)
     int n = ft8_pileup_get_all(pile, FT8_PILEUP_MAX);
     pile_skip_t why[FT8_PILEUP_MAX] = {0};
 
-    if (!qs.ft8_filters.auto_pileup) {
+    if (!qs->ft8_filters.auto_pileup) {
         if (n > 0) log_pileup_refusal(pile, n, why, "'Auto-work the pileup' is OFF");
         return false;
     }
@@ -2684,17 +2684,17 @@ static bool try_start_pileup_pounce(void)
     // an operator who asked to choose has not asked to have the strongest caller
     // chosen for them a moment later - leaving both live would quietly defeat the
     // setting they just turned on.
-    if (qs.ft8_filters.cq_manual_pick) {
+    if (qs->ft8_filters.cq_manual_pick) {
         if (n > 0) log_pileup_refusal(pile, n, why, "'Pick callers myself' is ON");
         return false;
     }
-    if (!qs.my_callsign[0] || !qs.my_grid[0]) {
+    if (!qs->my_callsign[0] || !qs->my_grid[0]) {
         if (n > 0) log_pileup_refusal(pile, n, why, "no callsign/grid set");
         return false;
     }
     if (n <= 0) return false;      // genuinely nobody waiting - the quiet case
 
-    int best = pileup_pick_best(pile, n, &qs, why);
+    int best = pileup_pick_best(pile, n, qs, why);
 
     /* ⛔ AND NOT WHILE THEY ARE MID-QSO WITH SOMEBODY ELSE (Gyula HA3HZ,
      * 2026-08-30: "I did not call and did not mark YL3PK before, but the
@@ -2727,7 +2727,7 @@ static bool try_start_pileup_pounce(void)
         ESP_LOGI(TAG, "auto-pileup: skipping %s - busy with %s",
                  pile[best].call, busy_with);
         pile[best].call[0] = '\0';          /* take them out of THIS pass only */
-        best = pileup_pick_best(pile, n, &qs, why);
+        best = pileup_pick_best(pile, n, qs, why);
     }
     if (best < 0) {
         /* The case that used to be silent and is the whole reason the reasons
@@ -3432,8 +3432,8 @@ static void finish_wait_done(const char *target)
             unlock();
 
             // Build and save the ADIF record.
-            qmx_settings_t qs;
-            settings_load_all(&qs);
+            SETTINGS_ON_HEAP(qs);
+            settings_load_all(qs);
 
             // Look up their grid from the ft8_screen decode table.
             ft8_call_t snap[FT8_CALL_TABLE_SIZE];
@@ -3490,15 +3490,15 @@ static void finish_wait_done(const char *target)
             adif_qso_t qso = {
                 .their_call = target,
                 .my_call    = s_my_call,
-                .my_grid    = qs.my_grid,
+                .my_grid    = qs->my_grid,
                 .their_grid = their_grid,
                 .freq_hz    = cat_get_frequency(),
                 .mode       = ft8_op_mode_name(),
                 .rst_sent   = s_rst_sent,
                 .rst_rcvd   = s_rst_rcvd,
                 .qso_time   = time(NULL),
-                .my_arrl_class      = have_fd_exch ? qs.fd_class   : NULL,
-                .my_arrl_section    = have_fd_exch ? qs.fd_section : NULL,
+                .my_arrl_class      = have_fd_exch ? qs->fd_class   : NULL,
+                .my_arrl_section    = have_fd_exch ? qs->fd_section : NULL,
                 .their_arrl_class   = have_fd_exch ? their_fd_class   : NULL,
                 .their_arrl_section = have_fd_exch ? their_fd_section : NULL,
                 .their_sig      = their_sig[0] ? their_sig : NULL,
@@ -3567,12 +3567,12 @@ static void finish_wait_done(const char *target)
 /* Log a held QSO whose report has now arrived (see ft8_rcvd_hold.h). */
 static void log_held_qso(const ft8_rcvd_hold_t *h)
 {
-    qmx_settings_t qs;
-    settings_load_all(&qs);
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
     adif_qso_t qso = {
         .their_call     = h->call,
         .my_call        = s_my_call,
-        .my_grid        = qs.my_grid,
+        .my_grid        = qs->my_grid,
         .their_grid     = h->their_grid,
         .freq_hz        = h->freq_hz,
         .mode           = h->mode,
@@ -3682,9 +3682,9 @@ static void cq_listen_for_answers(int64_t slot_sec, int freq, bool late_look)
         // would look like the radio had stopped. capture_pileup_callers() has
         // already recorded this caller at the top of advance(), so they are
         // tappable in the pile-up list without anything extra here.
-        qmx_settings_t mp;
-        settings_load_all(&mp);
-        if (mp.ft8_filters.cq_manual_pick) {
+        SETTINGS_ON_HEAP(mp);
+        settings_load_all(mp);
+        if (mp->ft8_filters.cq_manual_pick) {
             ESP_LOGI(TAG, "CQ: manual pick is on - %s is waiting in the pile-up, "
                           "not answering automatically", caller);
             return;
@@ -4210,9 +4210,9 @@ static void ft8_qso_advance_body(int64_t slot_sec)
         }
     }
 
-    qmx_settings_t qs_exch;
-    settings_load_all(&qs_exch);
-    bool fd_mode = qs_exch.field_day_en && qs_exch.fd_class[0] && qs_exch.fd_section[0];
+    SETTINGS_ON_HEAP(qs_exch);
+    settings_load_all(qs_exch);
+    bool fd_mode = qs_exch->field_day_en && qs_exch->fd_class[0] && qs_exch->fd_section[0];
 
     if (st == FT8_QSO_WAIT_RPT) {
         // POUNCE: we sent our grid; expect their signal report (normal mode)
@@ -4273,7 +4273,7 @@ static void ft8_qso_advance_body(int64_t slot_sec)
             strncpy(s_fd_their_exch, report, sizeof(s_fd_their_exch) - 1);
             s_fd_their_exch[sizeof(s_fd_their_exch) - 1] = '\0';
             char roger[FT8_FD_EXCH_LEN];
-            snprintf(roger, sizeof(roger), "R %s %s", qs_exch.fd_class, qs_exch.fd_section);
+            snprintf(roger, sizeof(roger), "R %s %s", qs_exch->fd_class, qs_exch->fd_section);
             ESP_LOGI(TAG, "WAIT_RPT (FD): %s sent '%s' -> TX2 %s", target, report, roger);
             ok = send_next_fd(FT8_TX_KIND_ROGER_RPT, target, freq, slot_sec, roger,
                               FT8_QSO_WAIT_RR73);

@@ -921,8 +921,8 @@ bool wspr_rx_running(void)       { return s_run; }
 static uint32_t s_cycle_dial_hz;
 static uint32_t wspr_rx_cycle_dial_hz(void)
 {
-    qmx_settings_t cs; settings_load_all(&cs);
-    return cs.wspr_dial_hz;
+    SETTINGS_ON_HEAP(cs); settings_load_all(cs);
+    return cs->wspr_dial_hz;
 }
 
 static void file_spot(const wspr_decode_result_t *r, int64_t cycle_utc,
@@ -947,10 +947,10 @@ static void file_spot(const wspr_decode_result_t *r, int64_t cycle_utc,
     const char *cty = dxcc_lookup_alpha3(r->callsign);
     if (cty) snprintf(sp.cty, sizeof(sp.cty), "%s", cty);
 
-    qmx_settings_t qs;
-    settings_load_all(&qs);
+    SETTINGS_ON_HEAP(qs);
+    settings_load_all(qs);
     double mlat, mlon, tlat, tlon;
-    if (qs.my_grid[0] && maidenhead_to_latlon(qs.my_grid, &mlat, &mlon)) {
+    if (qs->my_grid[0] && maidenhead_to_latlon(qs->my_grid, &mlat, &mlon)) {
         if (maidenhead_to_latlon(sp.grid, &tlat, &tlon)) {
             sp.km          = (int32_t)haversine_km(mlat, mlon, tlat, tlon);
             sp.bearing_deg = (int16_t)bearing_deg(mlat, mlon, tlat, tlon);
@@ -1469,9 +1469,9 @@ int wspr_rx_request_dump(int cycles)
 
 int wspr_rx_dump_pending(void)
 {
-    qmx_settings_t st;
-    settings_load_all(&st);
-    return st.wspr_dump_cycles;
+    SETTINGS_ON_HEAP(st);
+    settings_load_all(st);
+    return st->wspr_dump_cycles;
 }
 
 /* Write one captured window as a 12 kHz mono 16-bit WAV under
@@ -2134,7 +2134,7 @@ static bool wspr_pa_guard_ready(const qmx_settings_t *ws)
 static void wspr_tx_sched_task(void *arg)
 {
     (void)arg;
-    qmx_settings_t ws;
+    SETTINGS_ON_HEAP(ws);
     bool    prepped    = false;
     int64_t done_cycle = -1;
 
@@ -2146,8 +2146,8 @@ static void wspr_tx_sched_task(void *arg)
         /* Prepare while idle, which is what the hoist wanted and could not have
          * here: this task really is doing nothing until the boundary. */
         if (!prepped && (WSPR_CYCLE_MS - into) <= WSPR_PREP_LEAD_MS) {
-            settings_load_all(&ws);
-            wspr_pa_guard_update(&ws);
+            settings_load_all(ws);
+            wspr_pa_guard_update(ws);
             prepped = true;
         }
 
@@ -2156,8 +2156,8 @@ static void wspr_tx_sched_task(void *arg)
             /* First pass after start-up, or a cycle whose prep window was
              * missed: read now rather than arm on a stale struct. */
             if (!prepped) {
-                settings_load_all(&ws);
-                wspr_pa_guard_update(&ws);
+                settings_load_all(ws);
+                wspr_pa_guard_update(ws);
             }
             prepped = false;
 
@@ -2187,9 +2187,9 @@ static void wspr_tx_sched_task(void *arg)
              * the following one - whether this cycle transmitted or not, so a held
              * or refused burst moves the countdown on rather than leaving it at
              * zero promising something that is not coming. */
-            const uint8_t sched_tx = ws.wspr_tx_cycles;
-            const uint8_t sched_rx = ws.wspr_rx_cycles ? ws.wspr_rx_cycles : 1;
-            const bool tx_possible = ws.wspr_tx_en && sched_tx > 0;
+            const uint8_t sched_tx = ws->wspr_tx_cycles;
+            const uint8_t sched_rx = ws->wspr_rx_cycles ? ws->wspr_rx_cycles : 1;
+            const bool tx_possible = ws->wspr_tx_en && sched_tx > 0;
             /* ⛔ THE RE-ANCHOR BRANCH THAT USED TO LIVE HERE IS GONE, AND THAT IS
              * THE FIX. It re-based the schedule on the CURRENT cycle whenever the
              * previous one had been overtaken - a stalled cycle, a clock step, a
@@ -2258,7 +2258,7 @@ static void wspr_tx_sched_task(void *arg)
              * request-early-judge-later shape the PA voltage read uses. */
             if (tx_possible) cat_request_split_read();
 
-            if (tx_this_cycle && !wspr_pa_guard_ready(&ws)) {
+            if (tx_this_cycle && !wspr_pa_guard_ready(ws)) {
                 /* Loud, and only while it is actually holding something up. */
                 /* -1 means "not answered yet", and printing that as tenths gave
                  * "0.-1 V" on the very first run of this line. Say which it is. */
@@ -2335,14 +2335,14 @@ static void wspr_tx_sched_task(void *arg)
                                   "frequency. Clear split on the radio (VFO A only) - "
                                   "the Tab5 cannot do it over CAT.");
                     set_status("TX held - radio is in SPLIT, clear VFO B");
-                } else if (!ws.my_callsign[0] || !ws.my_grid[0]) {
+                } else if (!ws->my_callsign[0] || !ws->my_grid[0]) {
                     ESP_LOGW(TAG, "TX skipped: callsign/grid not set");
                 /* ⭐ A NEW TONE FOR EVERY BURST - see WSPR_TX_RANDOM_SPAN_HZ. This
                  * passed WSPR_TX_DEFAULT_FREQ_HZ unconditionally, so every unit
                  * running this firmware beaconed on the same 6 Hz of a 200 Hz
                  * sub-band and collided with itself worldwide. */
-                } else if (!wspr_tx_build_request(ws.my_callsign, ws.my_grid,
-                                                  ws.wspr_tx_dbm, wspr_tx_pick_tone_hz(),
+                } else if (!wspr_tx_build_request(ws->my_callsign, ws->my_grid,
+                                                  ws->wspr_tx_dbm, wspr_tx_pick_tone_hz(),
                                                   &req, err, sizeof(err))) {
                     ESP_LOGW(TAG, "TX skipped: %s", err);
                 } else if (!wspr_tx_arm(&req, err, sizeof(err))) {
@@ -2366,7 +2366,7 @@ static void wspr_tx_sched_task(void *arg)
                     ESP_LOGW(TAG, "TX armed for THIS cycle at +%lld ms of %d ms "
                                   "allowed: %s %s %d dBm (group %u tx + %u rx = %u min)",
                              (long long)armed_at, WSPR_TX_START_OFFSET_MS,
-                             ws.my_callsign, ws.my_grid, ws.wspr_tx_dbm,
+                             ws->my_callsign, ws->my_grid, ws->wspr_tx_dbm,
                              (unsigned)sched_tx, (unsigned)sched_rx,
                              (unsigned)((sched_tx + sched_rx) * 2u));
                 }
@@ -3036,15 +3036,15 @@ static void wspr_rx_task(void *arg)
          * in-place decode step change the samples and quietly answer a
          * different question than the one being asked. */
         {
-            qmx_settings_t dst;
-            settings_load_all(&dst);
-            if (dst.wspr_dump_cycles > 0 && sd_archive_is_mounted()) {
+            SETTINGS_ON_HEAP(dst);
+            settings_load_all(dst);
+            if (dst->wspr_dump_cycles > 0 && sd_archive_is_mounted()) {
                 dump_window(pcm, CAP_SAMPLES, cycle_utc);
                 /* Decrement only after a write ATTEMPT, so a card that fails
                  * mid-run cannot spin forever on the same cycle - and only
                  * when a card is present, so an armed request survives until
                  * there is somewhere to write it. */
-                settings_set_wspr_dump_cycles((uint8_t)(dst.wspr_dump_cycles - 1));
+                settings_set_wspr_dump_cycles((uint8_t)(dst->wspr_dump_cycles - 1));
             }
         }
 
@@ -3101,9 +3101,9 @@ static void wspr_rx_task(void *arg)
  * asks this rather than reading the setting for itself. */
 bool wspr_feature_enabled(void)
 {
-    qmx_settings_t c;
-    settings_load_all(&c);
-    return c.wspr_en;
+    SETTINGS_ON_HEAP(c);
+    settings_load_all(c);
+    return c->wspr_en;
 }
 
 /* ⭐ A CLEAN CARPET ON EVERY ENTRY TO THE PAGE (operator, 2026-09-11: "when
@@ -3176,9 +3176,9 @@ bool wspr_rx_start(void)
      * Written through settings_set_wspr_tx_en() rather than poked, so the
      * drawer, the web page and the config export all see it. */
     {
-        qmx_settings_t st;
-        settings_load_all(&st);
-        if (st.wspr_tx_en) {
+        SETTINGS_ON_HEAP(st);
+        settings_load_all(st);
+        if (st->wspr_tx_en) {
             settings_set_wspr_tx_en(false);
             ESP_LOGW(TAG, "entering WSPR: transmit was left ON from a previous "
                           "session - defaulting it OFF; enable it deliberately");

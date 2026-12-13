@@ -267,9 +267,9 @@ void app_main(void)
     #if FT8_BENCH_SIM != 0
     {
         bool on = (FT8_BENCH_SIM > 0);
-        qmx_settings_t bs;
-        settings_load_all(&bs);
-        ft8_filters_t bf = bs.ft8_filters;
+        SETTINGS_ON_HEAP(bs);
+        settings_load_all(bs);
+        ft8_filters_t bf = bs->ft8_filters;
         bf.robot_en = on;
         settings_set_ft8_filters(&bf);
         settings_set_sim_mode_en(on);
