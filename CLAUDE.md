@@ -175,38 +175,23 @@ See [patches detail](../../../memory/project_standing_patches.md).
 
 ## "todo-table" — he asks for it by name, show exactly this
 
-Re-read `TODO.md` first (newest work queue at the top) and reconcile against the
-repo. It is a fresh table every time, never a replay of the last one.
+There is ONE list for tasks and features: `TASKS.md` in the private feature
+worktree (see the memory index). `TODO.md` and `TODO-RTTY.md` are history only.
+Re-read it first and reconcile. A fresh table every time, never a replay.
 
-⛔ **RECONCILE MEANS GREP THE CODE, not read the row.** This applies to ANY
-answer about what is open, not only to a table he asked for by name. ⚠
-2026-10-28: I offered E17.2 as open work and he picked it; it had shipped nine
-days earlier as T06 (`ad34fc05`) and the row cited a `NULL` that is not in the
-file. Ten rows in that file were stale the same day, in both directions —
-"not flashed" for commits already on bench dev, and "owed" for promises
-already discharged. **A row that names a `file:line` is a claim to check.**
-And clear the row in the SAME change as the work, never later.
+⛔ **RECONCILE MEANS GREP THE CODE, in every branch that has unmerged work**,
+not only `main`. 2026-12-13: the table listed T221 and T212 as not built; both
+were on a branch. Use `refs/heads/main`: a folder is also called `main`.
 
-⛔ **Only work that is NOT IMPLEMENTED.** Leave out anything whose remaining
-work is verifying, flashing or looking at something already built — he does not
-want the unverified list here. An unexplained symptom with no known cause IS new
-work and stays in.
+⛔ **Only work that is not on any branch, or not yet on main.** Leave out what
+only needs verifying or looking at. An unexplained symptom seen more than once
+stays in; a single one not seen since is closed.
 
-⛔ **Every row carries its `Tnn` ID** from the ID INDEX in `TODO.md` — that is
-how he refers to them. IDs are permanent: never renumber, never reuse, never
-close a gap. A new item takes the next free number and is added to the index in
-the same change.
+⛔ Every row carries its `Tnn` or `Fnn` ID. IDs are permanent: never renumber,
+never reuse. A new item is added to the list in the same change, and the row is
+cleared in the same change as the work.
 
-Grouped by **implementation effort**, in this order, columns `ID | Item | Who | Note`:
-
-1. **Minutes** — writing, or one question to a user
-2. **Small** — the mechanism already exists
-3. **Moderate** — a day; name what it is blocked on, usually a decision of his
-4. **Large** — multi-day or architectural
-5. **Investigation** — cause unknown
-
-Close with the two to take first and why. Name the reporter in `Who`; a row
-nobody asked for says `—`.
+Columns `ID | Item | Who | Note`. Close with the two to take first and why.
 
 ## Project documentation
 

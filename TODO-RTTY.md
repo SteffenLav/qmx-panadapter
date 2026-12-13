@@ -1,3 +1,5 @@
+> **History only since 2026-12-13. This is not the work list. Do not add rows here.**
+
 # RTTY - todo list (on main since 2026-11-15)
 
 All RTTY-only work lives here, not in `TODO.md` (operator, 2026-11-12).

@@ -1,3 +1,5 @@
+> **History only since 2026-12-13. This is not the work list. Do not add rows here.**
+
 # QMX Panadapter — Master Todo List + Status Assessment
 
 **Last updated:** 2026-11-22 — reconciled against the code and against bench1, not against the rows below.
