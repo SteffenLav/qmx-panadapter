@@ -21,6 +21,8 @@ static EXT_RAM_BSS_ATTR sstv_t s_s;
 static EXT_RAM_BSS_ATTR uint16_t s_pix[SSTV_H][SSTV_W];
 static volatile int s_rows;
 static volatile bool s_new, s_save;
+static volatile int s_want = -1;      // manual start asked for by the screen
+static volatile bool s_log_manual;
 static volatile uint32_t s_gen;
 static volatile float s_level;
 static const char *volatile s_name;
@@ -49,6 +51,7 @@ static void on_event(int mode, void *u)
         memset(s_pix, 0, sizeof s_pix);
         s_gen++;
         s_log_stack = (uint32_t)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t));
+        s_log_manual = s_s.manual;
         s_log_head = true;
     } else {
         s_receiving = false;
@@ -62,7 +65,8 @@ void sstv_rx_service(void)
     if (s_log_head) {
         s_log_head = false;
         const char *name = s_name;
-        ESP_LOGI(TAG, "header: %s, %+d Hz, audio stack left %u B", name ? name : "?",
+        ESP_LOGI(TAG, "%s: %s, %+d Hz, audio stack left %u B",
+                 s_log_manual ? "manual start" : "header", name ? name : "?",
                  (int)s_s.off_hz, (unsigned)s_log_stack);
     }
     if (s_log_done) { s_log_done = false; ESP_LOGI(TAG, "picture complete, %d lines", s_rows); }
@@ -85,6 +89,13 @@ void sstv_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_
         memset(s_pix, 0, sizeof s_pix);
         s_gen++;
     }
+    const int want = s_want;
+    if (want >= 0) {
+        s_want = -1;
+        s_receiving = false;
+        s_name = NULL;
+        sstv_manual(&s_s, want);
+    }
 
     float p = 0;
     for (int i = 0; i < n; i += 512) {
@@ -105,7 +116,14 @@ void sstv_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_
     s_level = 0.9f * s_level + 0.1f * (q > 1 ? 1 : q);
 }
 
-void sstv_rx_new(void) { s_new = true; s_save = false; }
+void sstv_rx_new(void) { s_want = -1; s_new = true; s_save = false; }
+void sstv_rx_manual(int mode) { s_want = mode; }
+
+const char *sstv_rx_hunting(void)
+{
+    const int h = s_want >= 0 ? s_want : s_s.hunt;
+    return h >= 0 && h < SSTV_NMODES && !s_receiving ? sstv_modes[h].name : NULL;
+}
 int  sstv_rx_rows(void) { return s_rows; }
 uint32_t sstv_rx_gen(void) { return s_gen; }
 const uint16_t *sstv_rx_row(int y) { return y >= 0 && y < s_rows ? s_pix[y] : NULL; }

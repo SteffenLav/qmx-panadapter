@@ -1,11 +1,17 @@
 // F11: see sstv.h.
 #include "sstv.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define PI_F 3.14159265f
 #define MASK (SSTV_RING - 1)
 #define FIRST_WIN_MS 10.0f
+#ifndef HUNT_AVG
+#define HUNT_AVG 1300.0f    // manual start: the pulses' mean, and each one
+#define HUNT_ONE 1400.0f
+#endif
+#define MISSED_MAX 25       // manual start: this score ends the picture
 
 const sstv_modedef_t sstv_modes[SSTV_NMODES] = {
     /*            name         VIS lines  scan     line     sync   sync at */
@@ -23,6 +29,7 @@ bool sstv_init(sstv_t *s, int fs_hz, float centre_hz)
     s->fs = (float)fs_hz;
     s->mode = -1;
     s->vis_mode = -1;
+    s->hunt = -1;
     s->osc_re = 1.0f;
     float a = -2.0f * PI_F * centre_hz / s->fs;
     s->step_re = cosf(a);
@@ -40,7 +47,15 @@ bool sstv_init(sstv_t *s, int fs_hz, float centre_hz)
     return true;
 }
 
-void sstv_abort(sstv_t *s) { s->mode = s->vis_mode = -1; }
+void sstv_abort(sstv_t *s) { s->mode = s->vis_mode = s->hunt = -1; }
+
+void sstv_manual(sstv_t *s, int mode)
+{
+    if (mode < 0 || mode >= SSTV_NMODES) return;
+    sstv_abort(s);
+    s->hunt = mode;
+    s->hunt_at = s->n;
+}
 
 static float samples(const sstv_t *s, float ms) { return ms * s->fs / 1000.0f; }
 
@@ -139,12 +154,75 @@ static void sync_first(sstv_t *s)
         s->start += d;
 }
 
+/* Manual start. One pulse is not proof in noise, so as many line periods as
+ * the ring holds are laid on top of each other: the offset where ALL of them
+ * sit at the sync tone wins. */
+static bool hunt(sstv_t *s)
+{
+    const sstv_modedef_t *m = &sstv_modes[s->hunt];
+    const float per = samples(s, m->line_ms), len = samples(s, m->sync_ms);
+    int k = (int)((SSTV_RING - 64 - len) / per);
+    if (k > 6) k = 6;
+    const double span = (double)k * per + len + 1;
+    if ((double)s->n < span) return false;
+    const double base = (double)s->n - span;
+
+    float best = 1e9f;
+    int best_d = 0;
+    for (int d = 0; d < (int)per; d++) {
+        float sum = 0;
+        for (int i = 0; i < k; i++) sum += mean_hz(s, base + d + i * (double)per, len);
+        if (sum < best) { best = sum; best_d = d; }
+    }
+    if (best / k > HUNT_AVG) return false;
+    const double pulse = base + best_d;
+    float tone = 0;
+    for (int i = 0; i < k; i++) {
+        const double p = pulse + i * (double)per;
+        if (mean_hz(s, p, len) > HUNT_ONE) return false;
+        tone += mean_hz(s, p + samples(s, 1.0f), len - samples(s, 2.0f));
+    }
+    float off = tone / k - 1200.0f;
+    off = off > 150.0f ? 150.0f : off < -150.0f ? -150.0f : off;
+
+    double start = pulse - samples(s, m->sync_at_ms);
+    const double oldest = (double)s->n - SSTV_RING + 64;
+    while (start < 0 || start < oldest) start += per;
+
+    if (s->hunt == SSTV_R36) {
+        // The 4.5 ms separator says which line of the pair this is:
+        // 1500 Hz even (R-Y), 2300 Hz odd (B-Y). Start on an even one.
+        float odd = 0;
+        for (int i = 0; i < k; i++) {
+            const double at = start + i * (double)per + samples(s, 100.0f);
+            if (at + samples(s, 4.5f) >= (double)s->n) break;
+            const float v = mean_hz(s, at, samples(s, 4.5f)) - off - 1900.0f;
+            odd += (i & 1) ? -v : v;
+        }
+        if (odd > 0) start += per;
+    }
+
+    s->mode = s->hunt;
+    s->hunt = -1;
+    s->manual = true;
+    s->missed = 0;
+    s->line = 0;
+    s->off_hz = off;
+    s->period = per;
+    s->start = start;
+    return true;
+}
+
 static void sync_line(sstv_t *s)
 {
     const sstv_modedef_t *m = &sstv_modes[s->mode];
     int best_d;
-    if (!find_sync(s, s->start + samples(s, m->sync_at_ms), 6.0f, &best_d))
-        return;                                      // no pulse: hold the period
+    const bool found = find_sync(s, s->start + samples(s, m->sync_at_ms), 6.0f, &best_d);
+    /* Noise finds a "pulse" too often to count lines without one, but it finds
+     * them anywhere in the window. A real one is where it is expected. */
+    if (found && abs(best_d) <= (int)samples(s, 1.5f)) s->missed -= s->missed > 3 ? 3 : s->missed;
+    else s->missed++;
+    if (!found) return;                              // no pulse: hold the period
     s->start += 0.4 * best_d;
     s->period += 0.02 * best_d;
     const double nominal = samples(s, m->line_ms);
@@ -236,6 +314,8 @@ void sstv_feed(sstv_t *s, const float *re, const float *im, int n,
         if (s->vis_mode >= 0 && s->n >= s->vis_until) {
             const int m = s->vis_mode;
             s->vis_mode = -1;
+            s->hunt = -1;
+            s->manual = false;
             s->mode = m;
             s->line = 0;
             s->off_hz = s->vis_off;
@@ -245,6 +325,12 @@ void sstv_feed(sstv_t *s, const float *re, const float *im, int n,
             if (ev_cb) ev_cb(m, user);
         }
 
+        if (s->hunt >= 0 && s->n >= s->hunt_at) {
+            const uint32_t next = s->n + (uint32_t)samples(s, sstv_modes[s->hunt].line_ms);
+            if (!hunt(s)) s->hunt_at = next;
+            else if (ev_cb) ev_cb(s->mode, user);
+        }
+
         if (s->mode < 0) continue;
         // the whole line and the sync search margin must be in the ring
         float ahead = 8.0f;                  // line 0 also reads line 1's pulse
@@ -252,7 +338,7 @@ void sstv_feed(sstv_t *s, const float *re, const float *im, int n,
         if ((double)s->n < s->start + s->period + samples(s, ahead)) continue;
         decode_line(s, line_cb, user);
         s->start += s->period;
-        if (++s->line >= sstv_modes[s->mode].lines) {
+        if (++s->line >= sstv_modes[s->mode].lines || (s->manual && s->missed >= MISSED_MAX)) {
             s->mode = -1;
             if (ev_cb) ev_cb(-1, user);
         }

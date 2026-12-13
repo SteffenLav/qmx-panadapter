@@ -50,6 +50,10 @@ typedef struct {
     int      line;                // next line of the transmission
     double   start, period;       // next line start, in samples
     float    off_hz;              // tuning error measured from the header
+    int      hunt;                // mode asked for by hand, -1: none
+    uint32_t hunt_at;             // next search for its sync pulses
+    bool     manual;              // this picture started without a header
+    int      missed;              // lines in a row without a sync pulse
     // a header matches over some milliseconds: the best fit of them counts
     int      vis_mode;            // -1: none pending
     float    vis_err, vis_off;
@@ -63,5 +67,9 @@ typedef struct {
 bool sstv_init(sstv_t *s, int fs_hz, float centre_hz);
 void sstv_feed(sstv_t *s, const float *re, const float *im, int n,
                sstv_line_cb_t line_cb, sstv_event_cb_t ev_cb, void *user);
+/* Start a picture without its header: find the sync pulses of this mode and
+ * draw from there. The top of the picture is then wherever we joined it. It
+ * ends after the mode's line count, or when the sync pulses stop. */
+void sstv_manual(sstv_t *s, int mode);
 // Drop the picture in progress and wait for the next header.
 void sstv_abort(sstv_t *s);

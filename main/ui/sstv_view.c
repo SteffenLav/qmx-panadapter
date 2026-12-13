@@ -102,8 +102,9 @@ static void timer_cb(lv_timer_t *t)
     for (; s_drawn < rows; s_drawn++) draw_row(s_drawn, sstv_rx_row(s_drawn));
     if (s_drawn > from) lv_obj_invalidate(s_canvas);
     char b[64];
-    const char *m = sstv_rx_mode();
-    if (!m) snprintf(b, sizeof b, "Listening");
+    const char *m = sstv_rx_mode(), *h = sstv_rx_hunting();
+    if (h) snprintf(b, sizeof b, "Looking for %s", h);
+    else if (!m) snprintf(b, sizeof b, "Listening");
     else snprintf(b, sizeof b, "%s  %d%s", m, rows, sstv_rx_receiving() ? "" : " done");
     if (strcmp(lv_label_get_text(s_status), b)) lv_label_set_text(s_status, b);
 }
@@ -127,6 +128,13 @@ static void pick_cb(lv_event_t *e)
 
 static void new_cb(lv_event_t *e) { (void)e; live(); sstv_rx_new(); labels(); }
 static void save_cb(lv_event_t *e) { (void)e; save_now(); }
+
+static void manual_cb(lv_event_t *e)
+{
+    live();
+    sstv_rx_manual((int)(intptr_t)lv_event_get_user_data(e));
+    labels();
+}
 
 static void txm_cb(lv_event_t *e)
 {
@@ -261,7 +269,15 @@ static bool build(lv_obj_t *parent, int w, int h)
     button(10, 258, 140, "Clear", 0x235a37, new_cb, 0);
     button(160, 258, 140, "Save", 0x235a37, save_cb, 0);
     s_lbl_saved = button(10, 322, 290, "", 0x282c32, saved_cb, 0);
-    label(10, 394, &lv_font_montserrat_24, 0x8090a0, "Robot 36, Martin M1,\nScottie S1");
+    // Start without a header: tap the mode you hear.
+    static const char *const MAN[3] = { "Robot\n36", "Martin\nM1", "Scottie\nS1" };
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *l = button(10 + i * 98, 388, 94, MAN[i], 0x282c32, manual_cb, TX_MODE[i]);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_height(lv_obj_get_parent(l), 72);
+        lv_obj_set_style_pad_all(lv_obj_get_parent(l), 0, 0);
+        lv_obj_center(l);
+    }
     s_lbl_txm = button(10, 466, 290, "", 0x1e3250, txm_cb, 0);
     s_lbl_send = button(10, 534, 290, "", 0x6a2a2a, send_cb, 0);
 

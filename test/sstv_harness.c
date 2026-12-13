@@ -33,6 +33,8 @@ static double gauss(void)
 }
 
 // Send audio frequency hz for ms milliseconds of the sender's clock.
+static long skip;
+
 static void tone(double hz, double ms)
 {
     tx_t += ms / 1000.0 * (1.0 + clk);
@@ -40,6 +42,7 @@ static void tone(double hz, double ms)
         phase += 2 * PI * (CENTRE + hz - 1900.0 + tune_err) / FS;
         float re = (float)(cos(phase) + noise_sd * gauss());
         float im = (float)(sin(phase) + noise_sd * gauss());
+        if (skip > 0) { skip--; continue; }     // joined late
         sstv_feed(&s, &re, &im, 1, on_line, on_ev, 0);
     }
 }
@@ -98,6 +101,50 @@ static void picture_tx(int mode)
         }
     }
     tone(1900, 100);
+}
+
+// A picture joined mid-way, without its header: colours, and that it ends.
+static void run_manual(int mode, double nsd)
+{
+    const sstv_modedef_t *m = &sstv_modes[mode];
+    CHECK(sstv_init(&s, (int)FS, (float)CENTRE));
+    memset(got, 0, sizeof got);
+    got_lines = started = done = 0;
+    phase = tx_t = 0;
+    tx_n = 0;
+    noise_sd = nsd;
+    tune_err = 40;
+    clk = 100e-6;
+    sstv_manual(&s, mode);
+    skip = (long)(FS * (0.9 + 70.37 * m->line_ms / 1000.0));
+    picture_tx(mode);
+    for (long i = 0; i < (long)(FS * 30); i++) {        // the sender stops
+        float re = (float)(nsd * gauss()), im = (float)(nsd * gauss());
+        sstv_feed(&s, &re, &im, 1, on_line, on_ev, 0);
+    }
+    // the rows are the sent ones from some line on: find which
+    double best = 1e9;
+    int at = 0;
+    for (int k = 0; k < m->lines - 100; k++) {
+        double sum = 0;
+        long n = 0;
+        for (int y = 2; y < 100; y++) {
+            if ((y + k) % 64 < 2 || (y + k) % 64 > 61) continue;
+            for (int x = 0; x < SSTV_W; x++) {
+                if (x % 40 < 6 || x % 40 > 33) continue;
+                int v[3];
+                colour(x, y + k, v);
+                for (int c = 0; c < 3; c++, n++) sum += abs(got[y][3 * x + c] - v[c]);
+            }
+        }
+        if (sum / n < best) { best = sum / n; at = k; }
+    }
+    printf("%-10s manual, noise %.2f: started %d at line %d, lines %d, done %d, off %+.0f, error %.1f\n",
+           m->name, nsd, started - 1, at, got_lines, done, s.off_hz, best);
+    CHECK(started == mode + 1);
+    CHECK(done);
+    CHECK(got_lines > 150);
+    CHECK(best < (nsd > 0.05 ? 45 : 14));
 }
 
 // Mean absolute error over the inside of the colour blocks.
@@ -183,7 +230,26 @@ int main(int argc, char **argv)
         run(m, 0.2, -80, -200);
     }
     for (int m = 0; m < SSTV_NMODES; m++) run_enc(m, m == SSTV_M1 && argc > 1 ? argv[1] : NULL);
-    // noise alone starts nothing
+    run_manual(SSTV_M1, 0.05);
+    run_manual(SSTV_S1, 0.05);
+    run_manual(SSTV_R36, 0.05);
+    run_manual(SSTV_M2, 0.05);
+    run_manual(SSTV_S2, 0.05);
+    run_manual(SSTV_M1, 0.4);
+    run_manual(SSTV_S1, 0.4);
+    run_manual(SSTV_R36, 0.4);
+    // noise alone starts nothing, and a manual search in it finds nothing
+    for (int m = 0; m < SSTV_NMODES; m++) {
+        CHECK(sstv_init(&s, (int)FS, (float)CENTRE));
+        sstv_manual(&s, m);
+        started = 0;
+        for (long i = 0; i < (long)FS * 600; i++) {
+            float re = (float)gauss(), im = (float)gauss();
+            sstv_feed(&s, &re, &im, 1, on_line, on_ev, 0);
+        }
+        if (started) printf("false start in noise: %s\n", sstv_modes[m].name);
+        CHECK(!started);
+    }
     CHECK(sstv_init(&s, (int)FS, (float)CENTRE));
     started = 0;
     for (long i = 0; i < (long)FS * 60; i++) {
