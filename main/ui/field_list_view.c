@@ -38,6 +38,31 @@ static void close_list(void)
 
 static void close_cb(lv_event_t *e) { (void)e; close_list(); }
 
+/* A list is opened from any page, but only the panadapter suits every spot:
+ * the FT8 page stayed up on an SSB spot, and the CW page would clamp it into
+ * the CW segment. So switch first and tune when the switch has happened - the
+ * switch is deferred, and tune_to_spot() reads the page it is on. */
+static air_t s_tune_later;
+static int   s_tune_ticks;
+
+static bool page_suits(uint8_t mode)
+{
+    ui_mode_t m = ui_mode_get();
+    if (m == UI_MODE_PANADAPTER) return true;
+    if (mode == SPOT_MODE_DIGI) return m == UI_MODE_FT8 || m == UI_MODE_RTTY;
+    return mode == SPOT_MODE_CW && m == UI_MODE_CW;
+}
+
+static void tune_later_cb(lv_timer_t *t)
+{
+    if (ui_mode_get() != UI_MODE_PANADAPTER) {
+        if (--s_tune_ticks <= 0) { lv_timer_del(t); ui_toast("Page did not change - not tuned"); }
+        return;
+    }
+    lv_timer_del(t);
+    spots_lane_tune(s_tune_later.call, s_tune_later.mode, s_tune_later.freq_hz);
+}
+
 static void row_cb(lv_event_t *e)
 {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
@@ -47,7 +72,14 @@ static void row_cb(lv_event_t *e)
         activation_modal_prefill(s_shown_place[i].sig, s_shown_place[i].ref);
     } else {
         const air_t *a = &s_shown_air[i];
-        spots_lane_tune(a->call, a->mode, a->freq_hz);
+        if (page_suits(a->mode)) {
+            spots_lane_tune(a->call, a->mode, a->freq_hz);
+        } else {
+            s_tune_later = *a;
+            s_tune_ticks = 12;                       /* 3 s */
+            ui_request_base_mode(false);
+            lv_timer_create(tune_later_cb, 250, NULL);
+        }
     }
 }
 
