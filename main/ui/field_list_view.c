@@ -11,6 +11,7 @@
 #include "spots_lane.h"
 #include "ui.h"
 #include "ui_theme.h"
+#include "font_ui_latin.h"
 
 #define ROWS_MAX 60
 #define ROW_H    72
@@ -349,6 +350,8 @@ static void fill_places(char *grid, size_t grid_sz)
         places_fold(name, sizeof name, p->name);
         const char *t[4] = { b, p->sig, p->ref, name };
         for (int c = 0; c < 4; c++) cell(r, k_place_cols[c].x, k_place_cols[c].w, t[c]);
+        // The name is the one cell that needs more than ASCII.
+        lv_obj_set_style_text_font(lv_obj_get_child(r, PL_NAME), &font_ui_latin_24, 0);
     }
 }
 

@@ -140,7 +140,7 @@ static void on_place(job_t *j, const cJSON *it)
     place_t p = {0};
     snprintf(p.sig, sizeof p.sig, "%s", str_of(it, "activity"));
     snprintf(p.ref, sizeof p.ref, "%s", str_of(it, "id"));
-    snprintf(p.name, sizeof p.name, "%s", str_of(it, "name"));
+    places_fold(p.name, sizeof p.name, str_of(it, "name"));
     for (char *c = p.name; *c; c++) if (*c == '\t' || *c == '\n' || *c == '\r') *c = ' ';
     if (!p.sig[0] || !p.ref[0]) return;
     p.km  = (float)haversine_km(j->lat, j->lon, la->valuedouble, lo->valuedouble);

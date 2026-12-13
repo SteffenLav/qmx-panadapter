@@ -1,3 +1,4 @@
+#include <stdint.h>
 #include "places_core.h"
 #include <stdio.h>
 #include <string.h>
@@ -71,30 +72,67 @@ void places_insert(place_t *list, int *n, int cap, const place_t *p)
     if (*n < cap) (*n)++;
 }
 
+// One UTF-8 code point; a stray byte counts as itself (Latin-1).
+static uint32_t next_cp(const char **s)
+{
+    const unsigned char *p = (const unsigned char *)*s;
+    int n = p[0] >= 0xF0 ? 3 : p[0] >= 0xE0 ? 2 : p[0] >= 0xC0 ? 1 : 0;
+    uint32_t cp = n ? p[0] & (0x3F >> n) : p[0];
+    for (int i = 1; i <= n; i++) {
+        if ((p[i] & 0xC0) != 0x80) { *s += 1; return p[0]; }
+        cp = (cp << 6) | (p[i] & 0x3F);
+    }
+    *s += n + 1;
+    return cp;
+}
+
+// The byte a code point stood for before a second UTF-8 encoding (the data was
+// read as Latin-1 or Windows-1252), or -1 if it cannot be a continuation byte.
+static int second_byte(uint32_t cp)
+{
+    if (cp >= 0x80 && cp <= 0xBF) return (int)cp;
+    static const uint16_t w[32] = {   // Windows-1252 0x80..0x9F
+        0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+        0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
+        0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+        0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178 };
+    for (int i = 0; i < 32; i++)
+        if (w[i] && w[i] == cp) return 0x80 + i;
+    return -1;
+}
+
 void places_fold(char *dst, size_t sz, const char *utf8)
 {
-    static const struct { const char *in, *out; } k[] = {
-        {"æ","ae"}, {"ø","oe"}, {"å","aa"}, {"Æ","Ae"}, {"Ø","Oe"}, {"Å","Aa"},
-        {"ä","ae"}, {"ö","oe"}, {"ü","ue"}, {"Ä","Ae"}, {"Ö","Oe"}, {"Ü","Ue"},
-        {"é","e"}, {"è","e"}, {"á","a"}, {"í","i"}, {"ó","o"}, {"ú","u"},
-        {"ñ","n"}, {"ç","c"}, {"ß","ss"},
+    // Letters outside the font (ASCII and Latin-1), written without the accent.
+    static const struct { uint16_t cp; char out; } k[] = {
+        {0x0101,'a'}, {0x0103,'a'}, {0x0105,'a'}, {0x0107,'c'}, {0x010C,'C'}, {0x010D,'c'},
+        {0x010F,'d'}, {0x0111,'d'}, {0x0113,'e'}, {0x0119,'e'}, {0x011B,'e'}, {0x011F,'g'},
+        {0x012B,'i'}, {0x0130,'I'}, {0x0131,'i'}, {0x0141,'L'}, {0x0142,'l'}, {0x0144,'n'},
+        {0x0148,'n'}, {0x014D,'o'}, {0x0151,'o'}, {0x0159,'r'}, {0x0158,'R'}, {0x015A,'S'},
+        {0x015B,'s'}, {0x015F,'s'}, {0x0160,'S'}, {0x0161,'s'}, {0x0165,'t'}, {0x016B,'u'},
+        {0x016F,'u'}, {0x0171,'u'}, {0x017A,'z'}, {0x017B,'Z'}, {0x017C,'z'}, {0x017D,'Z'},
+        {0x017E,'z'}, {0x0219,'s'}, {0x021B,'t'}, {0x2013,'-'}, {0x2014,'-'}, {0x2018,'\''},
+        {0x2019,'\''}, {0x201C,'"'}, {0x201D,'"'},
     };
     size_t o = 0;
     if (!sz) return;
     while (*utf8 && o + 3 < sz) {
-        unsigned char c = (unsigned char)*utf8;
-        if (c < 0x80) { dst[o++] = *utf8++; continue; }
-        size_t i = 0;
-        for (; i < sizeof k / sizeof *k; i++)
-            if (!strncmp(utf8, k[i].in, strlen(k[i].in))) break;
-        if (i < sizeof k / sizeof *k) {
-            for (const char *p = k[i].out; *p; p++) dst[o++] = *p;
-            utf8 += strlen(k[i].in);
-        } else {
-            dst[o++] = '?';
-            utf8++;
-            while (((unsigned char)*utf8 & 0xC0) == 0x80) utf8++;
+        uint32_t cp = next_cp(&utf8);
+        if (cp >= 0xC2 && cp <= 0xC5 && *utf8) {   // encoded twice ("HÃ¸" for "Hø")
+            const char *peek = utf8;
+            int b = second_byte(next_cp(&peek));
+            if (b >= 0) { cp = ((cp & 0x1F) << 6) | (uint32_t)(b & 0x3F); utf8 = peek; }
         }
+        if (cp < 0x80) { dst[o++] = (char)cp; continue; }
+        if (cp >= 0xA0 && cp <= 0xFF) {
+            dst[o++] = (char)(0xC0 | (cp >> 6));
+            dst[o++] = (char)(0x80 | (cp & 0x3F));
+            continue;
+        }
+        char out = '?';
+        for (size_t i = 0; i < sizeof k / sizeof *k; i++)
+            if (k[i].cp == cp) out = k[i].out;
+        dst[o++] = out;
     }
     dst[o] = '\0';
 }

@@ -20,8 +20,10 @@ int main(void)
     for (int i = 0; i < 5; i++) { place_t p = {0}; p.km = km[i]; places_insert(l, &n, 3, &p); }
     CHECK(n == 3 && l[0].km == 1 && l[1].km == 3 && l[2].km == 7);
     char f[64];
-    places_fold(f, sizeof f, "Abk\xc3\xa6r S\xc3\xb8 \xc4\x8c!");
-    CHECK(!strcmp(f, "Abkaer Soe ?!"));
+    places_fold(f, sizeof f, "Abk\xc3\xa6r S\xc3\xb8 \xc4\x8c \xd0\x96!");
+    CHECK(!strcmp(f, "Abk\xc3\xa6r S\xc3\xb8 C ?!"));      // kept, unaccented, other script
+    places_fold(f, sizeof f, "H\xc3\x83\xc2\xb8llviken \xc3\x83\xe2\x80\xa6s");  // twice
+    CHECK(!strcmp(f, "H\xc3\xb8llviken \xc3\x85s"));
     CHECK(places_category("POTA") == CAT_POTA);
     CHECK(places_category("WCA") == CAT_WCA);
     CHECK(places_category("WWBOTA") == CAT_WWBOTA);

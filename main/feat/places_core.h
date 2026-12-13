@@ -32,7 +32,8 @@ void places_bbox(double lat, double lon, char *out, size_t sz);
 const char *places_compass(float deg);
 // Keep the list sorted by distance: insert p into list[0..*n), cap entries.
 void places_insert(place_t *list, int *n, int cap, const place_t *p);
-// The UI fonts are ASCII: spell out the common Latin letters, '?' for the rest.
+// Keep what the Latin-1 font can draw (æøå ...), repair names that were encoded
+// twice, drop accents it lacks, '?' for other scripts. Safe to apply again.
 void places_fold(char *dst, size_t sz, const char *utf8);
 
 // The replies reach megabytes, so take one object of the top-level array at a
