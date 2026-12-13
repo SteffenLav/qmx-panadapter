@@ -11339,7 +11339,9 @@ static void top_bar_apply_mode(void)
     /* NavTex and WeFax (2026-12-13): no ham band to pick. Freq stays, for the
      * other SITOR-B channels and an unlisted station. WeFax also covers the
      * spectrum with its picture, so there is nothing to zoom. */
-    const bool band_dead = ui_ham_bands_off();
+    /* SSTV too: its frequencies are picked from the list in its panel. */
+    const bool band_dead = ui_ham_bands_off() ||
+                           (m == UI_MODE_RTTY && rtty_variant() == RTTY_VAR_SSTV);
     /* F11: SSTV keeps its ham band but its picture covers the spectrum too. */
     const bool zoom_dead = (m == UI_MODE_RTTY) && (rtty_variant() == RTTY_VAR_WEFAX ||
                                                    rtty_variant() == RTTY_VAR_SSTV);

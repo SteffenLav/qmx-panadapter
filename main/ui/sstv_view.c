@@ -104,7 +104,7 @@ static void timer_cb(lv_timer_t *t)
     char b[64];
     const char *m = sstv_rx_mode(), *h = sstv_rx_hunting();
     if (h) snprintf(b, sizeof b, "Looking for %s", h);
-    else if (!m) snprintf(b, sizeof b, "Listening");
+    else if (!m) snprintf(b, sizeof b, "Waiting for a picture");
     else snprintf(b, sizeof b, "%s  %d%s", m, rows, sstv_rx_receiving() ? "" : " done");
     if (strcmp(lv_label_get_text(s_status), b)) lv_label_set_text(s_status, b);
 }
@@ -263,21 +263,13 @@ static bool build(lv_obj_t *parent, int w, int h)
     label(10, 122, &lv_font_montserrat_24, 0xE1E1E1, "Signal");
     box(s_root, 110, 126, 190, 20, 0x1e2630);
     s_bar = box(s_root, 110, 126, 1, 20, 0x3cc85a);
-    s_status = label(10, 160, &lv_font_montserrat_24, 0xE1E1E1, "Listening");
+    s_status = label(10, 160, &lv_font_montserrat_24, 0xE1E1E1, "Waiting for a picture");
 
     s_lbl_freq = button(10, 194, 290, "", 0x1e3250, freq_cb, 0);
     button(10, 258, 140, "Clear", 0x235a37, new_cb, 0);
     button(160, 258, 140, "Save", 0x235a37, save_cb, 0);
     s_lbl_saved = button(10, 322, 290, "", 0x282c32, saved_cb, 0);
-    // Start without a header: tap the mode you hear.
-    static const char *const MAN[3] = { "Robot\n36", "Martin\nM1", "Scottie\nS1" };
-    for (int i = 0; i < 3; i++) {
-        lv_obj_t *l = button(10 + i * 98, 388, 94, MAN[i], 0x282c32, manual_cb, TX_MODE[i]);
-        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_height(lv_obj_get_parent(l), 72);
-        lv_obj_set_style_pad_all(lv_obj_get_parent(l), 0, 0);
-        lv_obj_center(l);
-    }
+    label(10, 394, &lv_font_montserrat_24, 0x8090a0, "A picture starts\nby itself.");
     s_lbl_txm = button(10, 466, 290, "", 0x1e3250, txm_cb, 0);
     s_lbl_send = button(10, 534, 290, "", 0x6a2a2a, send_cb, 0);
 
@@ -285,6 +277,12 @@ static bool build(lv_obj_t *parent, int w, int h)
     lv_canvas_set_buffer(s_canvas, s_fb, PIC_W, PIC_H, LV_COLOR_FORMAT_RGB565);
     lv_obj_set_pos(s_canvas, PANE + (w - PANE - PIC_W) / 2, (h - PIC_H) / 2);
     list_build(w, h);
+    // Manual start sits apart from the automatic side, under its own heading.
+    static const char *const MAN[3] = { "Robot 36", "Martin M1", "Scottie S1" };
+    const int mx = PANE + (w - PANE - PIC_W) / 2 + PIC_W + 8, mw = w - mx - 12;
+    label(mx, 46, &lv_font_montserrat_24, 0xE1E1E1, "Missed the\nstart? Tap\nthe mode:");
+    for (int i = 0; i < 3; i++)
+        button(mx, 140 + i * 76, mw, MAN[i], 0x282c32, manual_cb, TX_MODE[i]);
     s_timer = lv_timer_create(timer_cb, 500, NULL);
     return true;
 }
