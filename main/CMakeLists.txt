@@ -22,6 +22,8 @@ idf_component_register(
         "feat/sstv.c"
         "feat/sstv_mode.c"
         "feat/sstv_rx.c"
+        "feat/sstv_enc.c"
+        "feat/sstv_tx.c"
         "ui/sstv_view.c"
         "ui/navtex_view.c"
         "rtty_tx.c"

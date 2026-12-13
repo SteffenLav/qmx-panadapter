@@ -54,6 +54,13 @@ void psk31_tx_iface(uint8_t addr, uint8_t iface)
     s_have_tx = true;
 }
 
+bool psk31_tx_audio(uint8_t *addr, uint8_t *iface)
+{
+    *addr = s_addr;
+    *iface = s_iface;
+    return s_have_tx;
+}
+
 static void lock(void)
 {
     if (!s_lock) s_lock = xSemaphoreCreateMutexStatic(&s_lock_mem);

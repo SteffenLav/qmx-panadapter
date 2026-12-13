@@ -14,4 +14,5 @@ void psk31_tx_iface(uint8_t addr, uint8_t iface);   // from the UAC callback
 esp_err_t psk31_tx_send(const char *text, bool end, char *err, size_t err_len);
 void psk31_tx_stop(void);                            // safe when idle
 bool psk31_tx_keyed(void);
+bool psk31_tx_audio(uint8_t *addr, uint8_t *iface);  // the radio's audio out
 void psk31_tx_status(int *queued, int *centre_hz, int *seconds);

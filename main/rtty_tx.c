@@ -9,6 +9,7 @@
 #include "rtty_log.h"
 #include "feat/psk31_mode.h"
 #include "feat/psk31_tx.h"
+#include "feat/sstv_tx.h"
 #include "feat/olivia_mode.h"
 #include "cw_callsign.h"
 #include "tx_band_guard.h"
@@ -48,7 +49,7 @@ static bool     s_reverse, s_need_qsy, s_need_digi;
 static float    s_baud;
 static int      s_mark_hz, s_space_hz;
 
-bool rtty_tx_keyed(void) { return s_keyed || psk31_tx_keyed(); }
+bool rtty_tx_keyed(void) { return s_keyed || psk31_tx_keyed() || sstv_tx_keyed(); }
 
 uint32_t rtty_tx_text_count(void)
 {
@@ -370,7 +371,7 @@ esp_err_t rtty_tx_send(const char *text, bool end, char *err, size_t err_len)
         return ESP_ERR_INVALID_STATE;
     }
     if (rtty_variant() == RTTY_VAR_SSTV) {       /* F11: receive only */
-        snprintf(err, err_len, "no transmit in SSTV");
+        snprintf(err, err_len, "SSTV sends from its own button");
         return ESP_ERR_INVALID_STATE;
     }
     if (rtty_variant() == RTTY_VAR_NAVTEX) {     /* F09: receive only */
@@ -410,6 +411,7 @@ esp_err_t rtty_tx_send(const char *text, bool end, char *err, size_t err_len)
 void rtty_tx_stop(void)
 {
     psk31_tx_stop();
+    sstv_tx_stop();
     if (!s_keyed) return;
     s_stop = true;          /* the task sees it within 1 ms tick, then TA0; RX; */
     ESP_LOGI(TAG, "stop requested");

@@ -8,14 +8,22 @@
 #include "esp_heap_caps.h"
 #include "feat/sstv_mode.h"
 #include "feat/sstv_rx.h"
+#include "feat/sstv_tx.h"
 #include "ui.h"
 
 #define PANE    CW_PANE_W
 #define PIC_W   (2 * SSTV_W)     // the picture at twice its size
 #define PIC_H   (2 * SSTV_H)
 #define SAVED   32
+#define LIST_W  320
+
+// The modes offered for transmit, in the order of sstv_mode_tx().
+static const int TX_MODE[3] = { SSTV_R36, SSTV_M1, SSTV_S1 };
+static const int TX_SECS[3] = { 39, 117, 112 };
 
 static lv_obj_t *s_root, *s_canvas, *s_status, *s_bar, *s_lbl_freq, *s_lbl_saved;
+static lv_obj_t *s_lbl_txm, *s_lbl_send;
+static bool s_sending;
 static lv_timer_t *s_timer;
 static uint16_t *s_fb;                  // RGB565, PIC_W x PIC_H
 static uint16_t *s_load;                // a saved picture being shown
@@ -63,6 +71,21 @@ static void labels(void)
     snprintf(b, sizeof b, LV_SYMBOL_LIST "  %u kHz %s", (unsigned)(hz / 1000),
              hz < 10000000 ? "LSB" : "USB");
     if (strcmp(lv_label_get_text(s_lbl_freq), b)) lv_label_set_text(s_lbl_freq, b);
+    char x[48];
+    const int tm = sstv_mode_tx();
+    snprintf(x, sizeof x, "TX: %s, %d s", sstv_modes[TX_MODE[tm]].name, TX_SECS[tm]);
+    if (strcmp(lv_label_get_text(s_lbl_txm), x)) lv_label_set_text(s_lbl_txm, x);
+    if (sstv_tx_keyed()) snprintf(x, sizeof x, LV_SYMBOL_STOP "  Stop  (%d s)", sstv_tx_seconds());
+    else snprintf(x, sizeof x, "Send card");
+    if (strcmp(lv_label_get_text(s_lbl_send), x)) {
+        lv_label_set_text(s_lbl_send, x);
+        lv_obj_set_style_bg_color(lv_obj_get_parent(s_lbl_send),
+                                  lv_color_hex(sstv_tx_keyed() ? 0xb02020 : 0x6a2a2a), 0);
+    }
+    if (s_sending && !sstv_tx_keyed()) {
+        s_sending = false;
+        if (sstv_tx_error()[0]) ui_toast(sstv_tx_error());
+    }
     const char *t = s_browse >= 0 ? "Older" : "Saved pictures";
     if (strcmp(lv_label_get_text(s_lbl_saved), t)) lv_label_set_text(s_lbl_saved, t);
 }
@@ -104,6 +127,24 @@ static void pick_cb(lv_event_t *e)
 
 static void new_cb(lv_event_t *e) { (void)e; live(); sstv_rx_new(); labels(); }
 static void save_cb(lv_event_t *e) { (void)e; save_now(); }
+
+static void txm_cb(lv_event_t *e)
+{
+    (void)e;
+    if (sstv_tx_keyed()) return;
+    sstv_mode_set_tx((sstv_mode_tx() + 1) % 3);
+    labels();
+}
+
+static void send_cb(lv_event_t *e)
+{
+    (void)e;
+    char err[96] = "";
+    if (sstv_tx_keyed()) sstv_tx_stop();
+    else if (sstv_tx_send_card(TX_MODE[sstv_mode_tx()], err, sizeof err) == ESP_OK) s_sending = true;
+    else ui_toast(err);
+    labels();
+}
 
 // Each press shows the next older picture; after the oldest, the live one.
 static void saved_cb(lv_event_t *e)
@@ -182,7 +223,7 @@ static void freq_cb(lv_event_t *e)
 
 static void list_build(int w, int h)
 {
-    s_list = box(s_root, PANE + 20, 2, w - PANE - 28, h - 4, 0x10161e);
+    s_list = box(s_root, PANE + 8, 2, LIST_W, h - 4, 0x10161e);
     lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(s_list, LV_OBJ_FLAG_SCROLLABLE);
     int step = (h - 4) / sstv_nfreqs;
@@ -190,7 +231,7 @@ static void list_build(int w, int h)
     for (int i = 0; i < sstv_nfreqs; i++) {
         lv_obj_t *b = lv_button_create(s_list);
         lv_obj_set_pos(b, 8, 4 + i * step);
-        lv_obj_set_size(b, w - PANE - 44, step - 8);
+        lv_obj_set_size(b, LIST_W - 16, step - 8);
         lv_obj_set_style_bg_color(b, lv_color_hex(0x262c34), 0);
         lv_obj_add_event_cb(b, pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_t *l = lv_label_create(b);
@@ -217,11 +258,12 @@ static bool build(lv_obj_t *parent, int w, int h)
     s_status = label(10, 160, &lv_font_montserrat_24, 0xE1E1E1, "Listening");
 
     s_lbl_freq = button(10, 194, 290, "", 0x1e3250, freq_cb, 0);
-    button(10, 258, 290, "New picture", 0x235a37, new_cb, 0);
-    button(10, 322, 290, "Save to card", 0x235a37, save_cb, 0);
-    s_lbl_saved = button(10, 386, 290, "", 0x282c32, saved_cb, 0);
-    label(10, 462, &lv_font_montserrat_20, 0x8090a0,
-          "Martin, Scottie, Robot 36.\nA picture starts at its\nheader tone.");
+    button(10, 258, 140, "Clear", 0x235a37, new_cb, 0);
+    button(160, 258, 140, "Save", 0x235a37, save_cb, 0);
+    s_lbl_saved = button(10, 322, 290, "", 0x282c32, saved_cb, 0);
+    label(10, 394, &lv_font_montserrat_24, 0x8090a0, "Robot 36, Martin M1,\nScottie S1");
+    s_lbl_txm = button(10, 466, 290, "", 0x1e3250, txm_cb, 0);
+    s_lbl_send = button(10, 534, 290, "", 0x6a2a2a, send_cb, 0);
 
     s_canvas = lv_canvas_create(s_root);
     lv_canvas_set_buffer(s_canvas, s_fb, PIC_W, PIC_H, LV_COLOR_FORMAT_RGB565);

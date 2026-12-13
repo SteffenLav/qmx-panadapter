@@ -19,6 +19,8 @@ bool     sstv_mode_freq_ok(int i);          // the radio has that band
 int      sstv_mode_freq(void);              // the one last picked
 void     sstv_mode_set_freq(int i);
 uint32_t sstv_mode_dial_hz(void);
+int      sstv_mode_tx(void);                // transmit mode: 0..2
+void     sstv_mode_set_tx(int i);
 uint32_t sstv_mode_band_dial_hz(uint32_t band_hz);   // 0 if the band has none
 
 /* The mix of the decoder's front end: the middle of the video, audio 1900 Hz,

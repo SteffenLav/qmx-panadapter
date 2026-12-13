@@ -17,7 +17,7 @@ bool sstv_mode_freq_ok(int i)
     return i >= 0 && i < sstv_nfreqs && cat_radio_has_band(FREQ_BAND[i]);
 }
 
-static int s_en = -1, s_sel, s_frq;     // s_en -1: not read yet
+static int s_en = -1, s_sel, s_frq, s_txm;     // s_en -1: not read yet
 
 static void store(const char *key, uint8_t v)
 {
@@ -33,16 +33,18 @@ static void store(const char *key, uint8_t v)
 static void load_all(void)
 {
     if (s_en >= 0) return;
-    uint8_t en = 0, sel = 0, frq = FREQ_DEF;
+    uint8_t en = 0, sel = 0, frq = FREQ_DEF, txm = 0;
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READONLY, &h) == ESP_OK) {
         nvs_get_u8(h, "en", &en);
         nvs_get_u8(h, "sel", &sel);
         nvs_get_u8(h, "frq", &frq);
+        nvs_get_u8(h, "txm", &txm);
         nvs_close(h);
     }
     s_sel = sel != 0;
     s_frq = frq < sstv_nfreqs ? frq : FREQ_DEF;
+    s_txm = txm < 3 ? txm : 0;
     s_en = en != 0;
 }
 
@@ -73,6 +75,16 @@ void sstv_mode_set_freq(int i)
     if (i < 0 || i >= sstv_nfreqs || i == s_frq) return;
     s_frq = i;
     store("frq", (uint8_t)i);
+}
+
+int sstv_mode_tx(void) { load_all(); return s_txm; }
+
+void sstv_mode_set_tx(int i)
+{
+    load_all();
+    if (i < 0 || i > 2 || i == s_txm) return;
+    s_txm = i;
+    store("txm", (uint8_t)i);
 }
 
 uint32_t sstv_mode_dial_hz(void)

@@ -1,4 +1,4 @@
-// gcc -O2 -Wall -Imain/feat test/sstv_harness.c main/feat/sstv.c -lm
+// gcc -O2 -Wall -Imain/feat test/sstv_harness.c main/feat/sstv.c main/feat/sstv_enc.c -lm
 // Sends a generated picture in each mode (VIS header, lines, sync) with noise,
 // a tuning error and a clock error, and compares the decoded picture.
 // The encoder is written here from the published timings; it is not a second
@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "sstv.h"
+#include "sstv_enc.h"
 
 #define FS 6000.0
 #define CENTRE 400.0
@@ -137,13 +138,51 @@ static void run(int mode, double nsd, double off, double ppm)
     CHECK(e < (nsd > 0.05 ? 25 : 12));
 }
 
-int main(void)
+// The transmit encoder and card, into the same decoder, as real audio. With a
+// file name the card is written there (PPM).
+static uint8_t card[SSTV_W * SSTV_H * 3];
+
+static void run_enc(int mode, const char *ppm)
+{
+    static sstv_enc_t e;
+    const int lines = sstv_modes[mode].lines;
+    sstv_card_draw(card, lines, "OZ1LAV", "JO65CJ");
+    if (ppm) {
+        FILE *f = fopen(ppm, "wb");
+        fprintf(f, "P6 %d %d 255\n", SSTV_W, lines);
+        fwrite(card, 3, (size_t)SSTV_W * lines, f);
+        fclose(f);
+    }
+    CHECK(sstv_init(&s, (int)FS, 1900.0f));
+    memset(got, 0, sizeof got);
+    got_lines = started = done = 0;
+    sstv_enc_init(&e, mode, card, (float)FS);
+    float buf[60];
+    long total = 0;
+    int k;
+    do {
+        k = sstv_enc_fill(&e, buf, 60);
+        sstv_feed(&s, buf, NULL, k, on_line, on_ev, 0);
+        total += k;
+    } while (k == 60);
+    double sum = 0;
+    for (int i = 0; i < SSTV_W * lines * 3; i++) sum += abs(((uint8_t *)got)[i] - card[i]);
+    sum /= SSTV_W * lines * 3;
+    printf("card %-10s %.1f s: lines %d, done %d, mean error %.1f\n",
+           sstv_modes[mode].name, total / FS, got_lines, done, sum);
+    CHECK(started == mode + 1);
+    CHECK(done);
+    CHECK(sum < 15);
+}
+
+int main(int argc, char **argv)
 {
     for (int m = 0; m < SSTV_NMODES; m++) {
         run(m, 0.0, 0, 0);
         run(m, 0.2, 80, 200);
         run(m, 0.2, -80, -200);
     }
+    for (int m = 0; m < SSTV_NMODES; m++) run_enc(m, m == SSTV_M1 && argc > 1 ? argv[1] : NULL);
     // noise alone starts nothing
     CHECK(sstv_init(&s, (int)FS, (float)CENTRE));
     started = 0;
