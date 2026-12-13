@@ -167,6 +167,15 @@ static void freq_cb(lv_event_t *e)
         lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
         return;
     }
+    // Only the bands this radio has; its band list arrives after start-up.
+    int y = 4;
+    for (int i = 0; i < sstv_nfreqs; i++) {
+        lv_obj_t *b = lv_obj_get_child(s_list, i);
+        if (!sstv_mode_freq_ok(i)) { lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN); continue; }
+        lv_obj_clear_flag(b, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_y(b, y);
+        y += 80;
+    }
     lv_obj_clear_flag(s_list, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_list);
 }

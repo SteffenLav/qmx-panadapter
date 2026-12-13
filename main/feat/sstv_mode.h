@@ -15,6 +15,7 @@ void sstv_mode_select(bool sstv);
 extern const uint32_t sstv_freqs[];
 extern const int sstv_nfreqs;
 
+bool     sstv_mode_freq_ok(int i);          // the radio has that band
 int      sstv_mode_freq(void);              // the one last picked
 void     sstv_mode_set_freq(int i);
 uint32_t sstv_mode_dial_hz(void);

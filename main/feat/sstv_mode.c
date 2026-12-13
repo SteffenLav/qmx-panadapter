@@ -2,13 +2,20 @@
 // wefax_mode.c.
 #include "sstv_mode.h"
 #include "nvs.h"
+#include "cat/cat.h"
 
 #define NS "sstv"
 
 const uint32_t sstv_freqs[] = { 3730000, 7165000, 7171000, 14230000, 14233000,
                                 21340000, 28680000 };
 const int sstv_nfreqs = sizeof sstv_freqs / sizeof sstv_freqs[0];
+static const char *const FREQ_BAND[] = { "80", "40", "40", "20", "20", "15", "10" };
 #define FREQ_DEF 3                      // 14230
+
+bool sstv_mode_freq_ok(int i)
+{
+    return i >= 0 && i < sstv_nfreqs && cat_radio_has_band(FREQ_BAND[i]);
+}
 
 static int s_en = -1, s_sel, s_frq;     // s_en -1: not read yet
 
@@ -68,7 +75,11 @@ void sstv_mode_set_freq(int i)
     store("frq", (uint8_t)i);
 }
 
-uint32_t sstv_mode_dial_hz(void) { return sstv_freqs[sstv_mode_freq()]; }
+uint32_t sstv_mode_dial_hz(void)
+{
+    const int i = sstv_mode_freq();
+    return sstv_freqs[sstv_mode_freq_ok(i) ? i : FREQ_DEF];
+}
 
 uint32_t sstv_mode_band_dial_hz(uint32_t band_hz)
 {
@@ -76,7 +87,8 @@ uint32_t sstv_mode_band_dial_hz(uint32_t band_hz)
     const uint32_t last = sstv_mode_dial_hz();
     if (last + 500000 > band_hz && last < band_hz + 500000) return last;
     for (int i = 0; i < sstv_nfreqs; i++)
-        if (sstv_freqs[i] + 500000 > band_hz && sstv_freqs[i] < band_hz + 500000)
+        if (sstv_mode_freq_ok(i) && sstv_freqs[i] + 500000 > band_hz &&
+            sstv_freqs[i] < band_hz + 500000)
             return sstv_freqs[i];
     return 0;
 }
