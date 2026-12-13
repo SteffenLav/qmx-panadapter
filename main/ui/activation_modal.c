@@ -19,6 +19,12 @@
 #include "storage/settings.h"
 #include "adif/adif_log.h"
 #include "sched_modal.h"          // the Scheduled events button, below
+#include "feat/self_spot.h"
+#include "feat/self_spot_msg.h"
+#include "feat/olivia_mode.h"
+#include "ui_mode.h"
+#include "ft8_test.h"
+#include "cat/cat.h"
 #include "storage/sd_archive.h"   // sd_archive_is_mounted - which refusal to report
 #include "esp_log.h"
 #include <string.h>
@@ -66,8 +72,22 @@ bool activation_describe(char *out, size_t out_sz)
     return true;
 }
 
+// F03 self-spot: a button (POTA activation only) and a box that shows what
+// will be posted. Nothing leaves the device before "Post spot".
+static lv_obj_t *s_btn_spot = NULL, *s_spot_box = NULL, *s_spot_line = NULL;
+static lv_obj_t *s_spot_ta = NULL, *s_spot_title = NULL;
+static char      s_spot_call[16], s_spot_ref[16], s_spot_mode[16];
+static uint32_t  s_spot_hz;
+
+static void spot_box_close(void)
+{
+    if (s_spot_box) lv_obj_add_flag(s_spot_box, LV_OBJ_FLAG_HIDDEN);
+    if (s_keyboard) lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void modal_close(void)
 {
+    spot_box_close();
     if (s_modal) lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -142,6 +162,12 @@ static void refresh(void)
             lv_label_set_text(s_lbl_count, "No activation running.\nQSOs log normally.");
             lv_obj_set_style_text_color(s_lbl_count, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
         }
+    }
+
+    if (s_btn_spot) {
+        const char *sig = on ? settings_activation_sig_name() : NULL;
+        if (sig && !strcmp(sig, "POTA")) lv_obj_clear_flag(s_btn_spot, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(s_btn_spot, LV_OBJ_FLAG_HIDDEN);
     }
 
     if (s_lbl_go && s_btn_go) {
@@ -273,8 +299,105 @@ static lv_obj_t *make_btn(lv_obj_t *parent, const char *text, int w, int h,
     return b;
 }
 
+static const char *spot_page_mode(void)
+{
+    switch (ui_mode_get()) {
+    case UI_MODE_FT8:
+        return ft8_op_mode_get() == FT8_OP_MODE_FT8 ? "FT8" :
+               ft8_op_mode_get() == FT8_OP_MODE_FT4 ? "FT4" : "JS8";
+    case UI_MODE_RTTY:
+        return psk31_mode_active() ? "PSK31" : olivia_mode_active() ? "OLIVIA" : "RTTY";
+    default:
+        return NULL;
+    }
+}
+
+static void spot_cancel_cb(lv_event_t *e) { (void)e; spot_box_close(); }
+
+static void spot_post_cb(lv_event_t *e)
+{
+    (void)e;
+    char json[400];
+    if (!self_spot_json(json, sizeof json, s_spot_call, s_spot_ref, s_spot_hz,
+                        s_spot_mode, lv_textarea_get_text(s_spot_ta))) {
+        ui_toast("Spot not sent: call, park or frequency missing");
+        return;
+    }
+    const char *why = self_spot_post(json);
+    if (why) { ui_toast(why); return; }
+    spot_box_close();
+}
+
+static void spot_btn_cb(lv_event_t *e)
+{
+    (void)e;
+    settings_get_my_callsign(s_spot_call, sizeof s_spot_call);
+    if (!s_spot_call[0]) { ui_toast("Set your callsign first"); return; }
+    if (!settings_get_activation_ref(s_spot_ref, sizeof s_spot_ref)) return;
+    s_spot_hz = cat_get_frequency();
+    if (!s_spot_hz) { ui_toast("No radio frequency to spot"); return; }
+    snprintf(s_spot_mode, sizeof s_spot_mode, "%s",
+             self_spot_mode(spot_page_mode(), cat_get_mode_str()));
+    char line[96];
+    snprintf(line, sizeof line, "%s   %s   %lu.%lu kHz   %s", s_spot_call, s_spot_ref,
+             (unsigned long)(s_spot_hz / 1000), (unsigned long)((s_spot_hz % 1000) / 100),
+             s_spot_mode);
+    lv_label_set_text(s_spot_line, line);
+    lv_label_set_text(s_spot_title, self_spot_is_test() ? "Post this spot to the TEST server?"
+                                                        : "Post this spot to POTA?");
+    lv_obj_clear_flag(s_spot_box, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_spot_box);
+    lv_obj_move_foreground(s_keyboard);
+}
+
+// Built after the keyboard; covers the Activation panel and ends above the OSK.
+static void spot_box_build(void)
+{
+    s_spot_box = lv_obj_create(s_modal);
+    lv_obj_set_size(s_spot_box, ACT_PANEL_W, 420);
+    lv_obj_align(s_spot_box, LV_ALIGN_TOP_MID, 0, 12);
+    lv_obj_set_style_bg_color(s_spot_box, lv_color_hex(0x1c2128), 0);
+    lv_obj_set_style_bg_opa(s_spot_box, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(s_spot_box, lv_color_hex(0x555555), 0);
+    lv_obj_set_style_border_width(s_spot_box, 2, 0);
+    lv_obj_set_style_radius(s_spot_box, 10, 0);
+    lv_obj_set_style_pad_all(s_spot_box, ACT_PANEL_PAD, 0);
+    lv_obj_clear_flag(s_spot_box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_spot_box, LV_OBJ_FLAG_HIDDEN);
+
+    s_spot_title = lv_label_create(s_spot_box);
+    lv_obj_set_style_text_color(s_spot_title, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_font(s_spot_title, &lv_font_montserrat_32, 0);
+    lv_obj_align(s_spot_title, LV_ALIGN_TOP_MID, 0, 0);
+
+    s_spot_line = lv_label_create(s_spot_box);
+    lv_obj_set_style_text_color(s_spot_line, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_font(s_spot_line, &lv_font_montserrat_32, 0);
+    lv_obj_align(s_spot_line, LV_ALIGN_TOP_MID, 0, 80);
+
+    s_spot_ta = lv_textarea_create(s_spot_box);
+    lv_obj_set_size(s_spot_ta, ACT_PANEL_W - 2 * ACT_PANEL_PAD, 60);
+    lv_obj_align(s_spot_ta, LV_ALIGN_TOP_LEFT, 0, 160);
+    lv_textarea_set_one_line(s_spot_ta, true);
+    lv_textarea_set_max_length(s_spot_ta, 60);
+    lv_textarea_set_placeholder_text(s_spot_ta, "Comment (optional)");
+    lv_obj_set_style_text_font(s_spot_ta, &lv_font_montserrat_24, 0);
+    ui_theme_style_textarea(s_spot_ta);
+    lv_obj_add_event_cb(s_spot_ta, ta_focused_cb, LV_EVENT_FOCUSED, NULL);
+    lv_obj_add_event_cb(s_spot_ta, ta_focused_cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *no = make_btn(s_spot_box, "Cancel", 200, 72,
+                            LV_ALIGN_BOTTOM_LEFT, 40, 0, spot_cancel_cb, NULL, NULL);
+    lv_obj_set_style_bg_color(no, lv_color_hex(0x3a4149), 0);
+    lv_obj_set_style_border_color(no, lv_color_hex(0x5a6169), 0);
+    lv_obj_t *yes = make_btn(s_spot_box, "Post spot", 340, 72,
+                             LV_ALIGN_BOTTOM_RIGHT, -40, 0, spot_post_cb, NULL, NULL);
+    ui_kbd_set_buttons(yes, no);
+}
+
 static void modal_build(void)
 {
+    if (s_modal) return;
     if (s_modal) return;
     lv_obj_t *scr = lv_screen_active();
 
@@ -369,6 +492,11 @@ static void modal_build(void)
     s_btn_go = make_btn(s_panel, "Start activation", 340, 72,
                         LV_ALIGN_BOTTOM_RIGHT, -40, 0, go_btn_cb, NULL, &s_lbl_go);
 
+    // F03: shown by refresh() only while a POTA activation runs.
+    s_btn_spot = make_btn(s_panel, "Self-spot", 260, 72,
+                          LV_ALIGN_BOTTOM_MID, 0, 0, spot_btn_cb, NULL, NULL);
+    lv_obj_add_flag(s_btn_spot, LV_OBJ_FLAG_HIDDEN);
+
     // Physical keyboard: Enter -> the primary action, Esc -> close.
     ui_kbd_set_buttons(s_btn_go, cancel_btn);
 
@@ -379,6 +507,8 @@ static void modal_build(void)
     ui_theme_keyboard_attach_caps_cycle_upper(s_keyboard);
     lv_obj_add_event_cb(s_keyboard, keyboard_event_cb, LV_EVENT_ALL, NULL);
     lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
+
+    spot_box_build();
 
     ESP_LOGI(TAG, "Activation modal built");
 }

@@ -172,6 +172,8 @@ idf_component_register(
         "net/wsprnet.c"
         "feat/spot_match.c"
         "feat/spot_alert.c"
+        "feat/self_spot_msg.c"
+        "feat/self_spot.c"
         "net/spots.c"
         "net/spot_sig.c"
         "ft8_hound.c"

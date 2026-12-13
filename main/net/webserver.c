@@ -7,6 +7,7 @@
 #include "webserver.h"
 #include "feat/spot_alert.h"
 #include "wsjtx_udp.h"
+#include "feat/self_spot.h"
 #include "util/mem_ledger.h"   // DMA-pool bracket, 2026-10-04
 #include "webserver_ws.h"
 #include "net/update_check.h"   // #218
@@ -1997,6 +1998,13 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         if (!host || !wsjtx_udp_set(host, cJSON_IsNumber(port) ? port->valueint : 2237)) {
             cJSON_Delete(root);
             httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "host: an IPv4 address or \"\"");
+            return ESP_FAIL;
+        }
+    } else if (action && strcmp(action, "self_spot_test") == 0) {     /* F03 bench hook */
+        const char *url = cJSON_GetStringValue(cJSON_GetObjectItem(root, "url"));
+        if (!url || !self_spot_set_test_url(url)) {
+            cJSON_Delete(root);
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "url: http:// to a private address, or \"\"");
             return ESP_FAIL;
         }
     } else if (action && strcmp(action, "set_freq") == 0) {
