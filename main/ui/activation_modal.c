@@ -24,6 +24,7 @@
 #include "feat/self_spot.h"
 #include "feat/self_spot_msg.h"
 #include "feat/olivia_mode.h"
+#include "rtty_screen_view.h"
 #include "ui_mode.h"
 #include "ft8_test.h"
 #include "cat/cat.h"
@@ -349,6 +350,8 @@ static void spot_btn_cb(lv_event_t *e)
     if (!settings_get_activation_ref(s_spot_ref, sizeof s_spot_ref)) return;
     s_spot_hz = cat_get_frequency();
     if (!s_spot_hz) { ui_toast("No radio frequency to spot"); return; }
+    // RTTY, PSK31 and Olivia: spot the signal, the number Freq shows, not the dial.
+    if (ui_mode_get() == UI_MODE_RTTY) s_spot_hz += rtty_screen_view_mark_offset_hz();
     snprintf(s_spot_mode, sizeof s_spot_mode, "%s",
              self_spot_mode(spot_page_mode(), cat_get_mode_str()));
     char line[96];
