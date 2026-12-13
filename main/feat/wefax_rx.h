@@ -15,6 +15,9 @@ void wefax_rx_feed(const float *re, const float *im, int n, float fs_hz, float c
 void wefax_rx_new(void);                 // clear the picture
 void wefax_rx_shift(int px);             // move the left edge, rows already there too
 void wefax_rx_slant(int ppm_step);       // change the line clock; rows there are re-sheared
+// Once per chart: the clock error measured from its phasing lines, ppm to hand
+// to wefax_rx_slant(); 0 if there is none.
+int  wefax_rx_take_auto_slant(void);
 int  wefax_rx_rows(void);                // rows ready
 uint32_t wefax_rx_gen(void);             // changes when rows already drawn changed
 const uint8_t *wefax_rx_row(int y);      // WEFAX_W grey values, or NULL

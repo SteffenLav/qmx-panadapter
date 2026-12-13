@@ -1,5 +1,6 @@
 #include "wefax.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define PI_F 3.14159265f
@@ -33,13 +34,62 @@ bool wefax_init(wefax_t *w, int fs_hz, float centre_hz, int lpm)
     return true;
 }
 
-void wefax_shift(wefax_t *w, int px)
+static void move_edge(wefax_t *w, int px)
 {
     w->pos -= (double)px / WEFAX_W;
     w->pos -= floor(w->pos);
     w->px = (int)(w->pos * WEFAX_W);
     w->sum = 0;
     w->cnt = 0;
+}
+
+void wefax_shift(wefax_t *w, int px)
+{
+    move_edge(w, px);
+    w->ph_n = 0;                   // the operator moved it: start the fit again
+    w->ph_acc = 0;
+}
+
+static int by_value(const void *a, const void *b)
+{
+    float d = *(const float *)a - *(const float *)b;
+    return (d > 0) - (d < 0);
+}
+
+static float median(float *v, int n)
+{
+    qsort(v, n, sizeof *v, by_value);
+    return n & 1 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+}
+
+// Phasing is over: fit a line through the pulse positions. Medians, because a
+// noisy line can put a "pulse" anywhere.
+static void phasing_done(wefax_t *w, wefax_event_cb_t ev_cb, void *user)
+{
+    w->phasing_lines = 0;
+    int n = w->ph_n, h = n / 2;
+    if (n < 20) return;
+    float v[WEFAX_PH_MAX];
+    for (int i = 0; i < n - h; i++)
+        v[i] = (w->ph_u[i + h] - w->ph_u[i]) / (w->ph_x[i + h] - w->ph_x[i]);
+    float slope = median(v, n - h);            // pixels per line
+    for (int i = 0; i < n; i++) v[i] = w->ph_u[i] - slope * w->ph_x[i];
+    float mid = median(v, n);
+    // Least squares over the points near that line: whole-pixel positions make
+    // the median slope alone too coarse (steps of about 60 ppm).
+    float sx = 0, sy = 0, sxx = 0, sxy = 0;
+    int good = 0;
+    for (int i = 0; i < n; i++) {
+        float x = w->ph_x[i], y = w->ph_u[i];
+        if (fabsf(y - slope * x - mid) > 3.0f) continue;
+        sx += x; sy += y; sxx += x * x; sxy += x * y;
+        good++;
+    }
+    if (good * 10 < n * 7) return;
+    float ppm = -(good * sxy - sx * sy) / (good * sxx - sx * sx) / WEFAX_W * 1e6f;
+    if (fabsf(ppm) > 500.0f) return;
+    w->slant_ppm = ppm;
+    if (ev_cb) ev_cb(WEFAX_EV_SLANT, user);
 }
 
 // A phasing line holds one pulse of the other colour, 2 to 9 % of the line.
@@ -83,6 +133,8 @@ static void tone_block(wefax_t *w, wefax_event_cb_t ev_cb, void *user)
         w->started = true;
         w->stopped = false;
         w->phasing_lines = w->lpm * 40 / 60;
+        w->ph_n = w->ph_line = w->ph_miss = w->ph_acc = 0;
+        w->ph_skip = false;
         if (ev_cb) ev_cb(WEFAX_EV_START, user);
     } else if (w->run_start == 0) {
         w->started = false;
@@ -131,12 +183,36 @@ static void video_sample(wefax_t *w, float v, wefax_line_cb_t line_cb,
         if (line_cb) line_cb(w->line, user);
         if (w->phasing_lines > 0 && !w->started) {
             w->phasing_lines--;
-            int at = phasing_pulse(w->line);
-            // Align once the pulse is away from the edge by more than 3 px.
-            if (at > 3 && at < WEFAX_W - 3) {
-                wefax_shift(w, at);
-                if (ev_cb) ev_cb(WEFAX_EV_PHASED, user);
+            w->ph_line++;
+            int at = w->ph_skip ? -1 : phasing_pulse(w->line);
+            if (at >= 0) {
+                float u = (float)(at + w->ph_acc);
+                if (w->ph_n) {                 // no jumps of a whole line
+                    float last = w->ph_u[w->ph_n - 1];
+                    while (u - last > WEFAX_W / 2) u -= WEFAX_W;
+                    while (last - u > WEFAX_W / 2) u += WEFAX_W;
+                }
+                if (w->ph_n < WEFAX_PH_MAX) {
+                    w->ph_u[w->ph_n] = u;
+                    w->ph_x[w->ph_n++] = (float)w->ph_line;
+                }
+                w->ph_miss = 0;
+                // Align once the pulse is away from the edge by more than 3 px.
+                if (at > 3 && at < WEFAX_W - 3) {
+                    move_edge(w, at);
+                    w->ph_acc += at;
+                    w->ph_skip = true;
+                    if (ev_cb) ev_cb(WEFAX_EV_PHASED, user);
+                }
+            } else if (w->ph_skip) {
+                w->ph_skip = false;
+            } else {
+                w->ph_miss++;
             }
+            // Six lines without a pulse: the picture has begun. Stop here, so
+            // a mark in the picture cannot move the edge.
+            if (w->phasing_lines == 0 || (w->ph_n >= 20 && w->ph_miss >= 6))
+                phasing_done(w, ev_cb, user);
         }
     }
 }

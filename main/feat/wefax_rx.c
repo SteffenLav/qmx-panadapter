@@ -27,6 +27,7 @@ static volatile int s_rows, s_shift;
 static volatile bool s_new, s_receiving, s_save;
 static volatile uint32_t s_gen;
 static volatile float s_level;
+static volatile int s_auto;      // slant measured from phasing, ppm to add
 static bool s_have_half;
 
 static void on_line(const uint8_t line[WEFAX_W], void *u)
@@ -58,6 +59,11 @@ static void on_event(wefax_event_t ev, void *u)
     } else if (ev == WEFAX_EV_STOP) {
         s_receiving = false;
         if (s_rows > 30) s_save = true;
+    }
+    if (ev == WEFAX_EV_SLANT) {
+        s_auto = (int)lroundf(s_w.slant_ppm);
+        ESP_LOGI(TAG, "slant from %d phasing pulses: %+d ppm", s_w.ph_n, s_auto);
+        return;
     }
     ESP_LOGI(TAG, "%s at row %d",
              ev == WEFAX_EV_START ? "start tone" : ev == WEFAX_EV_STOP ? "stop tone" : "phased", s_rows);
@@ -130,6 +136,14 @@ void wefax_rx_slant(int d)
         rotate_row(y, (int)lround(d * 1e-6 * WEFAX_W * 2 * (rows - y)));
     s_gen++;
 }
+
+int wefax_rx_take_auto_slant(void)
+{
+    int d = s_auto;
+    s_auto = 0;
+    return d;
+}
+
 int  wefax_rx_rows(void) { return s_rows; }
 uint32_t wefax_rx_gen(void) { return s_gen; }
 const uint8_t *wefax_rx_row(int y) { return y >= 0 && y < s_rows ? s_pix[y] : NULL; }

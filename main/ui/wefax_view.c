@@ -67,6 +67,15 @@ static void save_now(void)
 static void timer_cb(lv_timer_t *t)
 {
     (void)t;
+    // Under 20 ppm is inside the measurement's own scatter: leave it alone.
+    int ds = wefax_rx_take_auto_slant();
+    if (ds >= 20 || ds <= -20) {
+        wefax_rx_slant(ds);
+        labels();
+        char m[48];
+        snprintf(m, sizeof m, "Slant set from phasing: %+d ppm", wefax_mode_slant());
+        ui_toast(m);
+    }
     if (wefax_rx_take_save()) save_now();
     lv_obj_set_width(s_bar, 1 + (int)(wefax_rx_level() * 189));
     char b[64];

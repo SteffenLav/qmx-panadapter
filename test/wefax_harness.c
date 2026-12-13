@@ -17,7 +17,7 @@ static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); fails++; } } while (0)
 
 static uint8_t pic[4000][WEFAX_W];
-static int nlines, ev_count[3];
+static int nlines, ev_count[4];
 static void on_line(const uint8_t l[WEFAX_W], void *u) { (void)u; if (nlines < 4000) memcpy(pic[nlines++], l, WEFAX_W); }
 static void on_ev(wefax_event_t e, void *u) { (void)u; ev_count[e]++; }
 
@@ -28,7 +28,7 @@ static double gauss(void)
 }
 
 static wefax_t w;
-static double phase, tnow, noise_sd;
+static double phase, tnow, noise_sd, clk;   // clk: sender's clock error
 
 // video 0..1 for dur seconds
 static void send(double (*video)(double), double dur)
@@ -44,14 +44,15 @@ static void send(double (*video)(double), double dur)
 }
 
 // The sender's lines start 0.137 s after the receiver's: phasing must move them.
-static double linepos(double t) { double p = (t - 0.137) * 2.0; return p - floor(p); }
+static double linepos(double t) { double p = (t - 0.137) * 2.0 * (1.0 + clk); return p - floor(p); }
 static double v_start(double t) { return fmod(t * 300.0, 1.0) < 0.5; }
 static double v_stop(double t) { return fmod(t * 450.0, 1.0) < 0.5; }
 static double v_phasing(double t) { double p = linepos(t); return p < 0.025 || p > 0.975; }
 static double v_bars(double t) { return ((int)(linepos(t) * 8)) & 1; }
 
-static void synth(double snr_noise, const char *name)
+static void synth(double snr_noise, double ppm, const char *name)
 {
+    clk = ppm * 1e-6;
     CHECK(wefax_init(&w, FS, CENTRE, 120));
     nlines = 0;
     memset(ev_count, 0, sizeof ev_count);
@@ -73,9 +74,13 @@ static void synth(double snr_noise, const char *name)
             err += abs(pic[y][x] - ((bar & 1) ? 255 : 0));
             cnt++;
         }
-    printf("%s: %d lines, mean pixel error %.1f, start %d phased %d stop %d\n",
-           name, nlines, cnt ? err / cnt : 999.0, ev_count[0], ev_count[1], ev_count[2]);
-    CHECK(cnt && err / cnt < (snr_noise > 0 ? 40 : 8));
+    printf("%s: %d lines, mean pixel error %.1f, start %d phased %d stop %d, clock %+.0f measured %+.0f ppm\n",
+           name, nlines, cnt ? err / cnt : 999.0, ev_count[0], ev_count[1], ev_count[2],
+           ppm, ev_count[WEFAX_EV_SLANT] ? w.slant_ppm : NAN);
+    // the picture is only straight if the clock is right
+    if (ppm == 0) CHECK(cnt && err / cnt < (snr_noise > 0 ? 40 : 8));
+    CHECK(ev_count[WEFAX_EV_SLANT] == 1);
+    CHECK(fabs(w.slant_ppm - ppm) < 30);
     CHECK(ev_count[WEFAX_EV_START] == 1);
     CHECK(ev_count[WEFAX_EV_PHASED] >= 1);
     CHECK(ev_count[WEFAX_EV_STOP] == 1);
@@ -118,8 +123,10 @@ static int decode_wav(const char *path, float centre)
 int main(int argc, char **argv)
 {
     if (argc > 2) return decode_wav(argv[1], (float)atof(argv[2]));
-    synth(0.0, "clean");
-    synth(0.3, "noisy");
+    for (int i = -2; i <= 2; i++) {
+        synth(0.0, i * 150, "clean");
+        synth(0.3, i * 150, "noisy");
+    }
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }
