@@ -40,6 +40,12 @@ void rtty_tx_stop(void);
 
 bool rtty_tx_keyed(void);
 
+/* F07: the PSK31 transmitter (feat/psk31_tx.c) reports through these, so the
+ * page and the web show its text and refusals like RTTY's. */
+void rtty_tx_echo_reset(void);
+void rtty_tx_echo_put(char ch);
+void rtty_tx_set_error(const char *e);
+
 /* What was actually sent, as a stream ('\n' kept, '\r' dropped), for the
  * RTTY page's text box (operator 2026-11-14: "i want to see my tx on the
  * decode - in red"). Same cursor scheme as rtty_rx_text_read(): a reader

@@ -742,6 +742,24 @@
                 padding: 1px 8px; font-size: 12px; line-height: 1.6;
                 cursor: pointer; opacity: .55; }
   #rtty-clear:hover { opacity: 1; color: #30e0e0; border-color: #30e0e0; }
+  .kbd-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+  .kbd-row[hidden], #kbd-grid[hidden] { display:none; }
+  #kbd-wrap button, #kbd-wrap select { background:#282c32; color:#e1e1e1; border:1px solid #444c56; border-radius:6px; padding:8px 12px; font:inherit; cursor:pointer; }
+  #kbd-wrap button.on { background:#2d5a3f; color:#fff; }
+  #kbd-wrap button.tx { background:#6a2a2a; color:#fff; }
+  #sstv-step { color:#ffff00; font-size:22px; font-weight:bold; animation:sstv-pulse 0.5s ease-in-out infinite alternate; }
+  @keyframes sstv-pulse { from { color:#ffff00; } to { color:#e09000; } }
+  #kbd-wrap button:disabled { background:#3a2426; color:#707070; cursor:default; }
+  #kbd-sig { display:inline-block; width:160px; height:10px; background:#1e2630; }
+  #kbd-sig i { display:block; height:100%; width:0; background:#3cc85a; }
+  #kbd-img[hidden], #kbd-sig[hidden] { display:none; }
+  #kbd-img { display:block; max-width:100%; width:640px; margin:0 auto; background:#000; }
+  #kbd-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
+  #kbd-grid figure { margin:0; cursor:pointer; text-align:center; }
+  #kbd-grid img { width:100%; aspect-ratio:5/4; object-fit:contain; background:#000; border:1px solid #333; }
+  #kbd-grid figcaption { font-size:12px; color:var(--dim); }
+  #navtex-list div { padding:5px 4px; border-bottom:1px solid #2a3038; cursor:pointer; }
+  #navtex-text { white-space:pre-wrap; background:#000; padding:10px; max-height:420px; overflow:auto; }
   #rtty-wrap button.on { background: #2d5a3f; color: #fff; }
   /* What we sent, red, and callsigns in the text, clickable to make one the
      station being worked - as the Tab5 (COL_TX, COL_CALL). Only the words
@@ -1536,6 +1554,49 @@
        send a macro or free text, and (added on request) edit the six macros
        and switch which of the two sets (General/Contest) is active - the same
        things the Tab5's own long-press editor and set toggle do. -->
+  <!-- F09-F11: SSTV, WeFax and NavTex, the same controls as the Tab5's pages. -->
+  <div id="kbd-wrap" style="display:none; width:100%; max-width:1000px; margin:14px auto 0; text-align:left;">
+    <div class="kbd-row">
+      <strong id="kbd-title" style="color:#E08AE0"></strong>
+      <span id="kbd-status" style="color:var(--dim); font-size:14px;">-</span>
+      <span id="kbd-sig" title="Signal level"><i></i></span>
+    </div>
+    <div class="kbd-row" id="kbd-sstv">
+      <select id="sstv-freq" title="SSTV frequency"></select>
+      <span>Missed the start? Tap here:</span>
+      <button data-manual="0">Robot 36</button><button data-manual="1">Martin M1</button><button data-manual="2">Scottie S1</button>
+      <button data-do="clear">New picture</button>
+      <button data-do="save">Save to card</button>
+      <button id="sstv-saved">Saved pictures</button>
+      <button id="sstv-pick" class="tx">Choose picture to send</button>
+    </div>
+    <div class="kbd-row" id="kbd-wefax">
+      <select id="wefax-station" title="Station"></select>
+      <button data-shift="8">&lt; Edge</button><button data-shift="-8">Edge &gt;</button>
+      <button data-slant="-5">Slant -</button><button data-slant="5">Slant +</button>
+      <span id="wefax-ppm"></span>
+      <button data-do="new">New picture</button>
+      <button data-do="save">Save to card</button>
+      <button id="wefax-saved">Saved pictures</button>
+    </div>
+    <div class="kbd-row" id="kbd-navtex">
+      <button data-chan="4209500">4209.5</button><button data-chan="4210000">4210</button><button data-chan="6314000">6314</button>
+      <button data-chan="8416500">8416.5</button><button data-chan="12579000">12579</button><button data-chan="16806500">16806.5</button>
+      <span style="color:var(--dim)">kHz</span>
+    </div>
+    <div class="kbd-row" id="sstv-sendbar" hidden>
+      <span id="sstv-step">Step 1: choose mode</span>
+      <button data-mode="0">Robot 36, 39 s</button><button data-mode="1">Martin M1, 117 s</button><button data-mode="2">Scottie S1, 112 s</button>
+      <button id="sstv-go" class="tx" disabled>Transmit picture</button>
+    </div>
+    <div class="kbd-row" id="kbd-back" hidden><button id="kbd-live">Back to receive</button>
+      <label id="sstv-upload" hidden>Add a picture from this computer: <input type="file" id="sstv-file" accept="image/*"></label></div>
+    <div class="kbd-row"><button id="sstv-stop" class="tx" hidden>Stop</button></div>
+    <img id="kbd-img" alt="Picture" hidden>
+    <div id="kbd-grid" hidden></div>
+    <div id="navtex-list"></div>
+    <pre id="navtex-text" hidden></pre>
+  </div>
   <!-- R007: RTTY page controls, the same set as the Tab5's pane, and R010 send. -->
   <div id="rtty-wrap" style="display:none; width:100%; max-width:1000px; margin:14px auto 0; text-align:left;">
     <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
@@ -1800,12 +1861,14 @@
       <div class="bot-menu" id="reset-menu">
         <a href="#" id="prop-btn" title="Who has heard YOU lately, from PSK Reporter - receivers, distance, bearing and the signal report they gave you">Who has heard me (24 h)</a>
         <a href="/ss.bmp" id="ss-link" target="_blank" title="Opens in a new tab straight away - quickest way to just look at the screen">Tab5 screenshot</a> <a href="#" id="ss-save" title="Saves a PNG file - slower, but the format forums and apps accept">(save PNG)</a>
+        <a href="#" id="psk31-link" title="PSK31: adds a MODE: PSK31 button to the Tab5 mode drawer.">PSK31: <span id="psk31-state">?</span></a>
         <a href="#" id="server-mode-link" title="Stop the Tab5 drawing its screen and running its speaker, and keep serving this page. Measured: it hands back about half of core 0 and a fifth of core 1. A touch on the Tab5 ends it.">Server mode: <span id="server-mode-state">off</span></a>
         <a href="#" id="reboot-link" title="Restart the Tab5 now. Receiving stops for about ten seconds. Until now this was only reachable after a firmware update.">Reboot the Tab5</a>
         <a href="#" id="poweroff-link" class="danger" title="Shut the Tab5 down. The radio is put back into receive FIRST, so a transmission in progress cannot be left keyed. It does NOT come back on its own - someone has to press the button, or cut and restore its power.">Power off the Tab5</a>
         <a href="#" id="reset-settings-link" class="danger" title="Reset all app settings + memory channels to defaults (keeps the QSO log and WiFi). Clears a stuck stored value without an esptool full-erase. Reboots.">Reset settings</a>
         <a href="#" id="reset-network-link" class="danger" title="Clear stored WiFi/network state (keeps app settings). Clears a stuck WiFi/link state a normal reflash leaves in place. Reboots.">Reset WiFi</a>
         <a href="#" id="usb-shut-link" title="Close the USB host cleanly before you unplug the radio or flash the Tab5, so the QMX is not left in a half-open state that needs a power cycle to clear">Prepare for flashing</a>
+        <a href="#" id="spot-alert-btn" title="The Tab5 shows a notice when a call or prefix on your list is spotted or decoded">Spot alerts</a>
         <a href="#" id="sc-btn" title="Assign Ctrl and Alt shortcuts on the Tab5's snap-on keyboard - which key opens the radio menus, the manual, the log, and so on">Keyboard shortcuts</a>
         <!-- QRZ.com Callbook (XML) lookup credentials - separate from the QRZ
              Logbook API key above (qrz-creds-link): this is username+password
@@ -1884,6 +1947,9 @@
         <a href="#" class="screen-to" data-screen="panadapter" style="color:#FFFFFF" title="Show the spectrum and waterfall on the Tab5">Switch to Panadapter</a>
         <a href="#" class="screen-to" data-screen="cw" style="color:#5CB4F0" title="Open the CW page on the Tab5">Switch to CW</a>
         <a href="#" class="screen-to" data-screen="rtty" style="color:#E08AE0" title="Open the RTTY page on the Tab5">Switch to RTTY</a>
+        <a href="#" class="screen-to" data-screen="sstv" style="color:#E08AE0; display:none" title="Open the SSTV page on the Tab5">Switch to SSTV</a>
+        <a href="#" class="screen-to" data-screen="wefax" style="color:#E08AE0; display:none" title="Open the WeFax page on the Tab5">Switch to WeFax</a>
+        <a href="#" class="screen-to" data-screen="navtex" style="color:#E08AE0; display:none" title="Open the NavTex page on the Tab5">Switch to NavTex</a>
         <a href="#" class="screen-to" data-screen="ft8" style="color:#FFD700" title="Open the FT8 page on the Tab5 and select FT8">Switch to FT8</a>
         <a href="#" class="screen-to" data-screen="ft4" style="color:#FF6A00" title="Open the FT8 page on the Tab5 and select FT4">Switch to FT4</a>
         <a href="#" class="screen-to" data-screen="js8" style="color:#E040FB" title="Open the FT8 page on the Tab5 and select JS8">Switch to JS8</a>
@@ -3656,6 +3722,28 @@ function adifImportMessage(j) {
   });
 })();
 
+/* F06: the PSK31 feature switch. The device holds the state; this only asks. */
+(function () {
+  const link = document.getElementById("psk31-link");
+  const out = document.getElementById("psk31-state");
+  if (!link || !out) return;
+  async function cmd(body) {
+    const r = await fetch("/api/cmd", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const j = await r.json();
+    out.textContent = j.on ? "on" : "off";
+    return j.on;
+  }
+  cmd({ action: "psk31" }).catch(function () {});
+  link.addEventListener("click", function (e) {
+    e.preventDefault();
+    cmd({ action: "psk31", on: out.textContent !== "on" })
+      .catch(function () { alert("No answer from the Tab5."); });
+  });
+})();
+
 /* Selective NVS reset: clears stuck persisted state without an esptool
    full-chip erase. Two scopes, each preserving the other + the QSO log. */
 (function () {
@@ -4525,6 +4613,220 @@ function cmdRefusalHide() {
   const x = document.getElementById("cmd-refusal-x");
   if (x) x.addEventListener("click", cmdRefusalHide);
 })();
+
+/* F09-F11: the SSTV, WeFax and NavTex panel. One poll of the device's own
+   state per second while one of those pages is up on the Tab5. */
+let picVar = "";            // "sstv" | "wefax" | "navtex" | ""
+let picTimer = null, picState = null, picView = "live", picName = "", picTxMode = -1;
+let picShown = "", picMsg = null, picNote = "", picGridSeq = 0;
+const picEl = (id) => document.getElementById(id);
+const picUrl = (name, extra) => "/api/pic?k=" + picVar + (name ? "&name=" + name : "") + (extra || "");
+const picTitle = (n) => {
+  if (n === "card") return "My card";
+  const m = n.match(/(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)/);
+  return m ? m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] + " UTC" : n;
+};
+
+function picSync(s) {
+  const v = (s.screen === "rtty" && s.rtty_var) || "";
+  const rw = picEl("rtty-wrap"), rl = picEl("rtty-line");
+  if (s.screen === "rtty") {
+    if (rw) rw.style.display = v ? "none" : "";
+    if (rl) rl.hidden = !!v;
+  }
+  if (v === picVar) return;
+  const was = picVar;
+  picVar = v;
+  clearTimeout(picTimer);
+  picEl("kbd-wrap").style.display = v ? "" : "none";
+  if (!v) { if (was && s.screen === "rtty") rttyPoll(); return; }
+  picEl("kbd-title").textContent = v === "sstv" ? "SSTV" : v === "wefax" ? "WeFax" : "NavTex";
+  ["sstv", "wefax", "navtex"].forEach((n) => { picEl("kbd-" + n).hidden = n !== v; });
+  picState = null; picMsg = null; picShown = ""; picNote = "";
+  picEl("navtex-list").textContent = "";
+  picEl("navtex-text").hidden = true;
+  picShow("live");
+  picPoll();
+}
+
+async function picPoll() {
+  clearTimeout(picTimer);
+  const v = picVar;
+  if (!v) return;
+  const q = { action: v };
+  if (v === "navtex" && picMsg !== null) q.msg = picMsg;
+  const r = await sendCmd(q, { quiet: true });
+  if (v !== picVar) return;
+  if (r && r.ok) picRender(r);
+  clearTimeout(picTimer);
+  picTimer = setTimeout(picPoll, 1000);
+}
+
+async function picDo(extra) {
+  const r = await sendCmd(Object.assign({ action: picVar }, extra));
+  if (r && r.saved !== undefined) picNote = r.saved ? "Saved " + r.saved : "Not saved";
+  picPoll();
+  return r;
+}
+
+function picShow(view, name) {
+  picView = view;
+  picName = name || "";
+  picTxMode = -1;
+  picGridSeq++;
+  picEl("kbd-grid").hidden = view !== "grid-saved" && view !== "grid-send";
+  picEl("kbd-back").hidden = view === "live";
+  picEl("sstv-upload").hidden = view !== "grid-send";
+  picEl("sstv-sendbar").hidden = view !== "send";
+  picEl("sstv-go").disabled = true;
+  picEl("sstv-step").textContent = "Step 1: choose mode";
+  document.querySelectorAll("#sstv-sendbar [data-mode]").forEach((b) => b.classList.remove("on"));
+  const img = picEl("kbd-img");
+  img.hidden = picVar === "navtex" || view === "grid-saved" || view === "grid-send";
+  if (view === "view" || view === "send") img.src = picUrl(picName);
+  picShown = "";
+}
+
+/* Thumbnails load one after the other: the Tab5 has few sockets. */
+async function picGrid(view) {
+  picShow(view);
+  const seq = picGridSeq, grid = picEl("kbd-grid");
+  grid.textContent = "Reading the card...";
+  const r = await sendCmd({ action: picVar, list: view === "grid-send" ? "send" : "saved" });
+  if (seq !== picGridSeq) return;
+  const names = (r && r.names) || [];
+  grid.textContent = names.length ? "" : "No saved pictures";
+  const imgs = names.map((n) => {
+    const fig = document.createElement("figure");
+    const img = document.createElement("img");
+    const cap = document.createElement("figcaption");
+    cap.textContent = picTitle(n);
+    fig.append(img, cap);
+    fig.onclick = () => picShow(view === "grid-send" ? "send" : "view", n);
+    grid.appendChild(fig);
+    return [img, n];
+  });
+  const next = (i) => {
+    if (seq !== picGridSeq || i >= imgs.length) return;
+    imgs[i][0].onload = imgs[i][0].onerror = () => next(i + 1);
+    imgs[i][0].src = picUrl(imgs[i][1]);
+  };
+  next(0);
+}
+
+function picOptions(sel, items, chosen) {
+  if (sel.dataset.sig !== JSON.stringify(items)) {
+    sel.dataset.sig = JSON.stringify(items);
+    sel.textContent = "";
+    items.forEach(([value, text]) => sel.add(new Option(text, value)));
+  }
+  if (document.activeElement !== sel) sel.value = chosen;
+}
+
+function picRender(s) {
+  picState = s;
+  const st = picEl("kbd-status");
+  picEl("kbd-sig").firstElementChild.style.width = Math.round(Math.min(1, s.level || 0) * 100) + "%";
+  picEl("kbd-sig").hidden = picVar === "navtex";
+  let text = "", keyed = false;
+  if (picVar === "sstv") {
+    picOptions(picEl("sstv-freq"), s.freqs.map((hz, i) => [i, (hz / 1e6).toFixed(3) + " MHz", hz])
+               .filter((o) => o[2]).map((o) => [o[0], o[1]]), s.sel);
+    keyed = !!s.keyed;
+    text = keyed ? "Transmitting, " + s.tx_seconds + " s left"
+         : s.receiving ? "Receiving " + s.mode + ", line " + s.rows
+         : s.hunting ? "Looking for " + s.hunting
+         : s.mode ? s.mode + ", " + s.rows + " lines" : "Listening";
+    if (!keyed && s.tx_error) text += " - " + s.tx_error;
+  } else if (picVar === "wefax") {
+    picOptions(picEl("wefax-station"), s.stations.map((n, i) => [i, n]), s.sel);
+    picEl("wefax-ppm").textContent = (s.slant_ppm >= 0 ? "+" : "") + s.slant_ppm + " ppm";
+    text = (s.receiving ? "Receiving" : "Listening") + ", line " + s.rows * 2;
+  } else {
+    text = "Messages: " + s.msgs.length;
+    document.querySelectorAll("#kbd-navtex [data-chan]").forEach((b) =>
+      b.classList.toggle("on", Number(b.dataset.chan) === s.dial));
+    const list = picEl("navtex-list");
+    list.textContent = "";
+    s.msgs.forEach((m) => {
+      const d = document.createElement("div");
+      d.textContent = m.id + "  " + m.subject + (m.i < 0 ? "  (receiving)" : m.complete ? "" : "  (part)")
+                    + "  " + m.len + " characters";
+      d.onclick = () => { picMsg = m.i; picPoll(); };
+      list.appendChild(d);
+    });
+    const pre = picEl("navtex-text");
+    pre.hidden = picMsg === null;
+    if (s.text !== undefined) pre.textContent = s.text;
+  }
+  st.textContent = picNote ? text + " - " + picNote : text;
+  const stop = picEl("sstv-stop");
+  stop.hidden = !keyed;
+  if (keyed) stop.textContent = "Stop (" + s.tx_seconds + " s)";
+  if (picView === "live" && picVar !== "navtex") {
+    const key = picVar + ":" + s.gen + ":" + s.rows;
+    if (key !== picShown) { picShown = key; picEl("kbd-img").src = picUrl("", "&t=" + encodeURIComponent(key)); }
+  }
+}
+
+/* A file from this computer, fitted into 320x256 and stored on the card. */
+async function picUpload(file) {
+  const W = 320, H = 256;
+  const bmp = await createImageBitmap(file);
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  const k = Math.min(W / bmp.width, H / bmp.height);
+  g.drawImage(bmp, (W - bmp.width * k) / 2, (H - bmp.height * k) / 2, bmp.width * k, bmp.height * k);
+  const rgba = g.getImageData(0, 0, W, H).data;
+  const out = new Uint8Array(54 + W * H * 3);
+  const d = new DataView(out.buffer);
+  out[0] = 66; out[1] = 77;
+  d.setUint32(2, out.length, true); d.setUint32(10, 54, true); d.setUint32(14, 40, true);
+  d.setInt32(18, W, true); d.setInt32(22, -H, true);
+  d.setUint16(26, 1, true); d.setUint16(28, 24, true); d.setUint32(34, W * H * 3, true);
+  for (let i = 0, o = 54; i < rgba.length; i += 4, o += 3) {
+    out[o] = rgba[i + 2]; out[o + 1] = rgba[i + 1]; out[o + 2] = rgba[i];
+  }
+  try {
+    const r = await (await fetch("/api/pic_upload", { method: "POST", body: out })).json();
+    if (r.ok) { picShow("send", r.name); return; }
+    picNote = r.error || "Not stored";
+  } catch (e) { picNote = "Not stored"; }
+  picPoll();
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("#kbd-wrap button");
+  if (!b) return;
+  const d = b.dataset;
+  picNote = "";
+  if (d.manual !== undefined) { picShow("live"); picDo({ manual: Number(d.manual) }); }
+  else if (d.do) { picShow("live"); picDo({ [d.do]: true }); }
+  else if (d.shift) { picShow("live"); picDo({ shift: Number(d.shift) }); }
+  else if (d.slant) picDo({ slant: Number(d.slant) });
+  else if (d.chan) picDo({ chan: Number(d.chan) });
+  else if (d.mode !== undefined) {
+    picTxMode = Number(d.mode);
+    document.querySelectorAll("#sstv-sendbar [data-mode]").forEach((x) => x.classList.toggle("on", x === b));
+    picEl("sstv-go").disabled = false;
+    picEl("sstv-step").textContent = "Step 2: transmit";
+  }
+  else if (b.id === "sstv-saved" || b.id === "wefax-saved") picGrid("grid-saved");
+  else if (b.id === "sstv-pick") picGrid("grid-send");
+  else if (b.id === "kbd-live") { picShow("live"); picPoll(); }
+  else if (b.id === "sstv-stop") picDo({ stop: true });
+  else if (b.id === "sstv-go" && picTxMode >= 0) {
+    // KEYS THE RADIO.
+    picDo({ send: picName, send_mode: picTxMode }).then((r) => { if (r && r.ok) picShow("view", picName); });
+  }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "sstv-freq") picDo({ freq: Number(e.target.value) });
+  else if (e.target.id === "wefax-station") { picShow("live"); picDo({ station: Number(e.target.value) }); }
+  else if (e.target.id === "sstv-file" && e.target.files[0]) { picUpload(e.target.files[0]); e.target.value = ""; }
+});
 
 async function sendCmd(payload, opts) {
   // Returns the parsed reply, or null. It used to await the fetch and throw the
@@ -8653,7 +8955,7 @@ async function rttyReq(p) {
 function rttySetCall(c) { return rttyReq({ call: c }); }
 async function rttyPoll() {
   if (rttyTimer) { clearTimeout(rttyTimer); rttyTimer = null; }
-  if (lastScreen !== "rtty") { rttyCur = null; return; }
+  if (lastScreen !== "rtty" || picVar) { rttyCur = null; return; }
   const r = await rttyReq();
   if (rttyTimer) return;   /* another call started a poll meanwhile */
   /* Faster while sending, so the echo and STOP keep up. */
@@ -9220,12 +9522,15 @@ async function tick() {
          FT4 or JS8 "the button to select FT8 is greyed out"). The sub-mode is
          already here in lastFtProto, so ask the page which of the three it is
          and dim only that one. */
-      const page = s.screen || "panadapter";
+      const page = s.rtty_var || s.screen || "panadapter";
+      if (/^(sstv|wefax|navtex)$/.test(a.dataset.screen))
+        a.style.display = s[a.dataset.screen + "_on"] ? "" : "none";
       const here = page === "ft8"
                  ? a.dataset.screen === ft8Proto().toLowerCase()
                  : a.dataset.screen === page;
       a.style.opacity = here ? "0.45" : "";
     });
+    picSync(s);
     tuneAntSync(s);
     // #216 (Samuel W7STF): out of band the Tab5 keeps the strip and turns it
     // into a centre-detented coarse tuner, but the browser used to hide it
@@ -9424,7 +9729,7 @@ async function tick() {
          wording it differently is how an operator decides neither is right. */
       const want = screen === "wspr" ? "MODE: WSPR"
                  : screen === "cw"   ? "MODE: CW"
-                 : screen === "rtty" ? "MODE: RTTY"
+                 : screen === "rtty" ? "MODE: " + (picVar ? picVar.toUpperCase() : "RTTY")
                  : screen === "ft8"  ? (ft8Proto() === "JS8"
                                           ? js8SubmodeShort(lastJs8Submode)
                                           : "MODE: " + ft8Proto())
@@ -12311,6 +12616,23 @@ updateFlatBtn();
 document.getElementById("flatbtn").addEventListener("click", () => setFlatten(!specFlatten));
 document.addEventListener("keypress", (e) => {
   if (e.key === "f" || e.key === "F") setFlatten(!specFlatten);
+});
+
+/* F02 spot alerts: the list lives on the Tab5. */
+document.getElementById("spot-alert-btn").addEventListener("click", async (e) => {
+  e.preventDefault();
+  const ask = async (body) => (await (await fetch("/api/cmd", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body) })).json()).list;
+  try {
+    const cur = await ask({ action: "spot_alert" });
+    const next = prompt("Calls or prefixes to watch, e.g. DL1ABC, 9A*\nEmpty = off.", cur);
+    if (next === null) return;
+    const saved = await ask({ action: "spot_alert", list: next });
+    alert(saved ? "Watching: " + saved : "Spot alerts are off.");
+  } catch (err) {
+    alert("No answer from the Tab5.");
+  }
 });
 
 /* Bottom-bar grouped menus (Log / Files / Reset). Each group button toggles

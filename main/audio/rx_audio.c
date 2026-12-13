@@ -1,5 +1,7 @@
 #include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "rx_audio.h"
+#include "feat/sstv_mode.h"
+#include "cat/cat.h"
 #include "rtty_rx.h"
 
 #include <string.h>
@@ -1423,7 +1425,9 @@ static void rtty_fe_run(const int16_t *iq, int pairs)
     if (!rtty_fe_init()) return;
     rtty_rx_cfg_t c;
     rtty_rx_get_cfg(&c);
-    int iq_hz = c.offset_hz + ui_get_if_offset_hz();
+    /* F11: SSTV mixes its own video centre to 0, mirrored on LSB. */
+    const int tone_hz = sstv_mode_active() ? sstv_mode_nco_hz(cat_get_frequency()) : c.offset_hz;
+    int iq_hz = tone_hz + ui_get_if_offset_hz();
     if (iq_hz != s_rt_iq_hz) {
         float w = 2.0f * (float)M_PI * (float)iq_hz / (float)DSP_SAMPLE_RATE_HZ;
         s_rt_nco.step_re = cosf(w);
@@ -1443,7 +1447,7 @@ static void rtty_fe_run(const int16_t *iq, int pairs)
     dsps_fird_f32(&s_rt_fir_im, s_rt_mix_im, s_rt_out_im, n);
     /* Baseband 0 IS the tone centre, so the demod's centre is 0 Hz. */
     rtty_rx_feed(s_rt_out_re, s_rt_out_im, n,
-                 (float)DSP_SAMPLE_RATE_HZ / (float)RTTY_FE_D, c.offset_hz);
+                 (float)DSP_SAMPLE_RATE_HZ / (float)RTTY_FE_D, tone_hz);
 }
 
 // What center/half-bandwidth the given mode wants right now, tracking the

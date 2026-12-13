@@ -1,4 +1,5 @@
 #include "ft8_screen.h"
+#include "feat/spot_alert.h"
 
 #include <string.h>
 #include <strings.h>  // strcasecmp - ft8_screen_find_call
@@ -13,6 +14,7 @@
 
 #include "ft8_tx.h"    // ft8_tx_get_parity_lock() - pause aging on our TX parity
 #include "ft8_test.h"  // ft8_op_mode_slot_ms() - protocol slot grid for row parity
+#include "wsjtx_udp.h"
 #include "storage/settings.h"  // ft8_filters_t.max_age_sec - operator-tunable row aging
 #include "ft8_hop.h"     // ft8_slot_dial() - the band a decode was heard on
 #include "cat/cat.h"     // cat_get_frequency() - the current band
@@ -296,6 +298,7 @@ void ft8_screen_record_decode(const char *text,
         ESP_LOGI(TAG, "late decode from before the band/mode change dropped: '%s'", text);
         return;
     }
+    wsjtx_udp_decode(text, snr_db, freq_off, utc_sec, dt_ms);   /* F01: as heard */
     /* Fox/Hound compound "c1 RR73; c2 <c3> rpt" (issue #31): store it as the
      * ONE ordinary message that matters to us, so every reader of last_text
      * (the QSO scan, the fox detector, the "calling me" flag, the web list)
@@ -316,6 +319,7 @@ void ft8_screen_record_decode(const char *text,
     if (!ft8_screen_extract_call(text, call, sizeof(call))) {
         return;
     }
+    spot_alert_decode(call, cat_get_frequency());   /* F02 */
     // ⛔ THE WRITER MUST WAIT. A reader that gives up serves the last good table
     // instead (get_rows, s_last_good) and catches up on its next tick;
     // a decode dropped here is gone for good - the station never enters

@@ -1,6 +1,7 @@
 // Spots lane rendering. Contract and layout rationale in spots_lane.h.
 
 #include "spots_lane.h"
+#include "feat/olivia_mode.h"   /* rtty_variant */
 #include "ui.h"
 #include "ui_mode.h"
 #include "ui_theme.h"
@@ -413,6 +414,9 @@ static void repaint(void)
             if (s_w->buf[i].rtty)
                 s_w->buf[keep++] = s_w->buf[i];
         n = keep;
+        /* NavTex and WeFax are not ham bands: no spot belongs there. */
+        if (rtty_variant() == RTTY_VAR_NAVTEX || rtty_variant() == RTTY_VAR_WEFAX ||
+            rtty_variant() == RTTY_VAR_SSTV) n = 0;
     }
 
     hide_all();
@@ -798,6 +802,15 @@ static void tune_to_spot(const tap_target_t *t, const char *what)
      * in it. Kept in spots.c rather than here because the pick outlives this
      * lane - the operator tunes, works the station, then opens the log. */
     spots_note_pick(t->call, t->mode, hz);
+}
+
+void spots_lane_tune(const char *call, uint8_t mode, uint32_t freq_hz)
+{
+    tap_target_t t = {0};
+    t.freq_hz = freq_hz;
+    t.mode = mode;
+    snprintf(t.call, sizeof t.call, "%s", call);
+    tune_to_spot(&t, "list tap");
 }
 
 // Highlight: the callsign inverts - its own colour becomes the fill and the text

@@ -11,6 +11,7 @@
 
 #include "adif_log.h"
 #include "adif_check.h"
+#include "wsjtx_udp.h"
 
 #include "esp_log.h"
 #include "esp_spiffs.h"
@@ -714,6 +715,9 @@ static void write_record(FILE *f, const adif_qso_t *qso)
             write_field(f, "SUBMODE", "FT4");
         } else {
             write_field(f, "MODE",    mode);
+            /* F06: the only PSK this firmware has a modem for. */
+            if (strcasecmp(mode, "PSK") == 0) write_field(f, "SUBMODE", "PSK31");
+            else if (qso->submode && qso->submode[0]) write_field(f, "SUBMODE", qso->submode);
         }
     }
     // An unknown report is OMITTED, never filled in. These used to default to
@@ -1007,6 +1011,7 @@ bool adif_log_record(const adif_qso_t *qso)
              qso->rst_rcvd ? qso->rst_rcvd : "?");
 
     sd_archive_mark_adif_dirty();  // re-mirror the ADIF file to SD if a card is in
+    wsjtx_udp_qso(qso);            // F01: only a QSO that was really written
     return true;
 }
 

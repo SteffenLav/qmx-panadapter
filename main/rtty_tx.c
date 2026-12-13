@@ -7,6 +7,10 @@
 #include "rtty_tx_core.h"
 #include "rtty_rx.h"
 #include "rtty_log.h"
+#include "feat/psk31_mode.h"
+#include "feat/psk31_tx.h"
+#include "feat/sstv_tx.h"
+#include "feat/olivia_mode.h"
 #include "cw_callsign.h"
 #include "tx_band_guard.h"
 #include "wspr_rx.h"
@@ -45,7 +49,7 @@ static bool     s_reverse, s_need_qsy, s_need_digi;
 static float    s_baud;
 static int      s_mark_hz, s_space_hz;
 
-bool rtty_tx_keyed(void) { return s_keyed; }
+bool rtty_tx_keyed(void) { return s_keyed || psk31_tx_keyed() || sstv_tx_keyed(); }
 
 uint32_t rtty_tx_text_count(void)
 {
@@ -72,12 +76,38 @@ void rtty_tx_status(rtty_tx_status_t *st)
     st->keyed  = s_keyed;
     st->queued = rtty_txc_queued(&s_core);
     portEXIT_CRITICAL(&s_mux);
+    if (psk31_tx_keyed()) {             /* F07 */
+        st->keyed = true;
+        psk31_tx_status(&st->queued, &st->centre_hz, &st->seconds);
+    }
 }
 
 static void set_err(const char *e)
 {
     portENTER_CRITICAL(&s_mux);
     snprintf(s_st.err, sizeof s_st.err, "%s", e);
+    portEXIT_CRITICAL(&s_mux);
+}
+
+void rtty_tx_set_error(const char *e) { set_err(e); }
+
+void rtty_tx_echo_reset(void)
+{
+    portENTER_CRITICAL(&s_mux);
+    s_st.sent = 0; s_st.seconds = 0; s_st.echo[0] = 0; s_st.err[0] = 0;
+    portEXIT_CRITICAL(&s_mux);
+}
+
+/* One sent character: the echo line, the count and the page's red text. */
+void rtty_tx_echo_put(char ch)
+{
+    if (ch == '\r') return;
+    portENTER_CRITICAL(&s_mux);
+    size_t n = strlen(s_st.echo);
+    if (n + 1 >= sizeof s_st.echo) { memmove(s_st.echo, s_st.echo + 1, n); n--; }
+    s_st.echo[n] = (ch == '\n') ? ' ' : ch; s_st.echo[n + 1] = 0;
+    s_st.sent++;
+    s_tx_text[s_tx_text_w++ % TX_TEXT_RING] = ch;
     portEXIT_CRITICAL(&s_mux);
 }
 
@@ -241,14 +271,8 @@ static void over_task(void *arg)
         if (go) go = emit(&k, 1, 1.5);                                    /* stop */
         if (!go) { why = "stopped"; break; }
         int ch = rtty_baudot_decode(&echo, (uint8_t)code);
+        if (ch) rtty_tx_echo_put((char)ch);
         portENTER_CRITICAL(&s_mux);
-        if (ch && ch != '\r') {
-            size_t n = strlen(s_st.echo);
-            if (n + 1 >= sizeof s_st.echo) { memmove(s_st.echo, s_st.echo + 1, n); n--; }
-            s_st.echo[n] = (ch == '\n') ? ' ' : (char)ch; s_st.echo[n + 1] = 0;
-            s_st.sent++;
-            s_tx_text[s_tx_text_w++ % TX_TEXT_RING] = (char)ch;
-        }
         s_st.seconds = (int)((esp_timer_get_time() - k.t0) / 1000000);
         portEXIT_CRITICAL(&s_mux);
     }
@@ -342,6 +366,27 @@ static esp_err_t start_over(char *err, size_t err_len)
 esp_err_t rtty_tx_send(const char *text, bool end, char *err, size_t err_len)
 {
     if (!text) text = "";
+    if (rtty_variant() == RTTY_VAR_WEFAX) {      /* F10: receive only */
+        snprintf(err, err_len, "no transmit in WeFax");
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (rtty_variant() == RTTY_VAR_SSTV) {       /* F11: receive only */
+        snprintf(err, err_len, "SSTV sends from its own button");
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (rtty_variant() == RTTY_VAR_NAVTEX) {     /* F09: receive only */
+        snprintf(err, err_len, "no transmit in NavTex");
+        return ESP_ERR_INVALID_STATE;
+    }
+    /* F07: every send comes through here - the page, its macros and the web.
+     * PSK31 and Olivia
+     * have their own modulators and keying task. */
+    if (!s_keyed && (rtty_variant() != RTTY_VAR_RTTY || psk31_tx_keyed())) {
+        esp_err_t pe = psk31_tx_send(text, end, err, err_len);
+        set_err(pe == ESP_OK ? "" : err);
+        if (pe != ESP_OK) ESP_LOGW(TAG, "send refused: %s", err);
+        return pe;
+    }
     portENTER_CRITICAL(&s_mux);
     bool was_keyed = s_keyed;
     if (!was_keyed) rtty_txc_init(&s_core);
@@ -365,6 +410,8 @@ esp_err_t rtty_tx_send(const char *text, bool end, char *err, size_t err_len)
 
 void rtty_tx_stop(void)
 {
+    psk31_tx_stop();
+    sstv_tx_stop();
     if (!s_keyed) return;
     s_stop = true;          /* the task sees it within 1 ms tick, then TA0; RX; */
     ESP_LOGI(TAG, "stop requested");

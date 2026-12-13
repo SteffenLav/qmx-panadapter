@@ -89,6 +89,8 @@ LV_FONT_DECLARE(qmx_mono_25);   /* shared with the radio-menus screen */
 #include "ft8_screen_view.h"
 #include "cw_screen_view.h"
 #include "rtty_screen_view.h"
+#include "feat/psk31_mode.h"
+#include "feat/olivia_mode.h"
 #include "wspr_screen_view.h"
 #include "wspr_rx.h"
 #include "net/reader_net.h"
@@ -505,6 +507,25 @@ static uint32_t band_list_centre_hz(uint32_t hz)
 uint32_t ui_band_change_target_hz(uint32_t center_hz, uint32_t recalled_hz)
 {
     if (ui_mode_get() != UI_MODE_RTTY) return recalled_hz;
+    /* F06: PSK31 goes to the band's calling frequency, not to RTTY's dial. */
+    if (psk31_mode_active()) {
+        uint32_t f = psk31_mode_dial_hz(center_hz);
+        return f ? f : recalled_hz;
+    }
+    if (wefax_mode_active()) return wefax_mode_dial_hz();   /* F10: a station, not a band */
+    if (sstv_mode_active()) {                               /* F11 */
+        uint32_t f = sstv_mode_band_dial_hz(center_hz);
+        return f ? f : recalled_hz;
+    }
+    if (navtex_mode_active()) return navtex_mode_dial_hz(); /* F09: the channel last picked */
+    if (olivia_mode_active()) {
+        uint8_t set;
+        char grid[8];
+        settings_get_bandplan(&set, grid);
+        uint32_t f = olivia_mode_dial_hz(center_hz,
+                         bandplan_effective_region((bandplan_region_t)set, grid) == BP_REGION_2 ? 2 : 1);
+        return f ? f : recalled_hz;
+    }
     /* First the dial he last used on this band on the RTTY page (operator,
      * 2026-11-12: "if i go away it will remember when i come back"), if it is
      * still inside the band. Stored by rtty_band_dial_store(). */
@@ -524,7 +545,7 @@ uint32_t ui_band_change_target_hz(uint32_t center_hz, uint32_t recalled_hz)
 static void rtty_band_dial_store(uint32_t freq_hz)
 {
     uint32_t c = band_list_centre_hz(freq_hz);
-    if (freq_hz && c) settings_band_rtty_set(c, freq_hz);
+    if (freq_hz && c && rtty_variant() == RTTY_VAR_RTTY) settings_band_rtty_set(c, freq_hz);   /* F06 */
 }
 
 static bool effective_drag_edges(uint32_t center_hz, uint32_t *lo, uint32_t *hi)
@@ -3195,6 +3216,7 @@ static lv_obj_t *s_bandplan_obj  = NULL;
 // fail, it starts a tune-to-dial gesture instead.
 #define BP_CATCH_PX 92
 static lv_obj_t *s_bp_catch      = NULL;
+static bool ui_ham_bands_off(void);   /* NavTex/WeFax, defined at the strip */
 static lv_obj_t *s_bp_seg[BANDPLAN_MAX_SEG];
 static lv_obj_t *s_bp_seg_lbl[BANDPLAN_MAX_SEG];
 static lv_obj_t *s_bp_span       = NULL;  // translucent block: the slice of the band currently visible on the spectrum/waterfall
@@ -5524,6 +5546,8 @@ static void qmx_wait_start_breathing(lv_obj_t *lbl)
 // ui_request_base_mode(), consumed by qmx_wait_poll_cb() on the LVGL thread.
 // -1 = nothing pending. See ui_request_base_mode() for why it is deferred.
 static volatile int s_web_base_mode_req = -1;
+static volatile int s_web_variant_req = -1;
+static void web_variant_go(int variant);
 static void ui_set_base_mode(ui_mode_t next, bool animate);
 
 // Is any modal window on screen? Used to stand the QMX-wait prompt down: it
@@ -6014,6 +6038,11 @@ static void qmx_wait_poll_cb(lv_timer_t *t)
     // acted on here because ui_set_base_mode() spawns/tears down ft8_task and
     // moves LVGL widgets - both LVGL-thread work. Same deferral pattern as
     // ft8_screen_view_request_cq(). -1 means nothing pending.
+    if (s_web_variant_req >= 0) {
+        const int v = s_web_variant_req;
+        s_web_variant_req = -1;
+        web_variant_go(v);
+    }
     if (s_web_base_mode_req >= 0) {
         ui_mode_t want = (ui_mode_t)s_web_base_mode_req;
         s_web_base_mode_req = -1;
@@ -6198,6 +6227,9 @@ static void rit_pill_sync(void)
     int rit_now = cat_get_rit_hz();
 
     bool want_hidden = (ui_mode_get() == UI_MODE_FT8) || s_drawer_open ||
+                       /* F10: WeFax covers this corner with its picture */
+                       (ui_mode_get() == UI_MODE_RTTY &&
+                        (rtty_variant() == RTTY_VAR_WEFAX || rtty_variant() == RTTY_VAR_SSTV)) ||
                        reader_view_is_active() || help_triage_is_open() ||
                        any_modal_open();
 
@@ -7131,6 +7163,15 @@ static inline void bp_set_w(lv_obj_t *o, int16_t *cache, int w)
  * times out), nothing is applied and nothing is stored, so `valid` stays false
  * and the next poll paints. The gate can only ever skip a repaint that would
  * have been pixel-identical to the one already on screen. */
+/* NavTex and WeFax are receive-only services outside the ham bands: no band
+ * strip to drag and no band to change (operator, 2026-12-13). */
+static bool ui_ham_bands_off(void)
+{
+    if (ui_mode_get() != UI_MODE_RTTY) return false;
+    const rtty_variant_t v = rtty_variant();
+    return v == RTTY_VAR_NAVTEX || v == RTTY_VAR_WEFAX;
+}
+
 typedef struct {
     bool     valid;
     uint32_t freq_hz;
@@ -7149,6 +7190,7 @@ typedef struct {
      * under the left pane ("Phone? And where is CW?"). A 10 Hz dial move
      * repainted it correctly. */
     uint8_t  page;
+    uint8_t  bands_off;   /* NavTex/WeFax: a variant change on the same page */
 } bp_inputs_t;
 static bp_inputs_t s_bp_last_in;
 
@@ -7204,6 +7246,7 @@ static void update_bandplan_strip(uint32_t freq_hz)
                                           : ui_get_pan_offset_hz());
     in.dragging = s_bp_dragging;
     in.page     = (uint8_t)ui_mode_get();
+    in.bands_off = ui_ham_bands_off();
     compute_passband_edges_hz(&in.pb_lo_hz, &in.pb_hi_hz);
 
     if (s_bp_last_in.valid && bp_caches_valid &&
@@ -7212,7 +7255,7 @@ static void update_bandplan_strip(uint32_t freq_hz)
         return;
     }
     s_bp_last_in = in;
-    if (n <= 0 || n > BANDPLAN_MAX_SEG) {
+    if (in.bands_off || n <= 0 || n > BANDPLAN_MAX_SEG) {
         // Not inside a known amateur band. The strip used to vanish entirely;
         // Samuel W7STF asked for it to stay, and he is right - an empty row reads
         // as something broken, and the strip's presence is also what makes the
@@ -7235,7 +7278,8 @@ static void update_bandplan_strip(uint32_t freq_hz)
         lv_obj_clear_flag(s_bp_seg[0], LV_OBJ_FLAG_HIDDEN);
 
         lv_label_set_text(s_bp_seg_lbl[0],
-                          s_bp_dragging ? "" : "Out of band  -  drag to tune");
+                          in.bands_off ? "Ham bands de-activated"
+                          : s_bp_dragging ? "" : "Out of band  -  drag to tune");
         bp_set_x(s_bp_seg_lbl[0], &bp_lx[0], 0);
         bp_set_w(s_bp_seg_lbl[0], &bp_lw[0], W_BP);
         // Same rule the in-band labels follow: never while the strip is being
@@ -7251,7 +7295,9 @@ static void update_bandplan_strip(uint32_t freq_hz)
         // itself - see the OOB branch of touch_event_cb). It is the one thing
         // that makes this row worth its height out of band, and it is also what
         // makes the gesture discoverable at all.
-        if (s_bp_knob && !s_bp_dragging) {
+        if (in.bands_off) {
+            if (s_bp_knob) lv_obj_add_flag(s_bp_knob, LV_OBJ_FLAG_HIDDEN);
+        } else if (s_bp_knob && !s_bp_dragging) {
             bp_set_w(s_bp_knob, &bp_knobw, BP_OOB_KNOB_W_PX);
             bp_set_x(s_bp_knob, &bp_knobx, W_BP / 2 - BP_OOB_KNOB_W_PX / 2);
             lv_obj_clear_flag(s_bp_knob, LV_OBJ_FLAG_HIDDEN);
@@ -11297,6 +11343,16 @@ static void top_bar_apply_mode(void)
      * Band, Freq and Zoom stay live - it is a tuning page, like CW. */
     const bool bw_dead = (m == UI_MODE_RTTY);
 
+    /* NavTex and WeFax (2026-12-13): no ham band to pick. Freq stays, for the
+     * other SITOR-B channels and an unlisted station. WeFax also covers the
+     * spectrum with its picture, so there is nothing to zoom. */
+    /* SSTV too: its frequencies are picked from the list in its panel. */
+    const bool band_dead = ui_ham_bands_off() ||
+                           (m == UI_MODE_RTTY && rtty_variant() == RTTY_VAR_SSTV);
+    /* F11: SSTV keeps its ham band but its picture covers the spectrum too. */
+    const bool zoom_dead = (m == UI_MODE_RTTY) && (rtty_variant() == RTTY_VAR_WEFAX ||
+                                                   rtty_variant() == RTTY_VAR_SSTV);
+
     /* Same order as the hit_zones[] table this indexes - Band, Mode, BW, Freq,
      * Zoom - so TOPBAR_ZONE_FREQ addresses the label and its zone together. */
     lv_obj_t *labels[N_TOPBAR_HIT_ZONES] = { s_band_label, s_mode_label, s_bw_label,
@@ -11306,6 +11362,8 @@ static void top_bar_apply_mode(void)
         bool live = !inert || (i == TOPBAR_ZONE_FREQ && freq_live);
         if (i == TOPBAR_ZONE_MODE && mode_dead) live = false;
         if (i == TOPBAR_ZONE_BW && bw_dead) live = false;
+        if (i == 0 && band_dead) live = false;   /* Band */
+        if (i == 4 && zoom_dead) live = false;   /* Zoom */
 
         /* The LABELS are clickable in their own right, with 90-110 px click
          * halos (ext_click_area, so they are hittable on glass) that between
@@ -15188,6 +15246,11 @@ static void touch_event_cb(lv_event_t *e)
 
     // p.x is screen-x; matches canvas-x because spectrum/waterfall are full-width at x=0.
     if (p.x < 0 || p.x >= DISPLAY_H_RES) return;
+
+    /* Every event of a touch on the strip, not only the press: a refused press
+     * alone lets PRESSING and RELEASED fall into the spectrum gesture code. */
+    if ((lv_event_get_target(e) == s_bandplan_obj || lv_event_get_target(e) == s_bp_catch)
+        && ui_ham_bands_off()) return;
 
     // Band-plan strip: self-contained drag-to-tune, fully separate from the
     // spectrum gesture code below - see s_touch_on_bandplan's comment.
@@ -23173,24 +23236,49 @@ static lv_obj_t *s_left_drawer_scrim = NULL;
 static bool      s_left_drawer_open  = false;
 
 static void left_drawer_close(void);
+static void left_drawer_sub_hide(void);
 
 static void left_drawer_anim_x_cb(void *obj, int32_t v)
 {
     lv_obj_set_x((lv_obj_t *)obj, v);
 }
 
-/* One callback for every button; the destination rides in user_data.
+/* One way in for every mode button; the destination rides in user_data.
  * ui_mode_t in the low bits, the FT8 sub-mode in the high bits, so there is
  * one handler and no per-button copies to drift apart. */
 #define LD_DEST(mode, sub)  ((void *)(uintptr_t)(((sub) << 8) | (mode)))
 
-static void left_drawer_btn_cb(lv_event_t *e)
+static void left_drawer_go(void *user)
 {
-    uintptr_t dest = (uintptr_t)lv_event_get_user_data(e);
+    uintptr_t dest = (uintptr_t)user;
     ui_mode_t m    = (ui_mode_t)(dest & 0xFF);
     int       sub  = (int)(dest >> 8);
 
     left_drawer_close();
+
+    /* F06: the RTTY page has three doors. Pick the variant BEFORE raising the
+     * page, so the entry code tunes for it; on the page already, switch here. */
+    if (m == UI_MODE_RTTY) {
+        if (sub != (int)rtty_variant()) {
+            bool here = ui_mode_get() == UI_MODE_RTTY;
+            if (here) rtty_band_dial_store(s_last_qmx_freq_hz);
+            psk31_mode_select(sub == RTTY_VAR_PSK31);
+            olivia_mode_select(sub == RTTY_VAR_OLIVIA);
+            wefax_mode_select(sub == RTTY_VAR_WEFAX);
+            sstv_mode_select(sub == RTTY_VAR_SSTV);
+            navtex_mode_select(sub == RTTY_VAR_NAVTEX);
+            if (here) {
+                rtty_screen_view_variant_changed();
+                uint32_t c = band_list_centre_hz(s_last_qmx_freq_hz);
+                uint32_t f = c ? ui_band_change_target_hz(c, s_last_qmx_freq_hz) : 0;
+                if (f && f != s_last_qmx_freq_hz) {
+                    cat_set_frequency_forced(f);
+                    ui_update_frequency(f);
+                }
+                return;
+            }
+        }
+    }
 
     /* Raise the page first, then ask for the sub-mode - the same order
      * set_screen uses in webserver.c, and for the same reason: the preset
@@ -23206,122 +23294,238 @@ static void left_drawer_btn_cb(lv_event_t *e)
     }
 }
 
+// The browser's way through the same door the drawer uses.
+static void web_variant_go(int variant)
+{
+    left_drawer_go(LD_DEST(UI_MODE_RTTY, variant));
+}
+
+void ui_request_rtty_variant(int variant)
+{
+    s_web_variant_req = variant;
+}
+
+static void left_drawer_btn_cb(lv_event_t *e)
+{
+    left_drawer_go(lv_event_get_user_data(e));
+}
+
 static void left_drawer_scrim_cb(lv_event_t *e)
 {
     (void)e;
     left_drawer_close();
 }
 
-static lv_obj_t *left_drawer_add_btn(lv_obj_t *parent, int y, const char *txt,
-                                     uint32_t hex, void *dest)
+/* Two levels (operator, 2026-12-13). The first column has one button per
+ * family and NAMES every mode in it, so all modes are read at a glance. A
+ * family with more than one mode on offer opens a second column; a family with
+ * one opens its page directly. A mode that is not on offer is not named. */
+typedef struct {
+    const char *name;
+    uint32_t    colour;   /* the colour the page draws its title in */
+    void       *dest;
+} ld_mode_t;
+
+enum { LD_M_PAN, LD_M_CW, LD_M_FT8, LD_M_FT4, LD_M_JS8, LD_M_RTTY, LD_M_PSK31,
+       LD_M_OLIVIA, LD_M_NAVTEX, LD_M_SSTV, LD_M_WEFAX, LD_M_WSPR,
+       LD_M_N };
+
+/* ⛔ THE LABEL CARRIES THE COLOUR, NOT THE BUTTON: "it is not the drawer but
+ * the button label that must be the same colour as the page it opens". */
+static const ld_mode_t LD_MODES[LD_M_N] = {
+    [LD_M_PAN]    = { "PANADAPTER", 0xFFFFFF, LD_DEST(UI_MODE_PANADAPTER, 0xFF) },
+    [LD_M_CW]     = { "CW",     UI_COLOR_MODE_CW_TEXT,   LD_DEST(UI_MODE_CW, 0xFF) },
+    [LD_M_FT8]    = { "FT8",    UI_COLOR_ACCENT_GOLD,    LD_DEST(UI_MODE_FT8, FT8_OP_MODE_FT8) },
+    [LD_M_FT4]    = { "FT4",    FT4_ACCENT_HEX,          LD_DEST(UI_MODE_FT8, FT8_OP_MODE_FT4) },
+    [LD_M_JS8]    = { "JS8",    JS8_ACCENT_HEX,          LD_DEST(UI_MODE_FT8, FT8_OP_MODE_JS8) },
+    [LD_M_RTTY]   = { "RTTY",   UI_COLOR_MODE_RTTY_TEXT, LD_DEST(UI_MODE_RTTY, 0) },
+    [LD_M_PSK31]  = { "PSK31",  UI_COLOR_MODE_RTTY_TEXT, LD_DEST(UI_MODE_RTTY, 1) },
+    [LD_M_OLIVIA] = { "OLIVIA", UI_COLOR_MODE_RTTY_TEXT, LD_DEST(UI_MODE_RTTY, 2) },
+    [LD_M_NAVTEX] = { "NAVTEX", UI_COLOR_MODE_PIC_TEXT,  LD_DEST(UI_MODE_RTTY, 4) },
+    [LD_M_SSTV]   = { "SSTV",   UI_COLOR_MODE_PIC_TEXT,  LD_DEST(UI_MODE_RTTY, 5) },
+    [LD_M_WEFAX]  = { "WEFAX",  UI_COLOR_MODE_PIC_TEXT,  LD_DEST(UI_MODE_RTTY, 3) },
+    [LD_M_WSPR]   = { "WSPR",   UI_COLOR_MODE_WSPR_TEXT, LD_DEST(UI_MODE_WSPR, 0xFF) },
+};
+
+/* The first column, top to bottom. `all` is the widest the label can get; the
+ * drawer is measured over it so its width does not move when a mode is
+ * enabled or disabled. */
+typedef struct { uint8_t first, count; const char *all; } ld_group_t;
+static const ld_group_t LD_GROUPS[] = {
+    { LD_M_PAN,    1, "PANADAPTER" },
+    { LD_M_CW,     1, "CW" },
+    { LD_M_FT8,    3, "FT8/FT4/JS8" },
+    { LD_M_RTTY,   3, "RTTY/PSK31/OLIVIA" },
+    { LD_M_NAVTEX, 3, "NAVTEX/SSTV/WEFAX" },
+    { LD_M_WSPR,   1, "WSPR" },
+};
+#define LD_N_GROUPS ((int)(sizeof(LD_GROUPS) / sizeof(LD_GROUPS[0])))
+#define LD_SUB_MAX  3
+
+static lv_obj_t *s_ld_btn[LD_N_GROUPS];
+static lv_obj_t *s_ld_lbl[LD_N_GROUPS];
+static lv_obj_t *s_ld_sub     = NULL;   /* the second column */
+static int       s_ld_sub_grp = -1;     /* which family it shows, -1 = hidden */
+static int       s_ld_sub_w   = 0;
+
+static bool ld_mode_offered(int m)
+{
+    switch (m) {
+    case LD_M_CW:     return settings_get_cw_page_en();
+    case LD_M_PSK31:  return psk31_mode_enabled();
+    case LD_M_OLIVIA: return olivia_mode_enabled();
+    case LD_M_NAVTEX: return navtex_mode_enabled();
+    case LD_M_SSTV:   return sstv_mode_enabled();
+    case LD_M_WEFAX:  return wefax_mode_enabled();
+    default:          return true;
+    }
+}
+
+/* The offered modes of one family, in order. Returns how many. */
+static int ld_group_modes(int g, int out[LD_SUB_MAX])
+{
+    int n = 0;
+    for (int m = LD_GROUPS[g].first; m < LD_GROUPS[g].first + LD_GROUPS[g].count; m++)
+        if (ld_mode_offered(m) && n < LD_SUB_MAX) out[n++] = m;
+    return n;
+}
+
+static lv_obj_t *left_drawer_add_btn(lv_obj_t *parent, int w, lv_obj_t **lbl,
+                                     lv_event_cb_t cb, void *user)
 {
     lv_obj_t *b = lv_btn_create(parent);
-    lv_obj_set_size(b, s_ld_btn_w, LD_BTN_H);
-    lv_obj_set_pos(b, LD_MARGIN_X - LD_PAD, y);   /* pad_all already inset us */
+    lv_obj_set_size(b, w, LD_BTN_H);
     lv_obj_set_style_bg_color(b, lv_color_hex(0x262c34), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    /* ⛔ THE LABEL CARRIES THE COLOUR, NOT THE BUTTON. I first accented the
-     * left border as well and the operator cut it: "it is not the drawer but
-     * the button label that must be the same colour as the page it opens".
-     * The page shows "MODE: FT4" as coloured TEXT, so the button does too -
-     * the two are the same object seen twice. Neutral chrome here. */
     lv_obj_set_style_border_color(b, lv_color_hex(UI_COLOR_BORDER), 0);
     lv_obj_set_style_border_width(b, 1, 0);
-    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_radius(b, 14, 0);
 
     lv_obj_t *l = lv_label_create(b);
-    lv_label_set_text(l, txt);
-    lv_obj_set_style_text_color(l, lv_color_hex(hex), 0);
-    /* 48 - the size every mode page draws its own MODE: title at. These
-     * buttons ARE that title, seen from outside the page. */
+    /* 48 - the size every mode page draws its own MODE: title at. */
     lv_obj_set_style_text_font(l, &lv_font_montserrat_48, 0);
-    lv_obj_align(l, LV_ALIGN_LEFT_MID, 8, 0);
+    lv_obj_center(l);
+    if (lbl) *lbl = l;
 
-    lv_obj_add_event_cb(b, left_drawer_btn_cb, LV_EVENT_CLICKED, dest);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
     return b;
 }
 
-/* The labels, in the order they are stacked. Kept as one list so the
- * measuring pass and the building pass cannot disagree about what is on the
- * drawer - a width measured over a different set of strings than the one
- * drawn is a bug that looks like a font problem. */
-/* Door order is the operator's: MODE: RTTY directly under MODE: CW
- * (2026-11-12). Named indices, so the CW gate in left_drawer_layout() and the
- * build below cannot drift apart when a door moves. */
-enum { LD_I_PAN, LD_I_CW, LD_I_RTTY, LD_I_FT8, LD_I_FT4, LD_I_JS8, LD_I_WSPR, LD_N };
-static const char *LD_LABELS[LD_N] = {
-    [LD_I_PAN]  = "PANADAPTER",
-    [LD_I_CW]   = "MODE: CW",
-    [LD_I_RTTY] = "MODE: RTTY",
-    [LD_I_FT8]  = "MODE: FT8",
-    [LD_I_FT4]  = "MODE: FT4",
-    [LD_I_JS8]  = "MODE: JS8",
-    [LD_I_WSPR] = "MODE: WSPR",
-};
+static void left_drawer_sub_hide(void)
+{
+    if (s_ld_sub) lv_obj_add_flag(s_ld_sub, LV_OBJ_FLAG_HIDDEN);
+    if (s_ld_sub_grp >= 0 && s_ld_btn[s_ld_sub_grp]) {
+        lv_obj_set_style_border_color(s_ld_btn[s_ld_sub_grp], lv_color_hex(UI_COLOR_BORDER), 0);
+        lv_obj_set_style_border_width(s_ld_btn[s_ld_sub_grp], 1, 0);
+    }
+    s_ld_sub_grp = -1;
+}
 
-/* The buttons in LD_LABELS order, so the layout pass below can reach them.
- * Built once; which of them are SHOWN can change while the drawer exists. */
-static lv_obj_t *s_ld_btn[sizeof(LD_LABELS) / sizeof(LD_LABELS[0])];
+static void left_drawer_sub_show(int g, const int *modes, int n)
+{
+    if (!s_ld_sub) return;
+    left_drawer_sub_hide();
+    lv_obj_clean(s_ld_sub);
 
-/* Position and show only the doors this firmware is offering, and re-centre
- * the stack over however many that is.
+    const int h = n * LD_BTN_H + (n - 1) * LD_BTN_GAP + 2 * LD_PAD;
+    /* Level with the button that opened it, kept on the screen. lv_obj_get_y()
+     * is relative to the drawer's content area, which LD_PAD insets. */
+    int y = lv_obj_get_y(s_ld_btn[g]) + LD_PAD + LD_BTN_H / 2 - h / 2;
+    if (y > DISPLAY_V_RES - h) y = DISPLAY_V_RES - h;
+    if (y < 0) y = 0;
+    lv_obj_set_size(s_ld_sub, s_ld_sub_w + 2 * LD_PAD, h);
+    lv_obj_set_pos(s_ld_sub, s_ld_w + LD_BTN_GAP, y);
+
+    const uint32_t accent = LD_MODES[modes[0]].colour;
+    lv_obj_set_style_border_color(s_ld_sub, lv_color_hex(accent), 0);
+    lv_obj_set_style_border_color(s_ld_btn[g], lv_color_hex(accent), 0);
+    lv_obj_set_style_border_width(s_ld_btn[g], 3, 0);
+
+    for (int i = 0; i < n; i++) {
+        lv_obj_t *l = NULL;
+        lv_obj_t *b = left_drawer_add_btn(s_ld_sub, s_ld_sub_w, &l, left_drawer_btn_cb,
+                                          LD_MODES[modes[i]].dest);
+        /* The sub panel has a 2 px border inside its padding box. */
+        lv_obj_set_pos(b, -2, i * (LD_BTN_H + LD_BTN_GAP) - 2);
+        lv_label_set_text(l, LD_MODES[modes[i]].name);
+        lv_obj_set_style_text_color(l, lv_color_hex(LD_MODES[modes[i]].colour), 0);
+    }
+
+    s_ld_sub_grp = g;
+    lv_obj_clear_flag(s_ld_sub, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_ld_sub);
+}
+
+static void left_drawer_group_cb(lv_event_t *e)
+{
+    const int g = (int)(uintptr_t)lv_event_get_user_data(e);
+    int modes[LD_SUB_MAX];
+    const int n = ld_group_modes(g, modes);
+    if (n == 0) return;
+    if (n == 1) { left_drawer_go(LD_MODES[modes[0]].dest); return; }   /* the button is that mode */
+    if (s_ld_sub_grp == g) left_drawer_sub_hide();
+    else                   left_drawer_sub_show(g, modes, n);
+}
+
+/* Name the offered modes on the first column, hide a family with none, and
+ * re-centre the stack.
  *
  * ⛔ RUN ON EVERY OPEN, NOT ONCE AT BUILD. The drawer is built lazily and
- * then lives for the rest of the boot, so a gate evaluated at build time is a
- * belief that goes stale the moment the flag is written over /api/cmd - the
- * operator would turn the CW page on and still find no way in until a reboot.
- * Same failure the sim bezels had when they were evaluated during the drawer
- * build and the page was restored afterwards.
- *
- * The drawer's WIDTH is deliberately NOT recomputed: left_drawer_measure()
- * spans every label whether shown or not, so the chrome does not jump when a
- * page is enabled or disabled. */
+ * then lives for the rest of the boot, so a gate evaluated at build time goes
+ * stale the moment a flag is written over /api/cmd. */
 static void left_drawer_layout(void)
 {
-    const int n_all = (int)(sizeof(LD_LABELS) / sizeof(LD_LABELS[0]));
-    bool show[sizeof(LD_LABELS) / sizeof(LD_LABELS[0])];
-    int  n_show = 0;
-    for (int i = 0; i < n_all; i++) {
-        /* LD_I_CW is MODE: CW - gated (default ON since v1.24.0). Everything else is a
-         * finished page and always has a door. */
-        show[i] = (i == LD_I_CW) ? settings_get_cw_page_en() : true;
-        if (show[i]) n_show++;
-    }
+    int modes[LD_SUB_MAX];
+    int rows = 0;
+    for (int g = 0; g < LD_N_GROUPS; g++)
+        if (ld_group_modes(g, modes) > 0) rows++;
 
-    /* Seven doors at 104 px are 800 px on a 720 px screen. The height gives
-     * way, not the 48 pt label: (720 - 2*16 - 6*12) / 7 = 88 px, still well
-     * above the 72 px a 48 pt line was measured to need. Six doors keep 104. */
-    int btn_h = LD_BTN_H;
-    if (n_show > 0) {
-        int fit = (DISPLAY_V_RES - 2 * LD_PAD - (n_show - 1) * LD_BTN_GAP) / n_show;
-        if (fit < btn_h) btn_h = fit;
+    const int stack_h = rows * LD_BTN_H + (rows - 1) * LD_BTN_GAP;
+    int y0 = (DISPLAY_V_RES - stack_h) / 2 - LD_PAD;
+    if (y0 < 0) y0 = 0;
+
+    for (int g = 0, k = 0; g < LD_N_GROUPS; g++) {
+        if (!s_ld_btn[g]) continue;
+        const int n = ld_group_modes(g, modes);
+        if (n == 0) { lv_obj_add_flag(s_ld_btn[g], LV_OBJ_FLAG_HIDDEN); continue; }
+        lv_obj_clear_flag(s_ld_btn[g], LV_OBJ_FLAG_HIDDEN);
+
+        char txt[40];
+        int  len = 0;
+        for (int i = 0; i < n && len < (int)sizeof(txt); i++)
+            len += snprintf(txt + len, sizeof(txt) - len, "%s%s", i ? "/" : "",
+                            LD_MODES[modes[i]].name);
+        lv_label_set_text(s_ld_lbl[g], txt);
+        lv_obj_set_style_text_color(s_ld_lbl[g], lv_color_hex(LD_MODES[modes[0]].colour), 0);
+        lv_obj_set_pos(s_ld_btn[g], LD_MARGIN_X - LD_PAD, y0 + k * (LD_BTN_H + LD_BTN_GAP));
+        k++;
     }
-    const int stack_h = n_show * btn_h + (n_show - 1) * LD_BTN_GAP;
-    int y = (DISPLAY_V_RES - stack_h) / 2 - LD_PAD;
-    if (y < 0) y = 0;
-    for (int i = 0; i < n_all; i++) {
-        if (!s_ld_btn[i]) continue;
-        if (!show[i]) { lv_obj_add_flag(s_ld_btn[i], LV_OBJ_FLAG_HIDDEN); continue; }
-        lv_obj_clear_flag(s_ld_btn[i], LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_height(s_ld_btn[i], btn_h);
-        lv_obj_set_y(s_ld_btn[i], y);
-        y += btn_h + LD_BTN_GAP;
-    }
+}
+
+static int ld_text_w(const char *txt)
+{
+    lv_point_t sz;
+    lv_txt_get_size(&sz, txt, &lv_font_montserrat_48, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return sz.x;
 }
 
 static void left_drawer_measure(void)
 {
-    const lv_font_t *f = &lv_font_montserrat_48;
-    int widest = 0;
-    for (unsigned i = 0; i < sizeof(LD_LABELS) / sizeof(LD_LABELS[0]); i++) {
-        lv_point_t sz;
-        lv_txt_get_size(&sz, LD_LABELS[i], f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        if (sz.x > widest) widest = sz.x;
+    int widest = 0, widest_sub = 0;
+    for (int g = 0; g < LD_N_GROUPS; g++) {
+        int w = ld_text_w(LD_GROUPS[g].all);
+        if (w > widest) widest = w;
+        if (LD_GROUPS[g].count < 2) continue;
+        for (int m = LD_GROUPS[g].first; m < LD_GROUPS[g].first + LD_GROUPS[g].count; m++) {
+            w = ld_text_w(LD_MODES[m].name);
+            if (w > widest_sub) widest_sub = w;
+        }
     }
     s_ld_btn_w = widest + 2 * LD_BTN_PAD_X;
+    s_ld_sub_w = widest_sub + 2 * LD_BTN_PAD_X;
     s_ld_w     = s_ld_btn_w + 2 * LD_MARGIN_X;
-    ESP_LOGI(TAG, "left drawer: widest label %d px -> button %d, drawer %d",
-             widest, s_ld_btn_w, s_ld_w);
+    ESP_LOGI(TAG, "left drawer: button %d, drawer %d, second column %d",
+             s_ld_btn_w, s_ld_w, s_ld_sub_w);
 }
 
 static void left_drawer_build(void)
@@ -23358,55 +23562,19 @@ static void left_drawer_build(void)
     lv_obj_clear_flag(s_left_drawer, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_left_drawer, UI_FLAG_NOT_HOT);
 
-    /* Panadapter at the top, then the operating modes in the order he listed
-     * them. MODE: CW sits DIRECTLY UNDER PANADAPTER - his words, and the slot
-     * this list was written to expect. Added 2026-10-28, when the CW page was
-     * merged up to v1.22.0: the 4-stop swipe carousel that used to reach it
-     * was replaced by this drawer on 2026-10-24, which left the page with no
-     * entrance at all on this branch. */
-    /* Centred vertically rather than hung from the top: with six buttons at
-     * 104 and a 12 gap the stack is 684 of 720, so top-aligned it would sit
-     * high with an empty tail. Computed from the list length, so the count
-     * can change without this number being edited. */
-    /* y is settled by left_drawer_layout() at the end, which knows which
-     * buttons are shown. Everything is created at 0 and then placed. */
-    int y = 0;
-    s_ld_btn[LD_I_PAN] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_PAN], 0xFFFFFF,
-                        LD_DEST(UI_MODE_PANADAPTER, 0xFF));
-    /* CW takes no sub-mode: 0xFF is "leave the dial alone", the same value
-     * PANADAPTER and WSPR pass. The page itself picks up the band-plan CW
-     * segment on entry.
-     *
-     * UI_COLOR_MODE_CW_TEXT, NOT UI_COLOR_MODE_CW: the fill colour measured
-     * 2.9:1 as a label on this button and was the dimmest of the six. The
-     * fill is unchanged - see the note on the constant for why brightening
-     * the shared one only moves the problem onto the band-plan strip. */
-    s_ld_btn[LD_I_CW] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_CW], UI_COLOR_MODE_CW_TEXT,
-                        LD_DEST(UI_MODE_CW, 0xFF));
-    /* RTTY: the page title's own colour (rtty_screen_view.c), as for CW. */
-    s_ld_btn[LD_I_RTTY] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_RTTY], UI_COLOR_MODE_RTTY_TEXT,
-                        LD_DEST(UI_MODE_RTTY, 0xFF));
-    /* UI_COLOR_ACCENT_GOLD, not the 0xFFDD00 that was written here: the FT8
-     * page's title is the theme constant (0xFFD700) and this button is meant
-     * to BE that title seen from outside. Six units of green apart is nothing
-     * on the glass, but it is a hand-copied colour in a block whose own
-     * comment says the colours are read out of the code - which is how the
-     * other three would have drifted too. */
-    s_ld_btn[LD_I_FT8] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_FT8], UI_COLOR_ACCENT_GOLD,
-                        LD_DEST(UI_MODE_FT8, FT8_OP_MODE_FT8));
-    s_ld_btn[LD_I_FT4] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_FT4], FT4_ACCENT_HEX,
-                        LD_DEST(UI_MODE_FT8, FT8_OP_MODE_FT4));
-    s_ld_btn[LD_I_JS8] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_JS8], JS8_ACCENT_HEX,
-                        LD_DEST(UI_MODE_FT8, FT8_OP_MODE_JS8));
-    /* ⛔ NO wspr_feature_enabled() GATE HERE, and the old cycle's gate was not
-     * a reason to copy one. I wrote that WSPR was gated "because the page is
-     * half-built"; the operator corrected it - it was disabled over a BUG, not
-     * by design. A gate carried forward on a misremembered reason hides a
-     * finished page from the operator who fixed it. WSPR is a peer mode and
-     * gets a door like the rest. */
-    /* _TEXT for the same reason CW uses it - see the constants. */
-    s_ld_btn[LD_I_WSPR] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_WSPR], UI_COLOR_MODE_WSPR_TEXT,
-                        LD_DEST(UI_MODE_WSPR, 0xFF));
+    s_ld_sub = lv_obj_create(scr);
+    lv_obj_set_style_bg_color(s_ld_sub, lv_color_hex(0x1c2128), 0);
+    lv_obj_set_style_bg_opa(s_ld_sub, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_ld_sub, 2, 0);
+    lv_obj_set_style_radius(s_ld_sub, 14, 0);
+    lv_obj_set_style_pad_all(s_ld_sub, LD_PAD, 0);
+    lv_obj_clear_flag(s_ld_sub, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_ld_sub, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_ld_sub, UI_FLAG_NOT_HOT);
+
+    for (int g = 0; g < LD_N_GROUPS; g++)
+        s_ld_btn[g] = left_drawer_add_btn(s_left_drawer, s_ld_btn_w, &s_ld_lbl[g],
+                                          left_drawer_group_cb, (void *)(uintptr_t)g);
     left_drawer_layout();
 }
 
@@ -23436,6 +23604,7 @@ static void left_drawer_open(void)
 static void left_drawer_close(void)
 {
     if (!s_left_drawer || !s_left_drawer_open) return;
+    left_drawer_sub_hide();
     if (s_left_drawer_scrim) lv_obj_add_flag(s_left_drawer_scrim, LV_OBJ_FLAG_HIDDEN);
 
     lv_anim_t a;

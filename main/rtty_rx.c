@@ -15,6 +15,8 @@
 #include "rx_audio.h"
 #include "rtty_tx.h"
 #include "settings.h"
+#include "feat/psk31_mode.h"
+#include "feat/olivia_mode.h"
 
 static const char *TAG = "rtty";
 
@@ -46,13 +48,24 @@ void rtty_rx_defaults(rtty_rx_cfg_t *c) { *c = RTTY_DEFAULTS; }
  * write, so a run of taps costs one write. `on` is not saved: the page owns it.
  * Before this, offset/reverse/speed/AFC/squelch came back as the defaults
  * after every boot (seen 2026-11-12: -1960 Hz returned as +1500). */
+/* F06: what the PSK31 and Olivia variants of this page change. Never saved. */
+static void psk31_override(rtty_rx_cfg_t *c)
+{
+    if (rtty_variant() == RTTY_VAR_RTTY) return;
+    c->offset_hz = RTTY_PSK31_AUDIO_HZ;
+    c->auto_mode = false;
+    c->reverse = false;
+    c->afc = true;
+    c->squelch = true;
+}
+
 static void load_once(void)
 {
     if (s_loaded) return;
     s_loaded = true;
     settings_rtty_t r;
     settings_get_rtty(&r);
-    if (!r.valid) return;
+    if (!r.valid) { psk31_override(&s_cfg); return; }
     rtty_rx_cfg_t c = RTTY_DEFAULTS;
     c.offset_hz = r.offset_hz;
     c.shift_hz  = (float)r.shift_hz;
@@ -68,6 +81,7 @@ static void load_once(void)
     c.on = s_cfg.on;
     s_cfg = c;
     portEXIT_CRITICAL(&s_cfg_mux);
+    psk31_override(&s_cfg);
     ESP_LOGI(TAG, "settings: offset %d Hz %.2f Bd %.0f Hz%s afc=%d sq=%d", c.offset_hz,
              (double)c.baud, (double)c.shift_hz, c.reverse ? " reverse" : "", (int)c.afc, (int)c.squelch);
 }
@@ -184,6 +198,7 @@ void rtty_rx_apply(const rtty_rx_cfg_t *c)
     portENTER_CRITICAL(&s_cfg_mux);
     s_cfg = n;
     portEXIT_CRITICAL(&s_cfg_mux);
+    if (rtty_variant() != RTTY_VAR_RTTY) n.auto_mode = false;
     if (!n.auto_mode) s_trial = false;   /* a hand-picked setting is never reverted */
     s_want_seq++;
     /* ⛔ A TRIAL IS NEVER SAVED. bench1 2026-11-15: Auto started a trial to
@@ -198,7 +213,7 @@ void rtty_rx_apply(const rtty_rx_cfg_t *c)
         keep.baud = s_trial_old.baud; keep.shift_hz = s_trial_old.shift_hz;
         keep.reverse = s_trial_old.reverse;
     }
-    save(&keep);
+    if (rtty_variant() == RTTY_VAR_RTTY) save(&keep);   /* F06: keep RTTY's own offset */
     ESP_LOGI(TAG, "%s offset %d Hz %.2f Bd %.0f Hz%s afc=%d sq=%d auto=%d", n.on ? "ON" : "off",
              n.offset_hz, (double)n.baud, (double)n.shift_hz, n.reverse ? " reverse" : "",
              (int)n.afc, (int)n.squelch, (int)n.auto_mode);
@@ -221,7 +236,9 @@ void rtty_rx_status(rtty_rx_status_t *st)
     *st = s_st;
     portEXIT_CRITICAL(&s_mux);
     rtty_rx_get_cfg(&st->cfg);
-    st->sq_open_lvl = RTTY_SQ_OPEN;
+    const rtty_variant_t v = rtty_variant();
+    /* Olivia: the block score over its full scale; the squelch is score 4 of 20. */
+    st->sq_open_lvl = v == RTTY_VAR_PSK31 ? 0.45f : v == RTTY_VAR_OLIVIA ? 0.2f : RTTY_SQ_OPEN;
 }
 
 size_t rtty_rx_text_tail(char *buf, size_t n)
@@ -293,6 +310,8 @@ static void flush_line(void)
 static volatile float s_conf_sum;      /* R028 trial: sum of conf of delivered chars */
 static volatile uint32_t s_conf_n;
 
+static void put_char(int ch);
+
 static void on_char(const rtty_char_t *c, void *user)
 {
     (void)user;
@@ -300,6 +319,12 @@ static void on_char(const rtty_char_t *c, void *user)
     int ch = rtty_baudot_decode(&s_bd, c->code);
     if (ch == 0) return;
     if (ch == '\a') ch = '*';
+    put_char(ch);
+}
+
+/* The text ring and the serial line, for both decoders. */
+static void put_char(int ch)
+{
     portENTER_CRITICAL(&s_mux);
     s_text[s_text_w & (TEXT_RING - 1)] = (char)ch;
     s_text_w++;
@@ -343,6 +368,181 @@ static bool start(float fs_hz, int nco_hz)
     return true;
 }
 
+static void iq_record(const float *re, const float *im, int n, float fs_hz)
+{
+    if (!s_iq_run || !s_iq) return;   /* development recorder: the exact input */
+    uint32_t k = s_iq_n;
+    for (int i = 0; i < n && k < s_iq_cap; i++, k++) { s_iq[2 * k] = re[i]; s_iq[2 * k + 1] = im ? im[i] : 0.0f; }
+    s_iq_fs = fs_hz; s_iq_n = k;
+    if (k >= s_iq_cap) { s_iq_run = false; s_pend_iqdone = true; }
+}
+
+#include "feat/wefax_mode.h"
+#include "feat/wefax_rx.h"
+#include "feat/sstv_rx.h"
+
+/* F06: the PSK31 decoder in the RTTY decoder's place. Audio task only. */
+static EXT_RAM_BSS_ATTR psk31_t s_psk;
+static void psk31_char(char c, void *user)
+{
+    (void)user;
+    if (c != '\b') put_char((unsigned char)c);
+}
+
+static void psk31_path(const float *re, const float *im, int n, float fs_hz, int nco_hz, uint32_t seq)
+{
+    static bool run;
+    static uint32_t have_seq;
+    static float have_fs;
+    static int have_nco;
+    if (!run || s_running || seq != have_seq || fs_hz != have_fs || nco_hz != have_nco) {
+        have_seq = seq; have_fs = fs_hz; have_nco = nco_hz;
+        run = psk31_init(&s_psk, (int)fs_hz, (float)(s_run_cfg.offset_hz - nco_hz));
+        s_running = false;          /* RTTY's Auto and restart logic stay idle */
+        if (!run) return;
+        s_psk.no_afc = !s_run_cfg.afc;
+        s_psk.no_squelch = !s_run_cfg.squelch;
+        s_line_n = 0;
+        portENTER_CRITICAL(&s_mux);
+        s_st.chars = 0;
+        portEXIT_CRITICAL(&s_mux);
+    }
+    iq_record(re, im, n, fs_hz);
+    psk31_feed(&s_psk, re, im, n, psk31_char, NULL);
+    float db = psk31_level_db(&s_psk);
+    portENTER_CRITICAL(&s_mux);
+    s_st.sig_lvl = s_psk.quality;
+    s_st.present = s_psk.open;
+    s_st.mark_db = s_st.space_db = db;
+    s_st.afc_hz = s_psk.afc_hz;
+    s_st.afc_held = s_psk.open;
+    s_st.auto_ok = s_st.auto_run = false;
+    s_st.fs_hz = fs_hz;
+    portEXIT_CRITICAL(&s_mux);
+}
+
+#include "feat/navtex.h"
+#include "feat/navtex_mode.h"
+
+/* F09: the NavTex (SITOR-B) decoder in the same place. Audio task only. */
+static EXT_RAM_BSS_ATTR navtex_t s_nav;
+static EXT_RAM_BSS_ATTR navtex_log_t s_nav_log;
+const navtex_log_t *rtty_rx_navtex_log(void) { return &s_nav_log; }
+static void nav_char(char c, void *user)
+{
+    (void)user;
+    put_char((unsigned char)c);
+    navtex_msg_feed(&s_nav_log, c);
+}
+
+static void navtex_path(const float *re, const float *im, int n, float fs_hz, int nco_hz, uint32_t seq)
+{
+    static bool run;
+    static uint32_t have_seq;
+    static float have_fs;
+    static int have_nco;
+    if (!run || s_running || seq != have_seq || fs_hz != have_fs || nco_hz != have_nco) {
+        have_seq = seq; have_fs = fs_hz; have_nco = nco_hz;
+        run = navtex_init(&s_nav, (int)fs_hz, (float)(NAVTEX_AUDIO_HZ - nco_hz));
+        navtex_msg_abort(&s_nav_log);   /* a retune cuts the message short */
+        s_running = false;          /* RTTY's Auto and restart logic stay idle */
+        if (!run) return;
+        s_line_n = 0;
+        portENTER_CRITICAL(&s_mux);
+        s_st.chars = 0;
+        portEXIT_CRITICAL(&s_mux);
+    }
+    iq_record(re, im, n, fs_hz);
+    navtex_feed(&s_nav, re, im, n, nav_char, NULL);
+    float q = s_nav.synced ? 1.0f - s_nav.bad / 30.0f : 0.0f;
+    portENTER_CRITICAL(&s_mux);
+    s_st.sig_lvl = q < 0.0f ? 0.0f : q;
+    s_st.present = s_nav.synced;
+    s_st.mark_db = s_st.space_db = 0.0f;
+    s_st.afc_hz = 0.0f;
+    s_st.afc_held = false;
+    s_st.auto_ok = s_st.auto_run = false;
+    s_st.fs_hz = fs_hz;
+    portEXIT_CRITICAL(&s_mux);
+}
+
+/* F08: the Olivia decoder in the same place. Audio task only. About 130 KB.
+ * Its CPU cost has not been measured on the board: the log line below is for
+ * that. */
+static EXT_RAM_BSS_ATTR olivia_rx_t s_oliv;
+static volatile bool s_pend_oliv;
+static struct { int tones, bw; uint32_t permille, max_us; float score; } s_pend_oliv_v;
+static void oliv_char(char c, void *user)
+{
+    (void)user;
+    put_char((unsigned char)c);
+}
+
+static void olivia_path(const float *re, const float *im, int n, float fs_hz, int nco_hz, uint32_t seq)
+{
+    static bool run;
+    static uint32_t have_seq;
+    static float have_fs;
+    static int have_nco, have_mode;
+    const int mode = olivia_mode_index();
+    if (!run || s_running || seq != have_seq || fs_hz != have_fs || nco_hz != have_nco ||
+        mode != have_mode) {
+        have_seq = seq; have_fs = fs_hz; have_nco = nco_hz; have_mode = mode;
+        const olivia_mode_t m = olivia_mode_get();
+        run = olivia_rx_init(&s_oliv, (int)fs_hz, (float)(s_run_cfg.offset_hz - nco_hz),
+                             m.tones, m.bw);
+        s_running = false;          /* RTTY's Auto and restart logic stay idle */
+        if (!run) return;
+        s_oliv.no_squelch = !s_run_cfg.squelch;
+        s_line_n = 0;
+        portENTER_CRITICAL(&s_mux);
+        s_st.chars = 0;
+        portEXIT_CRITICAL(&s_mux);
+    }
+    iq_record(re, im, n, fs_hz);
+    static int64_t win_us;
+    static uint32_t busy_us, max_us;
+    int64_t t_a = esp_timer_get_time();
+    olivia_rx_feed(&s_oliv, re, im, n, oliv_char, NULL);
+    int64_t t_b = esp_timer_get_time();
+    busy_us += (uint32_t)(t_b - t_a);
+    if ((uint32_t)(t_b - t_a) > max_us) max_us = (uint32_t)(t_b - t_a);
+    if (t_b - win_us >= 10000000) {
+        s_pend_oliv_v.tones = s_oliv.tones;            /* logged by rtty_rx_service() */
+        s_pend_oliv_v.bw = olivia_mode_get().bw;
+        s_pend_oliv_v.permille = (uint32_t)(busy_us / ((t_b - win_us) / 1000));
+        s_pend_oliv_v.max_us = max_us;
+        s_pend_oliv_v.score = s_oliv.best;
+        s_pend_oliv = true;
+        win_us = t_b;
+        busy_us = max_us = 0;
+    }
+    float q = s_oliv.best / 20.0f;
+    portENTER_CRITICAL(&s_mux);
+    s_st.sig_lvl = q > 1.0f ? 1.0f : q < 0.0f ? 0.0f : q;
+    s_st.present = s_oliv.open;
+    s_st.mark_db = s_st.space_db = 0.0f;
+    s_st.afc_hz = s_oliv.open ? olivia_rx_offset_hz(&s_oliv) : 0.0f;
+    s_st.afc_held = s_oliv.open;
+    s_st.auto_ok = s_st.auto_run = false;
+    s_st.fs_hz = fs_hz;
+    portEXIT_CRITICAL(&s_mux);
+}
+
+void rtty_rx_reload(void)
+{
+    rtty_rx_cfg_t c = RTTY_DEFAULTS;
+    portENTER_CRITICAL(&s_cfg_mux);
+    c.on = s_cfg.on;
+    s_cfg = c;
+    s_loaded = false;
+    portEXIT_CRITICAL(&s_cfg_mux);
+    load_once();
+    s_trial = false;
+    rtty_rx_text_clear();          /* one mode's text does not stay in the other */
+    s_want_seq++;
+}
+
 void rtty_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_hz)
 {
     uint32_t seq = s_want_seq;
@@ -350,6 +550,35 @@ void rtty_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_
     if (!s_run_cfg.on) {
         s_have_seq = seq;
         if (s_running) { flush_line(); s_running = false; s_pend_stopped = true; }
+        return;
+    }
+    if (psk31_mode_active()) {
+        s_have_seq = seq;
+        psk31_path(re, im, n, fs_hz, nco_hz, seq);
+        return;
+    }
+    if (wefax_mode_active()) {          /* F10: pictures, no text decoder */
+        s_have_seq = seq;
+        s_running = false;
+        iq_record(re, im, n, fs_hz);
+        wefax_rx_feed(re, im, n, fs_hz, (float)(WEFAX_AUDIO_HZ - nco_hz));
+        return;
+    }
+    if (sstv_mode_active()) {           /* F11: pictures, no text decoder */
+        s_have_seq = seq;
+        s_running = false;
+        iq_record(re, im, n, fs_hz);
+        sstv_rx_feed(re, im, n, fs_hz, nco_hz);
+        return;
+    }
+    if (navtex_mode_active()) {
+        s_have_seq = seq;
+        navtex_path(re, im, n, fs_hz, nco_hz, seq);
+        return;
+    }
+    if (olivia_mode_active()) {
+        s_have_seq = seq;
+        olivia_path(re, im, n, fs_hz, nco_hz, seq);
         return;
     }
     /* (Re)start on new settings, a new rate (decimation follows the mode) or
@@ -377,12 +606,7 @@ void rtty_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_
     int64_t t_a = esp_timer_get_time();
     rtty_demod_feed(s_dem, re, im, n, on_char, NULL);
     const bool run_auto = (s_run_cfg.auto_mode || s_observe) && s_auto;
-    if (s_iq_run && s_iq) {            /* development recorder: the exact input */
-        uint32_t k = s_iq_n;
-        for (int i = 0; i < n && k < s_iq_cap; i++, k++) { s_iq[2 * k] = re[i]; s_iq[2 * k + 1] = im ? im[i] : 0.0f; }
-        s_iq_fs = fs_hz; s_iq_n = k;
-        if (k >= s_iq_cap) { s_iq_run = false; s_pend_iqdone = true; }
-    }
+    iq_record(re, im, n, fs_hz);
     if (run_auto) rtty_auto_feed(s_auto, re, im, n);   /* inside the cpu window on purpose */
     int64_t t_b = esp_timer_get_time();
     uint32_t d_us = (uint32_t)(t_b - t_a);
@@ -467,6 +691,15 @@ void rtty_rx_service(void)
                  s_pend_start_v.nco, (unsigned)sizeof(rtty_demod_t));
     }
     if (s_pend_stopped) { s_pend_stopped = false; ESP_LOGI(TAG, "stopped"); }
+    sstv_rx_service();
+    wefax_rx_service();
+    if (s_pend_oliv) {
+        s_pend_oliv = false;
+        ESP_LOGI(TAG, "olivia %d/%d: %lu.%lu%% of core 1, worst call %lu us, score %.1f",
+                 s_pend_oliv_v.tones, s_pend_oliv_v.bw,
+                 (unsigned long)(s_pend_oliv_v.permille / 10), (unsigned long)(s_pend_oliv_v.permille % 10),
+                 (unsigned long)s_pend_oliv_v.max_us, (double)s_pend_oliv_v.score);
+    }
     if (s_pend_iqdone) { s_pend_iqdone = false; ESP_LOGI(TAG, "iqcap: done, %u pairs", (unsigned)s_iq_n); }
     if (s_pend_cpu) {
         s_pend_cpu = false;

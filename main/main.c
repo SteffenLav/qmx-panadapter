@@ -54,7 +54,9 @@
 #include "cw_qso.h"
 #include "js8_sim.h"
 #include "net/pskreporter.h"
+#include "wsjtx_udp.h"
 #include "net/spots.h"
+#include "feat/spot_alert.h"
 #include "net/qrz_coords.h"
 #include "net/state_lookup.h"
 #include "net/pskr_self.h"
@@ -846,9 +848,11 @@ void app_main(void)
     ft8_sim_init();
     js8_sim_init();
     pskreporter_init();
+    wsjtx_udp_init();      /* F01: off until a host is set */
     // spots_init() alone now starts POTA, SOTA, RBN and DX-cluster fetching -
     // the latter two moved onto spothole.app 2026-11-06 (rbn_init()/
     // dxcluster_init() and their telnet clients are gone, see spots.h).
+    spot_alert_init();     // F02
     spots_init();          // live spots on the spectrum (WiFi, opt-out for POTA, opt-in for the rest)
     psk_rx_selftest();     // attribute names still match the collector's output
     psk_rx_init();         // propagation feedback: who is hearing US (WiFi, opt-in)

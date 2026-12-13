@@ -5,6 +5,9 @@
 #include <unistd.h>
 #endif
 #include "webserver.h"
+#include "feat/spot_alert.h"
+#include "wsjtx_udp.h"
+#include "feat/self_spot.h"
 #include "util/mem_ledger.h"   // DMA-pool bracket, 2026-10-04
 #include "webserver_ws.h"
 #include "net/update_check.h"   // #218
@@ -95,6 +98,13 @@
 #include "rtty_rx.h"           // /api/cmd "rtty" - R005
 #include "rtty_tx.h"           // /api/cmd "rtty_send" / "rtty_stop" - R010, keys the radio
 #include "rtty_log.h"          // /api/cmd "rtty_log" / "rtty_contest" - R030
+#include "feat/psk31_mode.h"  // F06
+#include "feat/olivia_mode.h"
+#include "feat/wefax_rx.h" // F08
+#include "feat/sstv_tx.h"
+#include "web_pic.h"
+#include "feat/sstv_mode.h"
+#include "feat/sstv_rx.h"
 #include "rtty_qso.h"          // /api/cmd "rtty_word" - R030 tap-to-fill
 #include "cw_callsign.h"       // cw_call_structure_ok() for rtty_word
 #include "ui/rtty_screen_view.h" // /api/cmd "rtty" tune_hz - the Tab5 tap, shared
@@ -979,6 +989,16 @@ static esp_err_t status_handler(httpd_req_t *req)
         ui_mode_get() == UI_MODE_WSPR ? "wspr" :
         ui_mode_get() == UI_MODE_CW   ? "cw"   :
         ui_mode_get() == UI_MODE_RTTY ? "rtty" : "panadapter");
+    /* F09-F11: which of the keyboard-mode page's variants is up, and which of
+     * the picture pages the drawer offers. */
+    {
+        const rtty_variant_t v = rtty_variant();
+        cJSON_AddStringToObject(root, "rtty_var", v == RTTY_VAR_SSTV ? "sstv" :
+                                v == RTTY_VAR_WEFAX ? "wefax" : v == RTTY_VAR_NAVTEX ? "navtex" : "");
+        cJSON_AddBoolToObject(root, "sstv_on", sstv_mode_enabled());
+        cJSON_AddBoolToObject(root, "wefax_on", wefax_mode_enabled());
+        cJSON_AddBoolToObject(root, "navtex_on", navtex_mode_enabled());
+    }
     /* ⚠ ALSO IN /api/settings, AND BOTH ARE NEEDED. The web UI shows or hides
      * the whole WSPR card from THIS field, on the 1 Hz status poll - it never
      * reads /api/settings. Adding it only there (which is what shipped first)
@@ -1279,7 +1299,9 @@ static esp_err_t status_handler(httpd_req_t *req)
             {
                 cJSON *acts = cJSON_AddArrayToObject(root, "act_types");
                 for (uint8_t t = 1; t < settings_activation_type_count(); t++) {
-                    const char *sig = settings_activation_sig_name_for(t);
+                    const char *sig = t == SETTINGS_ACT_OTHER
+                        ? settings_activation_other_label()
+                        : settings_activation_sig_name_for(t);
                     if (!sig) continue;
                     cJSON *o = cJSON_CreateObject();
                     cJSON_AddNumberToObject(o, "id",   (double)t);
@@ -1978,7 +2000,31 @@ static esp_err_t cmd_handler(httpd_req_t *req)
 
     const char *action = cJSON_GetStringValue(cJSON_GetObjectItem(root, "action"));
 
-    if (action && strcmp(action, "set_freq") == 0) {
+    if (action && strcmp(action, "spot_alert") == 0) {          /* F02 */
+        const char *list = cJSON_GetStringValue(cJSON_GetObjectItem(root, "list"));
+        if (list) spot_alert_set(list);
+        cJSON_Delete(root);
+        char cur[220], body[260];
+        spot_alert_get(cur, sizeof cur);           /* callsign characters only */
+        snprintf(body, sizeof body, "{\"ok\":true,\"list\":\"%s\"}", cur);
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, body);
+    } else if (action && strcmp(action, "wsjtx_udp") == 0) {          /* F01 */
+        const char *host = cJSON_GetStringValue(cJSON_GetObjectItem(root, "host"));
+        cJSON *port = cJSON_GetObjectItem(root, "port");
+        if (!host || !wsjtx_udp_set(host, cJSON_IsNumber(port) ? port->valueint : 2237)) {
+            cJSON_Delete(root);
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "host: an IPv4 address or \"\"");
+            return ESP_FAIL;
+        }
+    } else if (action && strcmp(action, "self_spot_test") == 0) {     /* F03 bench hook */
+        const char *url = cJSON_GetStringValue(cJSON_GetObjectItem(root, "url"));
+        if (!url || !self_spot_set_test_url(url)) {
+            cJSON_Delete(root);
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "url: http:// to a private address, or \"\"");
+            return ESP_FAIL;
+        }
+    } else if (action && strcmp(action, "set_freq") == 0) {
         double argv;
         if (!cmd_num_arg(req, root, "hz", &argv)) { cJSON_Delete(root); return ESP_FAIL; }
         {
@@ -2448,7 +2494,7 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         }
         /* R030: on the RTTY page the radio is in DiGi, which is not an ADIF
          * mode - the same rule as manual_log_modal.c's radio_mode(). */
-        const char *mode = ui_mode_get() == UI_MODE_RTTY ? "RTTY" : cat_get_mode_str();
+        const char *mode = ui_mode_get() == UI_MODE_RTTY ? rtty_log_mode() : cat_get_mode_str();
         const char *err = NULL;
         if (!ucall[0])            err = "Enter a callsign";
         else if (!mode || !mode[0]) err = "No CAT - the radio must be connected to log";
@@ -2525,6 +2571,8 @@ static esp_err_t cmd_handler(httpd_req_t *req)
             if (!ref || !ref[0]) {
                 err = "Enter the park or summit reference first";
             } else {
+                const char *sig = cJSON_GetStringValue(cJSON_GetObjectItem(root, "sig"));
+                if (t == SETTINGS_ACT_OTHER && sig) settings_set_activation_sig(sig);
                 settings_set_activation((uint8_t)t, ref);
                 if (settings_get_activation_type() == 0) err = "That reference is not usable";
                 else ESP_LOGI(TAG, "web: activation started: %s %s",
@@ -2813,8 +2861,14 @@ static esp_err_t cmd_handler(httpd_req_t *req)
             }
             else if (!strcmp(scr, "rtty")) {
                 /* R006. RX only, so no gate: the page cannot key the radio. */
-                ui_request_base_mode_m(UI_MODE_RTTY);
+                const rtty_variant_t v = rtty_variant();
+                if (v == RTTY_VAR_SSTV || v == RTTY_VAR_WEFAX || v == RTTY_VAR_NAVTEX)
+                    ui_request_rtty_variant(RTTY_VAR_RTTY);   /* those have their own names */
+                else ui_request_base_mode_m(UI_MODE_RTTY);
             }
+            else if (!strcmp(scr, "sstv") && sstv_mode_enabled())     ui_request_rtty_variant(RTTY_VAR_SSTV);
+            else if (!strcmp(scr, "wefax") && wefax_mode_enabled())   ui_request_rtty_variant(RTTY_VAR_WEFAX);
+            else if (!strcmp(scr, "navtex") && navtex_mode_enabled()) ui_request_rtty_variant(RTTY_VAR_NAVTEX);
             else if (!strcmp(scr, "pan") || !strcmp(scr, "panadapter")) {
                 ui_request_base_mode_m(UI_MODE_PANADAPTER);
             }
@@ -4747,6 +4801,61 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, buf);
         cJSON_Delete(root);
+        return ESP_OK;
+    } else if (action && (!strcmp(action, "sstv") || !strcmp(action, "wefax") ||
+                          !strcmp(action, "navtex"))) {
+        /* F09-F11: {"action":"sstv"|"wefax"|"navtex",...} - net/web_pic.c.
+         * {"action":"sstv","on":true} puts the mode in the Tab5's drawer.
+         * ⛔ {"action":"sstv","send":"card","send_mode":1} KEYS THE RADIO. */
+        const char *send = cJSON_GetStringValue(cJSON_GetObjectItem(root, "send"));
+        if (!strcmp(action, "sstv") && send) {
+            if (!tx_subnet_cmd_ok(req, root, "SSTV TX")) return ESP_OK;
+            const cJSON *jm = cJSON_GetObjectItem(root, "send_mode");
+            char serr[96] = "";
+            esp_err_t se = sstv_tx_send(send, cJSON_IsNumber(jm) ? jm->valueint : -1, serr, sizeof serr);
+            cJSON_Delete(root);
+            cJSON *rj = cJSON_CreateObject();
+            cJSON_AddBoolToObject(rj, "ok", se == ESP_OK);
+            if (se != ESP_OK) cJSON_AddStringToObject(rj, "error", serr[0] ? serr : "not sent");
+            char *js = cJSON_PrintUnformatted(rj);
+            cJSON_Delete(rj);
+            httpd_resp_set_type(req, "application/json");
+            httpd_resp_sendstr(req, js ? js : "{\"ok\":false}");
+            cJSON_free(js);
+            return ESP_OK;
+        }
+        /* The stop is never interlocked. */
+        if (cJSON_IsTrue(cJSON_GetObjectItem(root, "stop"))) sstv_tx_stop();
+        const esp_err_t pe = web_pic_cmd(req, action, root);
+        cJSON_Delete(root);
+        return pe;
+    } else if (action && strcmp(action, "olivia") == 0) {
+        /* F08: {"action":"olivia","on":true} puts the MODE: OLIVIA button in
+         * the drawer (saved in NVS); without "on" it only reports. */
+        cJSON *j = cJSON_GetObjectItem(root, "on");
+        if (cJSON_IsBool(j)) {
+            olivia_mode_set_enabled(cJSON_IsTrue(j));
+            ESP_LOGI(TAG, "olivia: %s", cJSON_IsTrue(j) ? "on" : "off");
+        }
+        cJSON_Delete(root);
+        char body[64];
+        snprintf(body, sizeof(body), "{\"ok\":true,\"on\":%s}", olivia_mode_enabled() ? "true" : "false");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, body);
+        return ESP_OK;
+    } else if (action && strcmp(action, "psk31") == 0) {
+        /* F06: {"action":"psk31","on":true} puts the MODE: PSK31 button in the
+         * drawer (saved in NVS); without "on" it only reports. Receive only. */
+        cJSON *j = cJSON_GetObjectItem(root, "on");
+        if (cJSON_IsBool(j)) {
+            psk31_mode_set_enabled(cJSON_IsTrue(j));
+            ESP_LOGI(TAG, "psk31: %s", cJSON_IsTrue(j) ? "on" : "off");
+        }
+        cJSON_Delete(root);
+        char body[64];
+        snprintf(body, sizeof(body), "{\"ok\":true,\"on\":%s}", psk31_mode_enabled() ? "true" : "false");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, body);
         return ESP_OK;
     } else if (action && strcmp(action, "cw_enable") == 0) {
         /* The CW page's master switch. Same shape as wspr_enable above and
@@ -6913,6 +7022,12 @@ static esp_err_t config_post_handler(httpd_req_t *req)
     return err;
 }
 
+static const httpd_uri_t uri_pic = {
+    .uri = "/api/pic", .method = HTTP_GET, .handler = web_pic_get_handler,
+};
+static const httpd_uri_t uri_pic_upload = {
+    .uri = "/api/pic_upload", .method = HTTP_POST, .handler = web_pic_upload_handler,
+};
 static const httpd_uri_t uri_config_get = {
     .uri = "/api/config", .method = HTTP_GET, .handler = config_get_handler,
 };
@@ -10852,6 +10967,8 @@ esp_err_t webserver_start(void)
     reg(&uri_rnnoise_wasm);
     reg(&uri_config_get);
     reg(&uri_config_post);
+    reg(&uri_pic);
+    reg(&uri_pic_upload);
     reg(&uri_term_get);
     reg(&uri_term_post);
     reg(&uri_weblog);

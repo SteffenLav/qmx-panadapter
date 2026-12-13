@@ -217,6 +217,7 @@ char *config_io_export(size_t *out_len)
     APP("fd_section         = %s\n", c.fd_section);
     APP("activation_type    = %u\n", (unsigned)c.act_type);   // 0=none 1=POTA 2=SOTA
     APP("activation_ref     = %s\n", c.act_ref);
+    APP("activation_sig     = %s\n", c.act_sig);
 
     APP("wspr_dial_hz       = %lu\n", (unsigned long)c.wspr_dial_hz);
     APP("wspr_tx            = %s\n", yn(c.wspr_tx_en));
@@ -651,6 +652,7 @@ int config_io_import(char *text)
             /* type and ref are one call too, and a type with no ref is
                meaningless - buffered and applied together at the end. */
             else if (!strcasecmp(key, "activation_type"))  { act_type = (uint8_t)atoi(val); act_touched = true; }
+            else if (!strcasecmp(key, "activation_sig"))   { settings_set_activation_sig(val); }
             else if (!strcasecmp(key, "activation_ref"))   { snprintf(act_ref, sizeof act_ref, "%s", val); act_touched = true; }
             else if (!strcasecmp(key, "wspr_dial_hz"))      settings_set_wspr_dial_hz((uint32_t)strtoul(val, NULL, 10));
             else if (!strcasecmp(key, "wspr_tx"))           settings_set_wspr_tx_en(to_bool(val));
