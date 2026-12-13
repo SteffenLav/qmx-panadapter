@@ -14,14 +14,33 @@
 
 #define ROWS_MAX 60
 #define ROW_H    72
+#define ROW_PAD  12
+#define COLS_MAX 6
 
-#define FILTERS  (CAT_COUNT + 2)          // All, the categories, Cluster
+#define FILTERS  (CAT_COUNT + 2)          // All, the Activation buttons, Cluster
+#define PER_ROW  ((FILTERS + 2) / 3)
 
 static lv_obj_t *s_root, *s_title, *s_list, *s_empty, *s_btn_filter[FILTERS];
 static bool      s_places;
 static int       s_filter;               // 0 = all, 1..CAT_COUNT, then cluster
 static int       s_rows;
 static lv_timer_t *s_timer;              // runs only while a fetch is waited for
+
+/* One table drives the headings and the cells, so they cannot drift apart. */
+typedef struct { const char *name; int x, w; } col_t;
+static const col_t k_air_cols[] = {
+    {"Freq", 8, 150}, {"Mode", 180, 100}, {"Call", 290, 270},
+    {"Type", 580, 170}, {"Reference", 760, 270}, {"Age", 1040, 150} };
+static const col_t k_place_cols[] = {
+    {"Distance", 8, 170}, {"Type", 190, 120}, {"Reference", 320, 210},
+    {"Name", 540, 660} };
+enum { AIR_FREQ, AIR_MODE, AIR_CALL, AIR_TYPE, AIR_REF, AIR_AGE };
+enum { PL_DIST, PL_TYPE, PL_REF, PL_NAME };
+
+static lv_obj_t *s_btn_col[COLS_MAX];
+/* [0] on air, [1] places; kept between openings. Newest and nearest first. */
+static int       s_sort[2] = { AIR_AGE, PL_DIST };
+static bool      s_desc[2];
 
 static EXT_RAM_BSS_ATTR spot_t  s_spot[SPOTS_MAX];
 static EXT_RAM_BSS_ATTR air_t   s_air[AIR_MAX + SPOTS_MAX];
@@ -113,6 +132,34 @@ static void filter_cb(lv_event_t *e)
     fill();
 }
 
+static void sort_cb(lv_event_t *e)
+{
+    int c = (int)(intptr_t)lv_event_get_user_data(e);
+    if (s_sort[s_places] == c) s_desc[s_places] = !s_desc[s_places];
+    else { s_sort[s_places] = c; s_desc[s_places] = false; }
+    fill();
+}
+
+static void headings(void)
+{
+    const col_t *col = s_places ? k_place_cols : k_air_cols;
+    int n = s_places ? 4 : 6;
+    for (int i = 0; i < COLS_MAX; i++) {
+        lv_obj_t *b = s_btn_col[i];
+        if (i >= n) { lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN); continue; }
+        lv_obj_clear_flag(b, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_width(b, col[i].w);
+        /* list pad 4 + row pad, less the 8 the label sits in from the edge */
+        lv_obj_set_x(b, 4 + ROW_PAD + col[i].x - 8);
+        bool on = s_sort[s_places] == i;
+        lv_obj_set_style_bg_color(b, lv_color_hex(on ? UI_COLOR_PRIMARY : 0x333a42), 0);
+        char t[32];
+        snprintf(t, sizeof t, "%s%s%s", col[i].name, on ? " " : "",
+                 !on ? "" : s_desc[s_places] ? LV_SYMBOL_DOWN : LV_SYMBOL_UP);
+        lv_label_set_text(lv_obj_get_child(b, 0), t);
+    }
+}
+
 static lv_obj_t *button(lv_obj_t *parent, const char *text, int w, lv_align_t al,
                         int x, int y, lv_event_cb_t cb, void *ud)
 {
@@ -147,15 +194,31 @@ static void build(void)
     lv_obj_set_style_text_color(s_title, lv_color_hex(0xffffff), 0);
     lv_obj_align(s_title, LV_ALIGN_TOP_LEFT, 0, 0);
 
-    for (int i = 0; i < FILTERS; i++)
-        s_btn_filter[i] = button(s_root,
-                                 !i ? "All" : i <= CAT_COUNT ? places_cat_name[i - 1] : "Cluster",
-                                 130, LV_ALIGN_TOP_LEFT, i * 138, 52,
+    for (int i = 0; i < FILTERS; i++) {
+        char label[24] = "All";
+        if (i == FILTERS - 1) snprintf(label, sizeof label, "Cluster");
+        else if (i) snprintf(label, sizeof label, "%s%s%s", places_cat_name[i - 1],
+                             places_cat_word[i - 1][0] ? "\n" : "", places_cat_word[i - 1]);
+        s_btn_filter[i] = button(s_root, label, 148, LV_ALIGN_TOP_LEFT,
+                                 (i % PER_ROW) * 156, 42 + (i / PER_ROW) * 66,
                                  filter_cb, (void *)(intptr_t)i);
+        lv_obj_set_height(s_btn_filter[i], 62);
+        lv_obj_set_style_text_align(lv_obj_get_child(s_btn_filter[i], 0),
+                                    LV_TEXT_ALIGN_CENTER, 0);
+    }
+
+    for (int i = 0; i < COLS_MAX; i++) {
+        lv_obj_t *b = button(s_root, "", 100, LV_ALIGN_TOP_LEFT, 0, 242,
+                             sort_cb, (void *)(intptr_t)i);
+        lv_obj_set_height(b, 50);
+        lv_obj_set_style_pad_hor(b, 8, 0);
+        lv_obj_align(lv_obj_get_child(b, 0), LV_ALIGN_LEFT_MID, 0, 0);
+        s_btn_col[i] = b;
+    }
 
     s_list = lv_obj_create(s_root);
-    lv_obj_set_size(s_list, LV_PCT(100), 468);
-    lv_obj_align(s_list, LV_ALIGN_TOP_MID, 0, 132);
+    lv_obj_set_size(s_list, LV_PCT(100), 314);
+    lv_obj_align(s_list, LV_ALIGN_TOP_MID, 0, 298);
     lv_obj_set_style_bg_color(s_list, lv_color_hex(0x12161c), 0);
     lv_obj_set_style_border_width(s_list, 0, 0);
     lv_obj_set_style_pad_all(s_list, 4, 0);
@@ -190,6 +253,7 @@ static lv_obj_t *new_row(int i)
     lv_obj_set_size(r, LV_PCT(100), ROW_H);
     lv_obj_set_style_bg_color(r, lv_color_hex(0x252b33), 0);
     lv_obj_set_style_radius(r, 6, 0);
+    lv_obj_set_style_pad_hor(r, ROW_PAD, 0);
     lv_obj_add_event_cb(r, row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     return r;
 }
@@ -200,7 +264,38 @@ static int newest_first(const void *a, const void *b)
     return x < y ? 1 : x > y ? -1 : 0;
 }
 
+static int air_cmp(const void *a, const void *b)
+{
+    const air_t *x = a, *y = b;
+    int c = 0;
+    switch (s_sort[0]) {
+    case AIR_FREQ: c = (x->freq_hz > y->freq_hz) - (x->freq_hz < y->freq_hz); break;
+    case AIR_MODE: c = x->mode - y->mode; break;
+    case AIR_CALL: c = strcmp(x->call, y->call); break;
+    case AIR_TYPE: c = strcmp(x->sig, y->sig); break;
+    case AIR_REF:  c = strcmp(x->ref, y->ref); break;
+    default:       c = newest_first(a, b); break;       // youngest age first
+    }
+    if (!c) return newest_first(a, b);
+    return s_desc[0] ? -c : c;
+}
+
+static int place_cmp(const void *a, const void *b)
+{
+    const place_t *x = a, *y = b;
+    int near = (x->km > y->km) - (x->km < y->km), c = 0;
+    switch (s_sort[1]) {
+    case PL_TYPE: c = strcmp(x->sig, y->sig); break;
+    case PL_REF:  c = strcmp(x->ref, y->ref); break;
+    case PL_NAME: c = strcmp(x->name, y->name); break;
+    default:      c = near; break;
+    }
+    if (!c) return near;
+    return s_desc[1] ? -c : c;
+}
+
 // Programme spots from the fetch, plus the cluster spots the panadapter has.
+// The newest ROWS_MAX are picked first; a heading then orders those rows.
 static void fill_on_air(void)
 {
     static const char *const mode[] = { "", "CW", "SSB", "DIGI" };
@@ -222,38 +317,38 @@ static void fill_on_air(void)
         }
     }
     qsort(s_air, (size_t)n, sizeof *s_air, newest_first);
+    if (n > ROWS_MAX) n = ROWS_MAX;
+    memcpy(s_shown_air, s_air, (size_t)n * sizeof *s_air);
+    qsort(s_shown_air, (size_t)n, sizeof *s_shown_air, air_cmp);
     time_t now = time(NULL);
-    for (; s_rows < n && s_rows < ROWS_MAX; ) {
-        const air_t *a = &s_air[s_rows];
-        s_shown_air[s_rows] = *a;
+    while (s_rows < n) {
+        const air_t *a = &s_shown_air[s_rows];
         lv_obj_t *r = new_row(s_rows++);
-        char b[32];
-        snprintf(b, sizeof b, "%lu.%lu", (unsigned long)(a->freq_hz / 1000),
-                 (unsigned long)((a->freq_hz % 1000) / 100));
-        cell(r, 8, 150, b);
-        cell(r, 180, 90, a->mode <= SPOT_MODE_DIGI ? mode[a->mode] : "");
-        cell(r, 290, 260, a->call);
-        cell(r, 580, 160, a->sig);
-        cell(r, 760, 260, a->ref);
+        char t[6][32];
         long age = (long)(now - (time_t)a->time) / 60;
-        snprintf(b, sizeof b, "%ld min", age < 0 ? 0 : age);
-        cell(r, 1040, 140, b);
+        snprintf(t[0], sizeof t[0], "%lu.%lu", (unsigned long)(a->freq_hz / 1000),
+                 (unsigned long)((a->freq_hz % 1000) / 100));
+        snprintf(t[1], sizeof t[1], "%s", a->mode <= SPOT_MODE_DIGI ? mode[a->mode] : "");
+        snprintf(t[2], sizeof t[2], "%s", a->call);
+        snprintf(t[3], sizeof t[3], "%s", a->sig);
+        snprintf(t[4], sizeof t[4], "%s", a->ref);
+        snprintf(t[5], sizeof t[5], "%ld min", age < 0 ? 0 : age);
+        for (int c = 0; c < 6; c++) cell(r, k_air_cols[c].x, k_air_cols[c].w, t[c]);
     }
 }
 
 static void fill_places(char *grid, size_t grid_sz)
 {
     s_rows = places_get(s_shown_place, ROWS_MAX, s_filter - 1, grid, grid_sz);
+    qsort(s_shown_place, (size_t)s_rows, sizeof *s_shown_place, place_cmp);
     for (int i = 0; i < s_rows; i++) {
         const place_t *p = &s_shown_place[i];
         lv_obj_t *r = new_row(i);
         char b[24], name[64];
         snprintf(b, sizeof b, "%.0f km %s", p->km, places_compass(p->deg));
-        cell(r, 8, 170, b);
-        cell(r, 190, 120, p->sig);
-        cell(r, 320, 200, p->ref);
         places_fold(name, sizeof name, p->name);
-        cell(r, 540, 660, name);
+        const char *t[4] = { b, p->sig, p->ref, name };
+        for (int c = 0; c < 4; c++) cell(r, k_place_cols[c].x, k_place_cols[c].w, t[c]);
     }
 }
 
@@ -268,6 +363,7 @@ static void fill(void)
     }
     if (s_places) lv_obj_add_flag(s_btn_filter[FILTERS - 1], LV_OBJ_FLAG_HIDDEN);
     else lv_obj_clear_flag(s_btn_filter[FILTERS - 1], LV_OBJ_FLAG_HIDDEN);
+    headings();
     char grid[10] = "", title[40];
     if (s_places) fill_places(grid, sizeof grid);
     else fill_on_air();
@@ -275,6 +371,8 @@ static void fill(void)
     else snprintf(title, sizeof title, "%s", s_places ? "Places nearby" : "On air now");
     lv_label_set_text(s_title, title);
     if (s_rows) lv_label_set_text(s_empty, "");
+    else if (s_places && places_get(s_shown_place, 1, -1, NULL, 0))
+        lv_label_set_text(s_empty, "None of this type nearby.");
     else if (s_places) lv_label_set_text(s_empty, "No places yet. Press Update (needs internet).");
     else if (s_filter == FILTERS - 1 && !spots_any_source_enabled())
         lv_label_set_text(s_empty, "Turn on the cluster in Settings first.");
@@ -282,16 +380,19 @@ static void fill(void)
     lv_obj_move_foreground(s_empty);
 }
 
-static void show(bool places)
+static void show(bool places, int filter)
 {
     build();
     s_places = places;
-    s_filter = 0;
+    s_filter = filter >= 0 && filter <= CAT_COUNT ? filter : 0;
     lv_obj_clear_flag(s_root, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_root);
     if (!places && time(NULL) - (time_t)air_fetched_unix() > 60) fetch_now();
     fill();
 }
 
-void field_list_show_on_air(void) { show(false); }
-void field_list_show_places(void) { show(true); }
+void field_list_show_on_air(void) { show(false, 0); }
+void field_list_show_places(const char *sig)
+{
+    show(true, sig ? places_category(sig) + 1 : 0);
+}

@@ -3542,6 +3542,31 @@ static const struct {
     /* 8 = SETTINGS_ACT_OTHER: any other programme, its name kept in act_sig. */
     { "Other",  NULL,          "reference",
       "Any other programme - pick the place under Places nearby.", 0 },
+    /* 9.. : one per kind of place. No ADIF field of their own, so MY_SIG. */
+    { "LLOTA",  NULL,          "LLDK-0001",
+      "Lagos y Lagunas on the Air - lakes and lagoons.", 0 },
+    { "ARLHS",  NULL,          "DEN-001",
+      "Amateur Radio Lighthouse Society - lighthouses.", 0 },
+    { "BOTA",   NULL,          "reference",
+      "Beaches on the Air - beaches.", 0 },
+    { "MOTA",   NULL,          "X12345",
+      "Mills on the Air - windmills and watermills.", 0 },
+    { "Towers", NULL,          "DKR-0001",
+      "Towers on the Air - lookout and other towers.", 0 },
+    { "HOTA",   NULL,          "DK-H0001",
+      "History on the Air - historic sites.", 0 },
+    { "SIOTA",  NULL,          "VK-ABC1",
+      "Silos on the Air - grain silos.", 0 },
+    { "PARC",   NULL,          "DK-HO-0070",
+      "Protected Area Radio Community - protected areas.", 0 },
+    { "PPOTA",  NULL,          "reference",
+      "Pueblos y Parajes on the Air - towns and villages.", 0 },
+    { "BIWOTA", NULL,          "reference",
+      "British Inland Waterways on the Air - canals and rivers.", 0 },
+    { "Railways", NULL,        "reference",
+      "Railways on the Air - railways and stations.", 0 },
+    { "Toilets", NULL,         "reference",
+      "Toilets on the Air - public toilets.", 0 },
 };
 #define ACT_N ((uint8_t)(sizeof(k_act) / sizeof(k_act[0])))
 

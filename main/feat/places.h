@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "places_core.h"
 
-#define PLACES_PER_CAT 40                       // nearest ones of each category
+#define PLACES_PER_CAT 60                       // nearest ones of each category
 #define PLACES_MAX     (PLACES_PER_CAT * CAT_COUNT)
 #define AIR_MAX        200
 

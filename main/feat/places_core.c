@@ -5,17 +5,26 @@
 #define HALF_DEG 0.99
 
 const char *const places_cat_name[CAT_COUNT] = {
-    "Parks", "Summits", "Castles", "Water", "Lights", "Islands", "Other"
+    "POTA", "WWFF", "SOTA", "GMA", "IOTA", "LLOTA", "ARLHS", "WCA",
+    "WWBOTA", "BOTA", "MOTA", "Towers", "HOTA", "SIOTA", "PARC", "PPOTA", "BIWOTA", "Railways", "Toilets", "Other"
+};
+const char *const places_cat_word[CAT_COUNT] = {
+    "Parks", "Nature", "Summits", "Mountains", "Islands", "Lakes", "Lights", "Castles",
+    "Bunkers", "Beaches", "Mills", "", "History", "Silos", "Areas", "Towns", "Waterways", "", "", ""
 };
 
 static const char *const k_cat[CAT_COUNT] = {
-    [CAT_PARKS]   = "POTA,WWFF,PARC,KRMNPA,SANPCPA,WZP",
-    [CAT_SUMMITS] = "SOTA,GMA,HEMA,WOTA,WVA,VCAN,DVI",
-    [CAT_CASTLES] = "WCA,COTA,DCE,DFCF,DFH,HOTA",
-    [CAT_WATER]   = "LLOTA,WLA,BOTA,IWI,BIWOTA,UKCOTA",
-    [CAT_LIGHTS]  = "ARLHS,WLOTA,ILLW,WAIL,DFB,FEA,PFFP",
-    [CAT_ISLANDS] = "IOTA,DIA,CIA,DIB,DIE,DIEI,IOCA,IIA,PIP,USI,SPI,RRA",
-    [CAT_OTHER]   = "WWBOTA,MOTA,Towers,SIOTA,WAP,Toilets,WHOTA,Railways,ZLOTA,WAO",
+    [CAT_POTA]   = "POTA",   [CAT_WWFF]   = "WWFF",   [CAT_SOTA]  = "SOTA",
+    [CAT_GMA]    = "GMA",    [CAT_IOTA]   = "IOTA",   [CAT_LLOTA] = "LLOTA",
+    [CAT_ARLHS]  = "ARLHS",  [CAT_WCA]    = "WCA",    [CAT_WWBOTA] = "WWBOTA",
+    [CAT_BOTA]   = "BOTA",   [CAT_MOTA]   = "MOTA",   [CAT_TOWERS] = "Towers",
+    [CAT_HOTA]   = "HOTA",   [CAT_SIOTA]  = "SIOTA",  [CAT_PARC]  = "PARC",   [CAT_PPOTA] = "PPOTA",
+    [CAT_BIWOTA] = "BIWOTA", [CAT_RAILWAYS] = "Railways", [CAT_TOILETS] = "Toilets",
+    [CAT_OTHER]  = "KRMNPA,SANPCPA,WZP,HEMA,WOTA,WVA,VCAN,DVI,"
+                   "COTA,DCE,DFCF,DFH,WLA,IWI,BIWOTA,UKCOTA,"
+                   "WLOTA,ILLW,WAIL,DFB,FEA,PFFP,"
+                   "DIA,CIA,DIB,DIE,DIEI,IOCA,IIA,PIP,USI,SPI,RRA,"
+                   "WAP,WHOTA,ZLOTA,WAO,AGS,DME,DRES,DRI,WXM",
 };
 
 int places_category(const char *sig)

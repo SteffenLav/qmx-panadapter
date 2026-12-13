@@ -13,6 +13,7 @@
 //    rather than a counter we keep, so it survives a reboot and cannot drift
 //    out of step with what was actually written.
 
+#include "feat/places_core.h"
 #include "activation_modal.h"
 #include "ui_theme.h"
 #include "ui.h"
@@ -43,7 +44,7 @@ static const char *TAG = "activation";
  * the seven buttons 143 px, which holds the longest name in k_act[] at
  * montserrat_24 with room to spare. An eighth programme narrows them to
  * 125 px, still enough; a ninth needs this number raised again. */
-#define ACT_PANEL_W   1100
+#define ACT_PANEL_W   1240
 #define ACT_PANEL_PAD 24
 
 static lv_obj_t *s_modal   = NULL;
@@ -53,7 +54,7 @@ static lv_obj_t *s_keyboard = NULL;
 /* One button per programme in settings.c's k_act[], index 1..N-1. Index 0 is
  * "not activating" and has no button. Sized from the table rather than
  * written out, so adding a programme there adds its button here. */
-#define ACT_BTN_MAX 12
+#define ACT_BTN_MAX 24
 static lv_obj_t *s_btn_type[ACT_BTN_MAX];
 static lv_obj_t *s_lbl_count = NULL;
 static lv_obj_t *s_lbl_desc  = NULL;   /* what the chosen programme is */
@@ -268,7 +269,7 @@ static void go_btn_cb(lv_event_t *e)
  * planning - he has just picked a programme and is about to type a park.
  * "Which park is somebody already doing tonight" is the same thought. */
 static void on_air_btn_cb(lv_event_t *e) { (void)e; modal_close(); field_list_show_on_air(); }
-static void places_btn_cb(lv_event_t *e) { (void)e; modal_close(); field_list_show_places(); }
+static void places_btn_cb(lv_event_t *e) { (void)e; modal_close(); field_list_show_places(settings_activation_sig_name_for(s_sel_type)); }
 
 static void sched_btn_cb(lv_event_t *e)
 {
@@ -407,6 +408,18 @@ static void spot_box_build(void)
     ui_kbd_set_buttons(yes, no);
 }
 
+// Activation type of a programme's button; 0 if it has none.
+static uint8_t type_of(const char *sig)
+{
+    if (!strcmp(sig, "Other")) return SETTINGS_ACT_OTHER;
+    for (uint8_t t = 1; t < settings_activation_type_count(); t++) {
+        if (t == SETTINGS_ACT_OTHER) continue;
+        const char *n = settings_activation_sig_name_for(t);
+        if (n && !strcmp(n, sig)) return t;
+    }
+    return 0;
+}
+
 static void modal_build(void)
 {
     if (s_modal) return;
@@ -425,7 +438,7 @@ static void modal_build(void)
     lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
 
     s_panel = lv_obj_create(s_modal);
-    lv_obj_set_size(s_panel, ACT_PANEL_W, 420);
+    lv_obj_set_size(s_panel, ACT_PANEL_W, 588);
     lv_obj_align(s_panel, LV_ALIGN_TOP_MID, 0, 12);
     lv_obj_set_style_bg_color(s_panel, lv_color_hex(0x1c2128), 0);
     lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
@@ -441,31 +454,31 @@ static void modal_build(void)
     lv_obj_set_style_text_font(title, &lv_font_montserrat_32, 0);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 0);
 
-    /* ⭐ EVERY PROGRAMME IN THE TABLE, one row (operator, 2026-10-27: "our
-     * Activation window should have them all"). Seven at 180 px do not fit
-     * the old 880 px panel, so the panel is wider (ACT_PANEL_W) and the width
-     * is computed from the count. The reference field moves to its own line
-     * below. Adding an eighth programme narrows them all rather than
-     * overflowing. */
+    /* One button per kind of place, three rows of seven, in the same order as
+     * the filters of the two lists (places_cat_name[]). The label is the
+     * programme and, under it, what it covers. */
     {
-        const uint8_t n_types = settings_activation_type_count();   /* incl. index 0 */
-        const int     n_btn   = (n_types > 1) ? (n_types - 1) : 0;
-        const int     inner   = ACT_PANEL_W - 2 * ACT_PANEL_PAD;
-        const int     gap     = 8;
-        const int     bw      = n_btn ? (inner - gap * (n_btn - 1)) / n_btn : inner;
-        for (uint8_t t = 1; t < n_types && t < ACT_BTN_MAX; t++) {
-            const char *sig = settings_activation_sig_name_for(t);
-            if (!sig) continue;
-            s_btn_type[t] = make_btn(s_panel, sig, bw, 60, LV_ALIGN_TOP_LEFT,
-                                     (int)(t - 1) * (bw + gap), 52,
+        const int inner = ACT_PANEL_W - 2 * ACT_PANEL_PAD;
+        const int gap = 8, per_row = (CAT_COUNT + 2) / 3;
+        const int bw = (inner - gap * (per_row - 1)) / per_row;
+        for (int c = 0; c < CAT_COUNT; c++) {
+            uint8_t t = type_of(places_cat_name[c]);
+            if (!t || t >= ACT_BTN_MAX) continue;
+            char label[24];
+            snprintf(label, sizeof label, "%s%s%s", places_cat_name[c],
+                     places_cat_word[c][0] ? "\n" : "", places_cat_word[c]);
+            s_btn_type[t] = make_btn(s_panel, label, bw, 68, LV_ALIGN_TOP_LEFT,
+                                     (c % per_row) * (bw + gap), 52 + (c / per_row) * 76,
                                      type_btn_cb, (void *)(uintptr_t)t, NULL);
+            lv_obj_set_style_text_align(lv_obj_get_child(s_btn_type[t], 0),
+                                        LV_TEXT_ALIGN_CENTER, 0);
         }
     }
 
     s_ta_ref = lv_textarea_create(s_panel);
     lv_obj_set_size(s_ta_ref, 300, 60);
     /* Its own row now - the programme buttons take the full width above. */
-    lv_obj_align(s_ta_ref, LV_ALIGN_TOP_LEFT, 0, 128);
+    lv_obj_align(s_ta_ref, LV_ALIGN_TOP_LEFT, 0, 280);
     lv_textarea_set_one_line(s_ta_ref, true);
     lv_textarea_set_max_length(s_ta_ref, 15);
     /* Set from the chosen programme in refresh(); this is only what shows
@@ -483,8 +496,8 @@ static void modal_build(void)
             { "Places nearby",    places_btn_cb },     // F33
         };
         for (int i = 0; i < 3; i++) {
-            lv_obj_t *b = make_btn(s_panel, k[i].text, 236, 60,
-                                   LV_ALIGN_TOP_LEFT, 316 + i * 248, 128, k[i].cb, NULL, NULL);
+            lv_obj_t *b = make_btn(s_panel, k[i].text, 280, 60,
+                                   LV_ALIGN_TOP_LEFT, 316 + i * 292, 280, k[i].cb, NULL, NULL);
             lv_obj_set_style_bg_color(b, lv_color_hex(0x3a4149), 0);
             lv_obj_set_style_border_color(b, lv_color_hex(0x5a6169), 0);
         }
@@ -493,14 +506,14 @@ static void modal_build(void)
     s_lbl_desc = lv_label_create(s_panel);
     lv_label_set_long_mode(s_lbl_desc, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_lbl_desc, ACT_PANEL_W - 2 * ACT_PANEL_PAD);
-    lv_obj_align(s_lbl_desc, LV_ALIGN_TOP_LEFT, 0, 200);
+    lv_obj_align(s_lbl_desc, LV_ALIGN_TOP_LEFT, 0, 352);
     lv_obj_set_style_text_font(s_lbl_desc, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(s_lbl_desc, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
     lv_label_set_text(s_lbl_desc, "");
 
     s_lbl_count = lv_label_create(s_panel);
     lv_obj_set_style_text_font(s_lbl_count, &lv_font_montserrat_24, 0);
-    lv_obj_align(s_lbl_count, LV_ALIGN_TOP_LEFT, 0, 244);
+    lv_obj_align(s_lbl_count, LV_ALIGN_TOP_LEFT, 0, 396);
     lv_label_set_text(s_lbl_count, "");
 
     lv_obj_t *cancel_btn = make_btn(s_panel, "Close", 200, 72,
@@ -555,11 +568,8 @@ void activation_modal_prefill(const char *sig, const char *ref)
     activation_modal_show();
     // A running activation keeps its own reference on screen.
     if (activation_is_running()) { ui_toast("Stop the running activation first"); return; }
-    uint8_t found = 0;
-    for (uint8_t t = 1; t < SETTINGS_ACT_OTHER; t++) {
-        const char *n = settings_activation_sig_name_for(t);
-        if (n && !strcmp(n, sig)) found = t;
-    }
+    uint8_t found = type_of(sig);
+    if (found == SETTINGS_ACT_OTHER) found = 0;
     if (!found) { settings_set_activation_sig(sig); found = SETTINGS_ACT_OTHER; }
     s_sel_type = found;
     lv_textarea_set_text(s_ta_ref, ref);

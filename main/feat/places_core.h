@@ -3,11 +3,15 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-// Categories. A new programme is one word in k_cat[] in places_core.c; an
-// unknown one lands in CAT_OTHER, so nothing is ever dropped.
-enum { CAT_PARKS, CAT_SUMMITS, CAT_CASTLES, CAT_WATER, CAT_LIGHTS, CAT_ISLANDS,
+// Categories: one per Activation button, in the order the window shows them.
+// Every kind of place has one. A new programme is one word in the CAT_OTHER
+// list in places_core.c; an unknown one lands there too, so nothing is dropped.
+enum { CAT_POTA, CAT_WWFF, CAT_SOTA, CAT_GMA, CAT_IOTA, CAT_LLOTA, CAT_ARLHS,
+       CAT_WCA, CAT_WWBOTA, CAT_BOTA, CAT_MOTA, CAT_TOWERS, CAT_HOTA,
+       CAT_SIOTA, CAT_PARC, CAT_PPOTA, CAT_BIWOTA, CAT_RAILWAYS, CAT_TOILETS,
        CAT_OTHER, CAT_COUNT };
-extern const char *const places_cat_name[CAT_COUNT];
+extern const char *const places_cat_name[CAT_COUNT];    // programme
+extern const char *const places_cat_word[CAT_COUNT];    // kind of place, or ""
 int places_category(const char *sig);
 // Comma list of every named programme, for the spot feed's activity filter.
 void places_all_sigs(char *out, size_t sz);

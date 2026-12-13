@@ -22,9 +22,14 @@ int main(void)
     char f[64];
     places_fold(f, sizeof f, "Abk\xc3\xa6r S\xc3\xb8 \xc4\x8c!");
     CHECK(!strcmp(f, "Abkaer Soe ?!"));
-    CHECK(places_category("POTA") == CAT_PARKS);
-    CHECK(places_category("WCA") == CAT_CASTLES);
-    CHECK(places_category("LLOTA") == CAT_WATER);
+    CHECK(places_category("POTA") == CAT_POTA);
+    CHECK(places_category("WCA") == CAT_WCA);
+    CHECK(places_category("WWBOTA") == CAT_WWBOTA);
+    CHECK(places_category("BOTA") == CAT_BOTA);       // inside WWBOTA, not it
+    CHECK(places_category("LLOTA") == CAT_LLOTA);
+    CHECK(places_category("WLOTA") == CAT_OTHER);
+    CHECK(places_category("Toilets") == CAT_TOILETS);
+    CHECK(places_category("PPOTA") == CAT_PPOTA);
     CHECK(places_category("LOTA") == CAT_OTHER);      // part of a word is no match
     CHECK(places_category("NEWTHING") == CAT_OTHER);
     CHECK(places_category("") == CAT_OTHER);
