@@ -5,6 +5,7 @@
 
 #define PI_F 3.14159265f
 #define MASK (SSTV_RING - 1)
+#define FIRST_WIN_MS 10.0f
 
 const sstv_modedef_t sstv_modes[SSTV_NMODES] = {
     /*            name         VIS lines  scan     line     sync   sync at */
@@ -112,18 +113,38 @@ static void yuv_line(sstv_t *s, const uint8_t *y, const uint8_t *ry, const uint8
 
 /* Move the line start by the sync pulse found near its expected place: the
  * position where the mean over one sync length is lowest. */
-static void sync_line(sstv_t *s)
+static bool find_sync(const sstv_t *s, double expect, float win_ms, int *off)
 {
-    const sstv_modedef_t *m = &sstv_modes[s->mode];
-    const float len = samples(s, m->sync_ms), win = samples(s, 6.0f);
-    const double expect = s->start + samples(s, m->sync_at_ms);
+    const float len = samples(s, sstv_modes[s->mode].sync_ms), win = samples(s, win_ms);
     float best = 1e9f;
     int best_d = 0;
     for (int d = -(int)win; d <= (int)win; d++) {
         float f = mean_hz(s, expect + d, len);
         if (f < best) { best = f; best_d = d; }
     }
-    if (best - s->off_hz > 1350.0f) return;          // no pulse: hold the period
+    *off = best_d;
+    return best - s->off_hz <= 1350.0f;
+}
+
+/* The header gives the start of the picture only to a few ms (2..6 ms on the
+ * harness), and at 40 % a line the top of every picture came out slanted. So
+ * the first line takes the whole error before it is drawn. It is measured on
+ * the SECOND line's pulse: the first one can run into the header's stop bit,
+ * which is the same 1200 Hz. */
+static void sync_first(sstv_t *s)
+{
+    int d;
+    if (find_sync(s, s->start + s->period + samples(s, sstv_modes[s->mode].sync_at_ms),
+                  FIRST_WIN_MS, &d))
+        s->start += d;
+}
+
+static void sync_line(sstv_t *s)
+{
+    const sstv_modedef_t *m = &sstv_modes[s->mode];
+    int best_d;
+    if (!find_sync(s, s->start + samples(s, m->sync_at_ms), 6.0f, &best_d))
+        return;                                      // no pulse: hold the period
     s->start += 0.4 * best_d;
     s->period += 0.02 * best_d;
     const double nominal = samples(s, m->line_ms);
@@ -134,7 +155,8 @@ static void sync_line(sstv_t *s)
 static void decode_line(sstv_t *s, sstv_line_cb_t line_cb, void *user)
 {
     const sstv_modedef_t *m = &sstv_modes[s->mode];
-    sync_line(s);
+    if (s->line) sync_line(s);
+    else sync_first(s);
     const double t = s->start;
     const float sc = m->scan_ms;
 
@@ -225,7 +247,9 @@ void sstv_feed(sstv_t *s, const float *re, const float *im, int n,
 
         if (s->mode < 0) continue;
         // the whole line and the sync search margin must be in the ring
-        if ((double)s->n < s->start + s->period + samples(s, 8.0f)) continue;
+        float ahead = 8.0f;                  // line 0 also reads line 1's pulse
+        if (!s->line) ahead += FIRST_WIN_MS + sstv_modes[s->mode].sync_at_ms + sstv_modes[s->mode].sync_ms;
+        if ((double)s->n < s->start + s->period + samples(s, ahead)) continue;
         decode_line(s, line_cb, user);
         s->start += s->period;
         if (++s->line >= sstv_modes[s->mode].lines) {
