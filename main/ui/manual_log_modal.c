@@ -3,9 +3,10 @@
 // Structurally based on js8_text_modal.c (modal + textareas + the project's
 // on-screen keyboard), extended to three fields.
 //
-// ⭐ THREE FIELDS, AND NOT ONE MORE. Brian KB9WFS asked for exactly this and
-// he is right: "you only need the worked station call and RST. The rest is
-// there already." Date, time, frequency, band, mode, our callsign, our grid
+// ⭐ NOTHING THE DEVICE KNOWS IS ASKED FOR. Brian KB9WFS: "you only need the
+// worked station call and RST. The rest is there already." Name, QTH and
+// Remarks (T181, Gyula HA3HZ) are a second row the operator may leave empty;
+// they never block the Log button. Date, time, frequency, band, mode, our callsign, our grid
 // and the running activation all come from the device at the moment Log is
 // pressed. Anything the Tab5 already knows and asks for anyway is a chance to
 // log it wrong.
@@ -33,6 +34,7 @@
 #include "feat/olivia_mode.h"
 #include "activation_modal.h"
 #include "adif/adif_log.h"
+#include "log_free_text.h"
 #include "cat/cat.h"
 #include "net/spots.h"
 #include "storage/settings.h"
@@ -54,6 +56,9 @@ static lv_obj_t *s_panel    = NULL;
 static lv_obj_t *s_ta_call  = NULL;
 static lv_obj_t *s_ta_sent  = NULL;
 static lv_obj_t *s_ta_rcvd  = NULL;
+static lv_obj_t *s_ta_name  = NULL;   /* T181: the three are optional */
+static lv_obj_t *s_ta_qth   = NULL;
+static lv_obj_t *s_ta_rem   = NULL;
 static lv_obj_t *s_hdr_lbl  = NULL;   /* freq / mode / UTC, refreshed on show */
 static lv_obj_t *s_note_lbl = NULL;   /* what was just logged, or why not */
 static lv_obj_t *s_btn_log  = NULL;
@@ -227,6 +232,10 @@ static void log_cb(lv_event_t *e)
     const char *rcvd = lv_textarea_get_text(s_ta_rcvd);
 
     char om[24];
+    char name[ADIF_NAME_MAX], qth[ADIF_QTH_MAX], rem[ADIF_COMMENT_MAX];
+    log_free_text(name, sizeof name, lv_textarea_get_text(s_ta_name));
+    log_free_text(qth,  sizeof qth,  lv_textarea_get_text(s_ta_qth));
+    log_free_text(rem,  sizeof rem,  lv_textarea_get_text(s_ta_rem));
     adif_qso_t qso = {
         .their_call = call,
         .my_call    = cfg->my_callsign,
@@ -240,6 +249,9 @@ static void log_cb(lv_event_t *e)
          * the field rather than writing an empty one. */
         .rst_sent   = (sent && sent[0]) ? sent : NULL,
         .rst_rcvd   = (rcvd && rcvd[0]) ? rcvd : NULL,
+        .name       = name,
+        .qth        = qth,
+        .comment    = rem,
         .qso_time   = time(NULL),
     };
     /* OUR activation is NOT set here on purpose - adif_log_record() stamps it
@@ -274,6 +286,9 @@ static void log_cb(lv_event_t *e)
      * are the same report every time, and re-typing 599 for each contact is
      * the thing this window exists to avoid. */
     lv_textarea_set_text(s_ta_call, "");
+    lv_textarea_set_text(s_ta_name, "");   /* they belong to the station just logged */
+    lv_textarea_set_text(s_ta_qth, "");
+    lv_textarea_set_text(s_ta_rem, "");
     if (s_from_pick) { spots_clear_pick(); s_from_pick = false; }
     header_refresh();
     refresh_log_enabled();
@@ -346,8 +361,10 @@ static void modal_build(void)
     s_panel = lv_obj_create(s_modal);
     /* 300, was 340: the buttons sit right under the fields now (operator,
      * 2026-11-16: remove the dead space, centre the buttons). */
-    lv_obj_set_size(s_panel, 900, 300);
-    lv_obj_align(s_panel, LV_ALIGN_TOP_MID, 0, 70);
+    /* T181: 396 high for the second row. Top at 30 so the whole window stays
+     * above the keyboard (720 - 280 = 440). */
+    lv_obj_set_size(s_panel, 900, 396);
+    lv_obj_align(s_panel, LV_ALIGN_TOP_MID, 0, 30);
     lv_obj_set_style_bg_color(s_panel, lv_color_hex(UI_COLOR_SURFACE), 0);
     lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_panel, 10, 0);
@@ -378,12 +395,15 @@ static void modal_build(void)
     s_ta_sent = field_create("RST sent",  450, 50, 190, 8);
     s_ta_rcvd = field_create("RST rcvd",  670, 50, 190, 8);
     lv_textarea_set_placeholder_text(s_ta_call, "K1ABC");
+    s_ta_name = field_create("Name",    0,   146, 250, ADIF_NAME_MAX - 1);
+    s_ta_qth  = field_create("QTH",     266, 146, 250, ADIF_QTH_MAX - 1);
+    s_ta_rem  = field_create("Remarks", 532, 146, 328, ADIF_COMMENT_MAX - 1);
 
     s_note_lbl = lv_label_create(s_panel);
     lv_label_set_long_mode(s_note_lbl, LV_LABEL_LONG_DOT);
     lv_obj_set_width(s_note_lbl, 820);
     lv_obj_set_style_text_align(s_note_lbl, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(s_note_lbl, LV_ALIGN_TOP_MID, 0, 224);   /* under the buttons */
+    lv_obj_align(s_note_lbl, LV_ALIGN_TOP_MID, 0, 320);   /* under the buttons */
     lv_obj_set_style_text_font(s_note_lbl, &lv_font_montserrat_24, 0);
     lv_label_set_text(s_note_lbl, "");
 
@@ -395,7 +415,7 @@ static void modal_build(void)
     for (int i = 0; i < 2; i++) {
         lv_obj_t *b = lv_button_create(s_panel);
         lv_obj_set_size(b, 180, 64);
-        lv_obj_align(b, LV_ALIGN_TOP_MID, btns[i].dx, 150);   /* right under the fields (end at 138) */
+        lv_obj_align(b, LV_ALIGN_TOP_MID, btns[i].dx, 246);   /* right under the fields (end at 234) */
         lv_obj_set_style_bg_color(b, lv_color_hex(btns[i].col), 0);
         lv_obj_set_style_radius(b, 8, 0);
         lv_obj_set_style_border_width(b, 0, 0);
@@ -478,6 +498,9 @@ static void manual_log_modal_show_impl(void)
         measured_rst_rcvd(rcvd, sizeof(rcvd));
         lv_textarea_set_text(s_ta_rcvd, rcvd);
     }
+    lv_textarea_set_text(s_ta_name, "");
+    lv_textarea_set_text(s_ta_qth, "");
+    lv_textarea_set_text(s_ta_rem, "");
     note_set("", UI_COLOR_TEXT_SECONDARY);
     header_refresh();
     refresh_log_enabled();
