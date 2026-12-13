@@ -868,7 +868,7 @@ static void apply_variant(void)
 /* F10: WeFax draws its own panel over this page. */
 static void wefax_panel(bool shown)
 {
-    wefax_view_set(s_container, MID_W, MID_H, shown && s_var == RTTY_VAR_WEFAX);
+    wefax_view_set(s_container, MID_W, MID_H - BANDPLAN_H, shown && s_var == RTTY_VAR_WEFAX);
 }
 
 void rtty_screen_view_variant_changed(void)

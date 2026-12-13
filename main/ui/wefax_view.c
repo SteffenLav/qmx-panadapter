@@ -200,31 +200,53 @@ static void station_cb(lv_event_t *e)
         return;
     }
     for (int i = 0; i < wefax_nstations; i++) {
-        lv_obj_t *b = lv_obj_get_child(s_list, i);
+        lv_obj_t *b = lv_obj_get_child(s_list, i + 1);   // child 0: the header
         lv_obj_set_style_bg_color(b, lv_color_hex(i == wefax_mode_station() ? 0x235a37 : 0x262c34), 0);
     }
     lv_obj_clear_flag(s_list, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_list);
 }
 
+// Four columns, at these x positions in a row and in the header over them.
+static const int COL_X[] = { 16, 196, 436, 660 };
+
+static void list_row(lv_obj_t *parent, int y, const lv_font_t *f, uint32_t col,
+                     const char *const text[4])
+{
+    for (int c = 0; c < 4; c++) {
+        lv_obj_t *l = lv_label_create(parent);
+        lv_obj_set_style_text_font(l, f, 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
+        lv_label_set_text(l, text[c]);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, COL_X[c], y);
+    }
+}
+
 static void list_build(int w, int h)
 {
+    static const char *const HEAD[4] = { "Station", "kHz", "Transmitter", "Country" };
     s_list = box(s_root, PIC_X, 2, w - PIC_X - 8, h - 4, 0x10161e);
     lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(s_list, LV_OBJ_FLAG_SCROLLABLE);
-    int step = (h - 4 - 16) / wefax_nstations;
+    lv_obj_t *head = box(s_list, 8, 4, w - PIC_X - 24, 36, 0x10161e);
+    lv_obj_clear_flag(head, LV_OBJ_FLAG_SCROLLABLE);
+    list_row(head, 0, &lv_font_montserrat_24, 0x8090a0, HEAD);
+    int step = (h - 4 - 48) / wefax_nstations;
     if (step > 72) step = 72;
     for (int i = 0; i < wefax_nstations; i++) {
         const wefax_station_t *st = &wefax_stations[i];
-        lv_obj_t *b = lv_button_create(s_list);
-        lv_obj_set_pos(b, 8, 8 + i * step);
+        const bool dwd = st->name[0] == 'D';
+        lv_obj_t *b = lv_button_create(s_list);          // child i + 1: see station_cb
+        lv_obj_set_pos(b, 8, 44 + i * step);
         lv_obj_set_size(b, w - PIC_X - 24, step - 6);
-        lv_obj_t *l = lv_label_create(b);
-        lv_obj_set_style_text_font(l, &lv_font_montserrat_32, 0);
-        lv_label_set_text_fmt(l, "%s    %u.%u kHz    %s", st->name,
-                              (unsigned)(st->hz / 1000), (unsigned)(st->hz % 1000 / 100),
-                              st->name[0] == 'D' ? "Germany" : "United Kingdom");
-        lv_obj_align(l, LV_ALIGN_LEFT_MID, 8, 0);
+        lv_obj_set_style_pad_all(b, 0, 0);
+        char khz[16];
+        snprintf(khz, sizeof khz, "%u.%u", (unsigned)(st->hz / 1000),
+                 (unsigned)(st->hz % 1000 / 100));
+        const char *const row[4] = { dwd ? "DWD" : "GYA", khz,
+                                     dwd ? "Pinneberg" : "Northwood",
+                                     dwd ? "Germany" : "United Kingdom" };
+        list_row(b, 0, &lv_font_montserrat_32, 0xE8E8E8, row);
         lv_obj_add_event_cb(b, pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
 }
@@ -245,21 +267,21 @@ static bool build(lv_obj_t *parent, int w, int h)
     s_bar = box(s_root, 110, 126, 1, 20, 0x3cc85a);
     s_status = label(10, 160, &lv_font_montserrat_24, 0xE1E1E1, "Listening");
 
-    s_lbl_station = button(10, 198, 290, "", 0x1e3250, station_cb, 0);
-    button(10, 264, 140, "< Edge", 0x282c32, edge_cb, 8);
-    button(160, 264, 140, "Edge >", 0x282c32, edge_cb, -8);
+    s_lbl_station = button(10, 194, 290, "", 0x1e3250, station_cb, 0);
+    button(10, 258, 140, "< Edge", 0x282c32, edge_cb, 8);
+    button(160, 258, 140, "Edge >", 0x282c32, edge_cb, -8);
     // A tap is one fine step; holding repeats it.
     for (int i = 0; i < 2; i++) {
-        lv_obj_t *b = lv_obj_get_parent(button(10 + i * 150, 330, 140, i ? "Slant +" : "Slant -",
+        lv_obj_t *b = lv_obj_get_parent(button(10 + i * 150, 322, 140, i ? "Slant +" : "Slant -",
                                                0x282c32, NULL, 0));
         void *step = (void *)(intptr_t)(i ? 5 : -5);
         lv_obj_add_event_cb(b, slant_cb, LV_EVENT_SHORT_CLICKED, step);
         lv_obj_add_event_cb(b, slant_cb, LV_EVENT_LONG_PRESSED_REPEAT, step);
     }
-    button(10, 396, 290, "New picture", 0x235a37, new_cb, 0);
-    button(10, 462, 290, "Save to card", 0x235a37, save_cb, 0);
-    s_lbl_saved = button(10, 528, 290, "", 0x282c32, saved_cb, 0);
-    s_lbl_slant = label(10, 596, &lv_font_montserrat_20, 0x8090a0, "");
+    button(10, 386, 290, "New picture", 0x235a37, new_cb, 0);
+    button(10, 450, 290, "Save to card", 0x235a37, save_cb, 0);
+    s_lbl_saved = button(10, 514, 290, "", 0x282c32, saved_cb, 0);
+    s_lbl_slant = label(10, 578, &lv_font_montserrat_20, 0x8090a0, "");
 
     s_canvas = lv_canvas_create(s_root);
     lv_canvas_set_buffer(s_canvas, s_fb, WEFAX_W, s_h, LV_COLOR_FORMAT_RGB565);
