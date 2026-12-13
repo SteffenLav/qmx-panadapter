@@ -234,6 +234,8 @@ static lv_obj_t *s_btn_freq_hit = NULL;  // screen-level click target, see ft8_s
 static lv_obj_t *s_lbl_hop_line = NULL;  // 2nd line in s_btn_freq while band hopping
 static void preset_button_paint(uint32_t hz);   /* the one writer of s_btn_freq */
 static lv_obj_t *s_lbl_count    = NULL;
+static lv_obj_t *s_lbl_counts   = NULL;  // "Last: n  In list: n (90 s)" - always shown in FT8/FT4
+static int       s_list_count   = 0;     // rows the filters keep, set by rebuild_list()
 static lv_obj_t *s_bar_slot     = NULL;  // tiny countdown bar beside s_lbl_count
 
 // Mini live occupancy strip under the slot countdown: the same 50 Hz grid, the
@@ -1559,6 +1561,8 @@ static void rebuild_list(void)
         }
         keep[i] = true;
     }
+    s_list_count = 0;
+    for (int i = 0; i < n; i++) if (keep[i]) s_list_count++;
 
     /* The current band first, in the shared order. */
     bool cur[FT8_CALL_TABLE_SIZE];
@@ -2645,6 +2649,14 @@ static void t_clock_cb(lv_timer_t *t)
          * back-off earned by an unrelated failure. */
         s_respawn_tries = 0;
         s_respawn_next_ms = 0;
+    }
+
+    if (s_lbl_counts) {
+        char last[8] = "--";
+        const int lp = ft8_screen_get_last_period();
+        if (lp >= 0) snprintf(last, sizeof last, "%d", lp);
+        lv_label_set_text_fmt(s_lbl_counts, "Last: %s   In list: %d (%d s)",
+                              last, s_list_count, ft8_screen_max_age_sec());
     }
 
     if (s_lbl_count) {
@@ -5070,7 +5082,12 @@ static void js8_tabs_apply(void)
      *
      * The button moved to the TXCQ parity cell instead (see its creation), so
      * 393 is clear in JS8 too and the status line keeps its whole slot. */
-    if (s_lbl_tx) lv_obj_set_pos(s_lbl_tx, 0, 393);
+    /* In FT8/FT4 the two counts own the 393 line and the status sits below. */
+    if (s_lbl_tx) lv_obj_set_pos(s_lbl_tx, 0, js8 ? 393 : 421);
+    if (s_lbl_counts) {
+        if (js8) lv_obj_add_flag(s_lbl_counts, LV_OBJ_FLAG_HIDDEN);
+        else     lv_obj_clear_flag(s_lbl_counts, LV_OBJ_FLAG_HIDDEN);
+    }
 
     if (s_tabbar) {
         if (js8) lv_obj_clear_flag(s_tabbar, LV_OBJ_FLAG_HIDDEN);
@@ -5738,13 +5755,19 @@ void ft8_screen_view_init(lv_obj_t *parent)
     // TX state indicator - hidden while idle; amber/armed or red/active,
     // tap to cancel/abort. See t_clock_cb (1 Hz refresh: state, colour,
     // countdown text) and tx_indicator_tap_cb (the tap action itself).
+    s_lbl_counts = lv_label_create(s_left_pane);
+    lv_label_set_text(s_lbl_counts, "");
+    lv_obj_set_style_text_color(s_lbl_counts, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
+    lv_obj_set_style_text_font(s_lbl_counts, &lv_font_montserrat_18, 0);
+    lv_obj_set_pos(s_lbl_counts, 0, 395);
+
     s_lbl_tx = lv_label_create(s_left_pane);
     lv_label_set_text(s_lbl_tx, "");
     lv_obj_set_style_text_font(s_lbl_tx, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(s_lbl_tx, lv_color_hex(UI_COLOR_TEXT_MUTED), 0);
     lv_label_set_long_mode(s_lbl_tx, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_lbl_tx, 288);
-    lv_obj_set_pos(s_lbl_tx, 0, 393);   // the "Active: N" line paid for the mini strip above
+    lv_obj_set_pos(s_lbl_tx, 0, 421);   // below the two counts
                                         // ⛔ NOTHING MOVES THIS ANY MORE. The comment used
                                         // to say js8_tabs_apply() shifted it to 461 in JS8
                                         // for the Free text button; that was already stale

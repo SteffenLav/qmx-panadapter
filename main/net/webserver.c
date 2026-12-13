@@ -9555,6 +9555,9 @@ static esp_err_t decodes_handler(httpd_req_t *req)
     // So the browser can label the column MI or KM exactly as the Tab5 does.
     cJSON_AddBoolToObject(root, "miles", qs.distance_in_miles);
     cJSON_AddStringToObject(root, "working", pin);
+    /* Same two numbers' inputs as the Tab5: -1 = no period decoded yet. */
+    cJSON_AddNumberToObject(root, "last_period", ft8_screen_get_last_period());
+    cJSON_AddNumberToObject(root, "max_age", ft8_screen_max_age_sec());
     /* The band timing consensus, so the browser can show the SAME corrected DT
      * the Tab5 shows alongside the raw one.
      *

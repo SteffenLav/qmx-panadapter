@@ -585,8 +585,14 @@ bool ft8_screen_slot_is_current(int64_t slot_sec)
     return slot_sec >= s_valid_from_utc;
 }
 
+static volatile int s_last_period = -1;
+void ft8_screen_set_last_period(int n) { s_last_period = n; }
+int  ft8_screen_get_last_period(void)  { return s_last_period; }
+int  ft8_screen_max_age_sec(void)      { return row_stale_sec(); }
+
 void ft8_screen_clear(void)
 {
+    s_last_period = -1;
     /* ⛔ THE LIST REFILLED FROM THE OLD BAND (operator, 2026-11-22, seen on
      * bench1): 20 m -> 40 m, and 20 m stations stayed
      * until they aged out. The clear itself worked; decodes of the slot

@@ -7179,9 +7179,13 @@ async function pollDecodes() {
     /* Just "Decode list": the mode heading above the panel already says FT8 or
        FT4, and saying it twice on one screen is noise. */
     document.getElementById("dec-title").textContent = "Decode list";
-    document.getElementById("dec-count").textContent =
-      decState.rows.length ? decState.rows.length + " station" + (decState.rows.length === 1 ? "" : "s") + " heard"
-                  : "nothing heard yet";
+    /* Both numbers, always (Randy N4OPI / operator, 2026-12-13). JS8 has no
+       per-period count and keeps its own wording. */
+    const nList = decState.rows.length;
+    document.getElementById("dec-count").textContent = decState.mode === "JS8"
+      ? (nList ? nList + " station" + (nList === 1 ? "" : "s") + " heard" : "nothing heard yet")
+      : "Last period: " + (d.last_period >= 0 ? d.last_period : "--") +
+        " · In list: " + nList + (d.max_age ? " (" + d.max_age + " s)" : "");
     decRenderTable();
     /* The pileup: who is calling US. Click works exactly like a decode row. */
     const pu = d.pileup || [];
@@ -9596,7 +9600,7 @@ async function tick() {
       }
       {
         const rx = document.getElementById("dec-rx");
-        if (rx) rx.textContent = idleRx ? (s.ft8.text || "") : "";
+        if (rx) rx.textContent = (idleRx && s.ft8.text !== "RX: listening") ? (s.ft8.text || "") : "";
         /* visibility, not display (operator, 2026-09-05 - see the
            sticky-timeout click handler's own comment for the full story):
            the box's 7rem height must be reserved EVEN while idle, or hiding
