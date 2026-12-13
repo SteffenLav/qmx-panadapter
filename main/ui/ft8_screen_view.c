@@ -234,7 +234,7 @@ static lv_obj_t *s_btn_freq_hit = NULL;  // screen-level click target, see ft8_s
 static lv_obj_t *s_lbl_hop_line = NULL;  // 2nd line in s_btn_freq while band hopping
 static void preset_button_paint(uint32_t hz);   /* the one writer of s_btn_freq */
 static lv_obj_t *s_lbl_count    = NULL;
-static lv_obj_t *s_lbl_counts   = NULL;  // "Last: n  In list: n (90 s)" - always shown in FT8/FT4
+static lv_obj_t *s_lbl_counts   = NULL;  // "Last cycle: n  In list: n" - always shown in FT8/FT4
 static int       s_list_count   = 0;     // rows the filters keep, set by rebuild_list()
 static lv_obj_t *s_bar_slot     = NULL;  // tiny countdown bar beside s_lbl_count
 
@@ -2655,8 +2655,10 @@ static void t_clock_cb(lv_timer_t *t)
         char last[8] = "--";
         const int lp = ft8_screen_get_last_period();
         if (lp >= 0) snprintf(last, sizeof last, "%d", lp);
-        lv_label_set_text_fmt(s_lbl_counts, "Last: %s   In list: %d (%d s)",
-                              last, s_list_count, ft8_screen_max_age_sec());
+        /* No "(90 s)" here: the pane is 288 px and there is no room for a
+         * second line above the RR73 row. The web UI shows the age. */
+        lv_label_set_text_fmt(s_lbl_counts, "Last cycle: %s   In list: %d",
+                              last, s_list_count);
     }
 
     if (s_lbl_count) {

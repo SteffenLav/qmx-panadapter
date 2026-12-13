@@ -7184,7 +7184,7 @@ async function pollDecodes() {
     const nList = decState.rows.length;
     document.getElementById("dec-count").textContent = decState.mode === "JS8"
       ? (nList ? nList + " station" + (nList === 1 ? "" : "s") + " heard" : "nothing heard yet")
-      : "Last period: " + (d.last_period >= 0 ? d.last_period : "--") +
+      : "Last cycle: " + (d.last_period >= 0 ? d.last_period : "--") +
         " · In list: " + nList + (d.max_age ? " (" + d.max_age + " s)" : "");
     decRenderTable();
     /* The pileup: who is calling US. Click works exactly like a decode row. */
