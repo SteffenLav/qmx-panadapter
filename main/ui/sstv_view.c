@@ -76,7 +76,7 @@ static void labels(void)
     snprintf(x, sizeof x, "TX: %s, %d s", sstv_modes[TX_MODE[tm]].name, TX_SECS[tm]);
     if (strcmp(lv_label_get_text(s_lbl_txm), x)) lv_label_set_text(s_lbl_txm, x);
     if (sstv_tx_keyed()) snprintf(x, sizeof x, LV_SYMBOL_STOP "  Stop  (%d s)", sstv_tx_seconds());
-    else snprintf(x, sizeof x, "Send card");
+    else snprintf(x, sizeof x, "Send Picture");
     if (strcmp(lv_label_get_text(s_lbl_send), x)) {
         lv_label_set_text(s_lbl_send, x);
         lv_obj_set_style_bg_color(lv_obj_get_parent(s_lbl_send),
@@ -280,7 +280,7 @@ static bool build(lv_obj_t *parent, int w, int h)
     // Manual start sits apart from the automatic side, under its own heading.
     static const char *const MAN[3] = { "Robot 36", "Martin M1", "Scottie S1" };
     const int mx = PANE + (w - PANE - PIC_W) / 2 + PIC_W + 8, mw = w - mx - 12;
-    label(mx, 46, &lv_font_montserrat_24, 0xE1E1E1, "Missed the\nstart? Tap\nthe mode:");
+    label(mx, 46, &lv_font_montserrat_24, 0xE1E1E1, "Missed the\nstart? Tap\nhere:");
     for (int i = 0; i < 3; i++)
         button(mx, 140 + i * 76, mw, MAN[i], 0x282c32, manual_cb, TX_MODE[i]);
     s_timer = lv_timer_create(timer_cb, 500, NULL);
