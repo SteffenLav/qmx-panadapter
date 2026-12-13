@@ -18,6 +18,10 @@ extern const int wefax_nstations;
 int  wefax_mode_station(void);
 void wefax_mode_set_station(int i);
 
+// Line clock correction, ppm. A property of this radio's sample clock.
+int  wefax_mode_slant(void);
+void wefax_mode_set_slant(int ppm);
+
 // The subcarrier in USB: dial = assigned frequency - this.
 #define WEFAX_AUDIO_HZ 1900
 static inline uint32_t wefax_mode_dial_hz(void)

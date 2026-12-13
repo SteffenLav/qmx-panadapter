@@ -1,5 +1,6 @@
 // F10: see wefax_rx.h.
 #include "wefax_rx.h"
+#include "wefax_mode.h"
 #include <dirent.h>
 #include <math.h>
 #include <stdio.h>
@@ -22,7 +23,7 @@ static EXT_RAM_BSS_ATTR wefax_t s_w;
 static EXT_RAM_BSS_ATTR uint8_t s_pix[WEFAX_ROWS][WEFAX_W];
 static EXT_RAM_BSS_ATTR uint8_t s_half[WEFAX_W];
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-static volatile int s_rows, s_shift, s_ppm;
+static volatile int s_rows, s_shift;
 static volatile bool s_new, s_receiving, s_save;
 static volatile uint32_t s_gen;
 static volatile float s_level;
@@ -72,7 +73,7 @@ void wefax_rx_feed(const float *re, const float *im, int n, float fs_hz, float c
         s_have_half = false;
     }
     if (s_new) { s_new = false; s_rows = 0; s_have_half = false; s_gen++; }
-    s_w.step = (double)LPM / (60.0 * s_w.fs) * (1.0 + s_ppm * 1e-6);
+    s_w.step = (double)LPM / (60.0 * s_w.fs) * (1.0 + wefax_mode_slant() * 1e-6);
     int sh = 0;
     portENTER_CRITICAL(&s_mux);
     sh = s_shift;
@@ -93,25 +94,42 @@ void wefax_rx_feed(const float *re, const float *im, int n, float fs_hz, float c
 
 void wefax_rx_new(void) { s_new = true; s_receiving = false; s_save = false; }
 
-void wefax_rx_shift(int px)
+// Move one row's content left by px, wrapping.
+static void rotate_row(int y, int px)
 {
     static EXT_RAM_BSS_ATTR uint8_t tmp[WEFAX_W];
     px %= WEFAX_W;
     if (px < 0) px += WEFAX_W;
     if (!px) return;
-    for (int y = 0; y < s_rows; y++) {
-        memcpy(tmp, s_pix[y] + px, WEFAX_W - px);
-        memcpy(tmp + WEFAX_W - px, s_pix[y], px);
-        memcpy(s_pix[y], tmp, WEFAX_W);
-    }
+    memcpy(tmp, s_pix[y] + px, WEFAX_W - px);
+    memcpy(tmp + WEFAX_W - px, s_pix[y], px);
+    memcpy(s_pix[y], tmp, WEFAX_W);
+}
+
+void wefax_rx_shift(int px)
+{
+    px %= WEFAX_W;
+    if (px < 0) px += WEFAX_W;
+    if (!px) return;
+    for (int y = 0; y < s_rows; y++) rotate_row(y, px);
     portENTER_CRITICAL(&s_mux);
     s_shift += px;
     portEXIT_CRITICAL(&s_mux);
     s_gen++;
 }
 
-void wefax_rx_slant(int d) { s_ppm += d; }
-int  wefax_rx_slant_ppm(void) { return s_ppm; }
+void wefax_rx_slant(int d)
+{
+    int was = wefax_mode_slant();
+    wefax_mode_set_slant(was + d);
+    d = wefax_mode_slant() - was;
+    /* The newest row stays; a row of age n lines moves by what the new clock
+     * would have moved it. One row is two lines. */
+    const int rows = s_rows;
+    for (int y = 0; y < rows; y++)
+        rotate_row(y, (int)lround(d * 1e-6 * WEFAX_W * 2 * (rows - y)));
+    s_gen++;
+}
 int  wefax_rx_rows(void) { return s_rows; }
 uint32_t wefax_rx_gen(void) { return s_gen; }
 const uint8_t *wefax_rx_row(int y) { return y >= 0 && y < s_rows ? s_pix[y] : NULL; }

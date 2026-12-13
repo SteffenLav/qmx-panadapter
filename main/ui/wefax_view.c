@@ -84,7 +84,7 @@ static void labels(void)
     char b[48];
     snprintf(b, sizeof b, "Station: %s", wefax_stations[wefax_mode_station()].name);
     lv_label_set_text(s_lbl_station, b);
-    snprintf(b, sizeof b, "Slant %+d ppm", wefax_rx_slant_ppm());
+    snprintf(b, sizeof b, "Slant %+d ppm", wefax_mode_slant());
     lv_label_set_text(s_lbl_slant, b);
     lv_label_set_text(s_lbl_saved, s_browse >= 0 ? "Older" : "Saved pictures");
 }

@@ -15,7 +15,7 @@ const wefax_station_t wefax_stations[] = {
 };
 const int wefax_nstations = sizeof wefax_stations / sizeof wefax_stations[0];
 
-static int s_en = -1, s_sel, s_stn;    // s_en -1: not read yet
+static int s_en = -1, s_sel, s_stn, s_slant;    // s_en -1: not read yet
 
 static void store(const char *key, uint8_t v)
 {
@@ -37,6 +37,9 @@ static void load_all(void)
         nvs_get_u8(h, "en", &en);
         nvs_get_u8(h, "sel", &sel);
         nvs_get_u8(h, "stn", &stn);
+        int16_t sl = 0;
+        nvs_get_i16(h, "slant", &sl);
+        s_slant = sl;
         nvs_close(h);
     }
     s_sel = sel != 0;
@@ -71,4 +74,20 @@ void wefax_mode_set_station(int i)
     if (i < 0 || i >= wefax_nstations || i == s_stn) return;
     s_stn = i;
     store("stn", (uint8_t)i);
+}
+
+int wefax_mode_slant(void) { load_all(); return s_slant; }
+
+void wefax_mode_set_slant(int ppm)
+{
+    load_all();
+    if (ppm > 2000) ppm = 2000;
+    if (ppm < -2000) ppm = -2000;
+    if (ppm == s_slant) return;
+    s_slant = ppm;
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_i16(h, "slant", (int16_t)ppm);
+    nvs_commit(h);
+    nvs_close(h);
 }
