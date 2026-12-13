@@ -191,19 +191,22 @@ bool sstv_rx_save(char *name, size_t len)
 
 static int newest_first(const void *a, const void *b) { return strcmp((const char *)b, (const char *)a); }
 
-int sstv_rx_list(char names[][40], int max)
+static int list_dir(const char *dir, const char *prefix, char names[][40], int max)
 {
-    DIR *d = sd_archive_is_mounted() ? opendir(DIR_PATH) : NULL;
+    DIR *d = sd_archive_is_mounted() && max > 0 ? opendir(dir) : NULL;
     if (!d) return 0;
     int n = 0;
     struct dirent *e;
     while ((e = readdir(d)) != NULL) {
-        if (strlen(e->d_name) >= 40 || !strstr(e->d_name, ".bmp")) continue;
+        char full[40];
+        if (!strstr(e->d_name, ".bmp") ||
+            snprintf(full, sizeof full, "%s%.32s", prefix, e->d_name) >= (int)sizeof full ||
+            strlen(e->d_name) > 32) continue;
         if (n < max) {
-            strcpy(names[n++], e->d_name);
+            strcpy(names[n++], full);
         } else {                                   // keep the newest max
             qsort(names, n, 40, newest_first);
-            if (strcmp(e->d_name, names[n - 1]) > 0) strcpy(names[n - 1], e->d_name);
+            if (strcmp(full, names[n - 1]) > 0) strcpy(names[n - 1], full);
         }
     }
     closedir(d);
@@ -211,10 +214,61 @@ int sstv_rx_list(char names[][40], int max)
     return n;
 }
 
+int sstv_rx_list(char names[][40], int max) { return list_dir(DIR_PATH, "", names, max); }
+
+int sstv_rx_list_tx(char names[][40], int max)
+{
+    if (max < 1) return 0;
+    strcpy(names[0], "card");
+    int n = 1;
+    n += list_dir(DIR_PATH "/tx", "tx/", names + n, max - n);
+    n += list_dir(DIR_PATH, "", names + n, max - n);
+    return n;
+}
+
+bool sstv_rx_name_ok(const char *name)
+{
+    if (!name) return false;
+    if (!strcmp(name, "card")) return true;
+    if (!strncmp(name, "tx/", 3)) name += 3;
+    const size_t n = strlen(name);
+    if (n < 5 || n > 32 || strcmp(name + n - 4, ".bmp")) return false;
+    return strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") == n - 4;
+}
+
+void sstv_rx_path(const char *name, char *path, size_t len)
+{
+    snprintf(path, len, "%s/%s", DIR_PATH, name);
+}
+
+bool sstv_rx_store_tx(const uint8_t *b, size_t len, char *name, size_t name_len)
+{
+    if (!sd_archive_is_mounted() || len < 54 || b[0] != 'B' || b[1] != 'M' || b[28] != 24) return false;
+    const int32_t w = b[18] | b[19] << 8 | b[20] << 16 | (uint32_t)b[21] << 24;
+    const int32_t r = -(int32_t)(b[22] | b[23] << 8 | b[24] << 16 | (uint32_t)b[25] << 24);
+    if (w != SSTV_W || r < 1 || r > SSTV_H || len != 54 + (size_t)ROW_B * r) return false;
+    mkdir("/sdcard/qmx-panadapter", 0775);
+    mkdir(DIR_PATH, 0775);
+    mkdir(DIR_PATH "/tx", 0775);
+    time_t t = time(NULL);
+    struct tm tm;
+    gmtime_r(&t, &tm);
+    char base[40], path[96];
+    strftime(base, sizeof base, "tx/TX_%Y%m%d_%H%M%S.bmp", &tm);
+    sstv_rx_path(base, path, sizeof path);
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+    bool ok = fwrite(b, 1, len, f) == len;
+    ok = fclose(f) == 0 && ok;
+    if (!ok) { remove(path); return false; }
+    snprintf(name, name_len, "%s", base);
+    return true;
+}
+
 bool sstv_rx_load(const char *name, uint16_t *pix, int *rows)
 {
     char path[96];
-    snprintf(path, sizeof path, "%s/%s", DIR_PATH, name);
+    sstv_rx_path(name, path, sizeof path);
     FILE *f = fopen(path, "rb");
     if (!f) return false;
     uint8_t h[54], row[ROW_B];

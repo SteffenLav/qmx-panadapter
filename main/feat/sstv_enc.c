@@ -162,6 +162,12 @@ static void text(uint8_t *rgb, int lines, int y, int scale, uint32_t col, const 
     }
 }
 
+void sstv_card_stamp(uint8_t *rgb, int lines, const char *call)
+{
+    fill(rgb, lines, 0, lines - 20, SSTV_W, 20, 0x000000);
+    text(rgb, lines, lines - 17, 2, 0xFFFFFF, call);
+}
+
 void sstv_card_draw(uint8_t *rgb, int lines, const char *call, const char *grid)
 {
     static const uint32_t bars[8] = { 0xFFFFFF, 0xFFFF00, 0x00FFFF, 0x00FF00,

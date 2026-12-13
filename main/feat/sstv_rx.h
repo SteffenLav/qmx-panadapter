@@ -28,3 +28,10 @@ bool sstv_rx_take_save(void);            // true once: a picture ended, save it
 bool sstv_rx_save(char *name, size_t len);
 int  sstv_rx_list(char names[][40], int max);                  // newest first
 bool sstv_rx_load(const char *name, uint16_t *pix, int *rows); // SSTV_W * SSTV_H
+// Pictures that can be sent: "card", the uploads ("tx/..."), then the received.
+int  sstv_rx_list_tx(char names[][40], int max);
+// A name from a list above and nothing else (no other path gets through).
+bool sstv_rx_name_ok(const char *name);
+// Store an uploaded picture: a 320 x <=256 24-bit top-down BMP.
+bool sstv_rx_store_tx(const uint8_t *bmp, size_t len, char *name, size_t name_len);
+void sstv_rx_path(const char *name, char *path, size_t len);

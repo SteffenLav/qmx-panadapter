@@ -23,4 +23,6 @@ void sstv_enc_set_rate(sstv_enc_t *e, float rate);   // before the first fill
 int  sstv_enc_fill(sstv_enc_t *e, float *out, int n);
 
 // "CQ SSTV", the callsign and the locator on colour bars and a grey ramp.
+// A black strip along the bottom with the callsign, on a picture to be sent.
+void sstv_card_stamp(uint8_t *rgb, int lines, const char *call);
 void sstv_card_draw(uint8_t *rgb, int lines, const char *call, const char *grid);

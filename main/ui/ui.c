@@ -5546,6 +5546,8 @@ static void qmx_wait_start_breathing(lv_obj_t *lbl)
 // ui_request_base_mode(), consumed by qmx_wait_poll_cb() on the LVGL thread.
 // -1 = nothing pending. See ui_request_base_mode() for why it is deferred.
 static volatile int s_web_base_mode_req = -1;
+static volatile int s_web_variant_req = -1;
+static void web_variant_go(int variant);
 static void ui_set_base_mode(ui_mode_t next, bool animate);
 
 // Is any modal window on screen? Used to stand the QMX-wait prompt down: it
@@ -6036,6 +6038,11 @@ static void qmx_wait_poll_cb(lv_timer_t *t)
     // acted on here because ui_set_base_mode() spawns/tears down ft8_task and
     // moves LVGL widgets - both LVGL-thread work. Same deferral pattern as
     // ft8_screen_view_request_cq(). -1 means nothing pending.
+    if (s_web_variant_req >= 0) {
+        const int v = s_web_variant_req;
+        s_web_variant_req = -1;
+        web_variant_go(v);
+    }
     if (s_web_base_mode_req >= 0) {
         ui_mode_t want = (ui_mode_t)s_web_base_mode_req;
         s_web_base_mode_req = -1;
@@ -23285,6 +23292,17 @@ static void left_drawer_go(void *user)
          * so an unimplemented sub-mode cannot land here silently. */
         ft8_screen_view_request_preset(0, (ft8_op_mode_t)sub);
     }
+}
+
+// The browser's way through the same door the drawer uses.
+static void web_variant_go(int variant)
+{
+    left_drawer_go(LD_DEST(UI_MODE_RTTY, variant));
+}
+
+void ui_request_rtty_variant(int variant)
+{
+    s_web_variant_req = variant;
 }
 
 static void left_drawer_btn_cb(lv_event_t *e)

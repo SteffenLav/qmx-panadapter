@@ -523,7 +523,9 @@ void ui_rit_notify_retune(void);
 // and moves widgets, so it cannot run on the caller's task). Used by the web
 // UI's view buttons.
 void ui_request_base_mode(bool ft8);
-void ui_request_base_mode_m(ui_mode_t m);   // names any of the three pages
+void ui_request_base_mode_m(ui_mode_t m);
+// Any task: show the keyboard-mode page as this variant (rtty_variant_t).
+void ui_request_rtty_variant(int variant);   // names any of the three pages
 
 /* Re-raise the edge-swipe strips. ⛔ ANY PAGE THAT FOREGROUNDS ITS OWN
  * near-full-screen container must call this afterwards, or it buries the

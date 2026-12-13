@@ -8,11 +8,12 @@
 #include "esp_heap_caps.h"
 #include "feat/wefax_mode.h"
 #include "feat/wefax_rx.h"
+#include "pic_gallery.h"
 #include "ui.h"
 
 #define PANE    CW_PANE_W
 #define PIC_X   (PANE + 20)
-#define SAVED   32
+#define SAVED   PIC_GALLERY_MAX
 
 static lv_obj_t *s_root, *s_canvas, *s_status, *s_bar, *s_lbl_station, *s_lbl_saved, *s_lbl_slant;
 static lv_timer_t *s_timer;
@@ -21,6 +22,7 @@ static uint8_t *s_load;                 // a saved picture being shown
 static lv_obj_t *s_list;                 // the station list, over the picture
 static int s_h, s_drawn, s_browse = -1;
 static uint32_t s_gen, s_dial_before;
+static int s_w, s_h_root;
 static EXT_RAM_BSS_ATTR char s_names[SAVED][40];
 
 static void tune(uint32_t hz)
@@ -99,7 +101,7 @@ static void labels(void)
     lv_label_set_text(s_lbl_station, b);
     snprintf(b, sizeof b, "Slant %+d ppm", wefax_mode_slant());
     lv_label_set_text(s_lbl_slant, b);
-    lv_label_set_text(s_lbl_saved, s_browse >= 0 ? "Older" : "Saved pictures");
+    lv_label_set_text(s_lbl_saved, s_browse >= 0 ? "Back to receive" : "Saved pictures");
 }
 
 static void live(void)
@@ -137,23 +139,45 @@ static void slant_cb(lv_event_t *e)
 static void new_cb(lv_event_t *e) { (void)e; live(); wefax_rx_new(); labels(); }
 static void save_cb(lv_event_t *e) { (void)e; save_now(); }
 
-// Each press shows the next older picture; after the oldest, the live one.
+static void picked(int i)
+{
+    int rows = 0;
+    if (!s_load || !wefax_rx_load(s_names[i], s_load, &rows)) { ui_toast("Could not read it"); return; }
+    s_browse = i;
+    redraw();
+    for (int y = 0; y < rows; y++) draw_row(y, s_load + y * WEFAX_W);
+    lv_label_set_text(s_status, s_names[i] + 6);    // without "WEFAX_"
+    labels();
+}
+
+// The whole chart fitted into one thumbnail.
+static bool thumb(const char *name, uint16_t *buf)
+{
+    int rows = 0;
+    if (!s_load || !wefax_rx_load(name, s_load, &rows)) return false;
+    const int high = PIC_THUMB_W * WEFAX_ROWS / WEFAX_W;     // a full chart
+    for (int y = 0; y < high && y < PIC_THUMB_H; y++) {
+        const int sy = y * WEFAX_W / PIC_THUMB_W;
+        if (sy >= rows) break;
+        const uint8_t *g = s_load + sy * WEFAX_W;
+        for (int x = 0; x < PIC_THUMB_W; x++) {
+            const unsigned v = g[x * WEFAX_W / PIC_THUMB_W];
+            buf[y * PIC_THUMB_W + x] = (uint16_t)(((v >> 3) << 11) | ((v >> 2) << 5) | (v >> 3));
+        }
+    }
+    return true;
+}
+
+static void closed(void) { live(); labels(); }
+
 static void saved_cb(lv_event_t *e)
 {
     (void)e;
-    int n = wefax_rx_list(s_names, SAVED);
+    if (s_browse >= 0) { live(); labels(); return; }
+    const int n = wefax_rx_list(s_names, SAVED);
+    if (!n) { ui_toast("No saved pictures"); return; }
     if (!s_load) s_load = heap_caps_malloc(WEFAX_W * WEFAX_ROWS, MALLOC_CAP_SPIRAM);
-    int rows = 0;
-    if (s_browse + 1 >= n || !s_load || !wefax_rx_load(s_names[s_browse + 1], s_load, &rows)) {
-        if (s_browse < 0) ui_toast("No saved pictures");
-        live();
-    } else {
-        s_browse++;
-        redraw();
-        for (int y = 0; y < rows; y++) draw_row(y, s_load + y * WEFAX_W);
-        lv_label_set_text(s_status, s_names[s_browse] + 6);    // without "WEFAX_"
-    }
-    labels();
+    pic_gallery_open(s_root, s_w, s_h_root, "Saved pictures", s_names, n, thumb, picked, closed);
 }
 
 static lv_obj_t *button(int x, int y, int w, const char *text, uint32_t col, lv_event_cb_t cb, int ud)
@@ -256,6 +280,8 @@ static bool build(lv_obj_t *parent, int w, int h)
     s_h = h - 4 < WEFAX_ROWS ? h - 4 : WEFAX_ROWS;
     s_fb = heap_caps_calloc((size_t)WEFAX_W * s_h, 2, MALLOC_CAP_SPIRAM);
     if (!s_fb) return false;
+    s_w = w;
+    s_h_root = h;
 
     s_root = box(parent, 0, 0, w, h, 0x0a0e12);
     lv_obj_add_flag(s_root, LV_OBJ_FLAG_CLICKABLE);      // eats taps: no tune underneath
@@ -307,6 +333,7 @@ void wefax_view_set(lv_obj_t *parent, int w, int h, bool on)
     } else {
         lv_obj_add_flag(s_root, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
+        pic_gallery_close();
         lv_timer_pause(s_timer);
         tune(s_dial_before);
     }

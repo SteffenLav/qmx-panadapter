@@ -25,6 +25,8 @@ idf_component_register(
         "feat/sstv_enc.c"
         "feat/sstv_tx.c"
         "ui/sstv_view.c"
+        "ui/pic_gallery.c"
+        "net/web_pic.c"
         "ui/navtex_view.c"
         "rtty_tx.c"
         "rtty_tx_core.c"
