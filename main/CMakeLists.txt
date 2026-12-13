@@ -167,6 +167,8 @@ idf_component_register(
         "ft8_pileup.c"
         "ft8_greylist.c"
         "net/pskreporter.c"
+        "feat/wsjtx_msg.c"
+        "feat/wsjtx_udp.c"
         "net/wsprnet.c"
         "feat/spot_match.c"
         "feat/spot_alert.c"
@@ -245,6 +247,7 @@ idf_component_register(
         "unit_gps"
         "adif"
         "keyboard"
+        "feat"
     REQUIRES
         esp_lcd
         esp_timer
