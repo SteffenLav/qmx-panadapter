@@ -16,6 +16,9 @@
 #define PIC_H   (2 * SSTV_H)
 #define SAVED   32
 #define LIST_W  320
+#define PANE_END 300             // right edge of the left panel's buttons
+#define MAN_W   140              // the manual-start column, at the right edge
+#define MAN_X(w) ((w) - MAN_W - 12)
 
 // The modes offered for transmit, in the order of sstv_mode_tx().
 static const int TX_MODE[3] = { SSTV_R36, SSTV_M1, SSTV_S1 };
@@ -275,11 +278,12 @@ static bool build(lv_obj_t *parent, int w, int h)
 
     s_canvas = lv_canvas_create(s_root);
     lv_canvas_set_buffer(s_canvas, s_fb, PIC_W, PIC_H, LV_COLOR_FORMAT_RGB565);
-    lv_obj_set_pos(s_canvas, PANE + (w - PANE - PIC_W) / 2, (h - PIC_H) / 2);
+    // Centred between the panel's buttons (they end at PANE_END) and MAN_X.
+    lv_obj_set_pos(s_canvas, (PANE_END + MAN_X(w) - PIC_W) / 2, (h - PIC_H) / 2);
     list_build(w, h);
     // Manual start sits apart from the automatic side, under its own heading.
     static const char *const MAN[3] = { "Robot 36", "Martin M1", "Scottie S1" };
-    const int mx = PANE + (w - PANE - PIC_W) / 2 + PIC_W + 8, mw = w - mx - 12;
+    const int mx = MAN_X(w), mw = MAN_W;
     label(mx, 46, &lv_font_montserrat_24, 0xE1E1E1, "Missed the\nstart? Tap\nhere:");
     for (int i = 0; i < 3; i++)
         button(mx, 140 + i * 76, mw, MAN[i], 0x282c32, manual_cb, TX_MODE[i]);

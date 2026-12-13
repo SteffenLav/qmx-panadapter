@@ -53,7 +53,8 @@ typedef struct {
     int      hunt;                // mode asked for by hand, -1: none
     uint32_t hunt_at;             // next search for its sync pulses
     bool     manual;              // this picture started without a header
-    int      missed;              // lines in a row without a sync pulse
+    int      missed;              // score of lines without a sync pulse
+    int      keep;                // manual: lines up to where the pulses held
     // a header matches over some milliseconds: the best fit of them counts
     int      vis_mode;            // -1: none pending
     float    vis_err, vis_off;

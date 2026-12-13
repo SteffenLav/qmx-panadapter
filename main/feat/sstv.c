@@ -206,6 +206,7 @@ static bool hunt(sstv_t *s)
     s->hunt = -1;
     s->manual = true;
     s->missed = 0;
+    s->keep = 0;
     s->line = 0;
     s->off_hz = off;
     s->period = per;
@@ -222,6 +223,7 @@ static void sync_line(sstv_t *s)
      * them anywhere in the window. A real one is where it is expected. */
     if (found && abs(best_d) <= (int)samples(s, 1.5f)) s->missed -= s->missed > 3 ? 3 : s->missed;
     else s->missed++;
+    if (!s->missed) s->keep = s->line + 1;           // what follows may be noise
     if (!found) return;                              // no pulse: hold the period
     s->start += 0.4 * best_d;
     s->period += 0.02 * best_d;

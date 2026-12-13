@@ -145,6 +145,9 @@ static void run_manual(int mode, double nsd)
     CHECK(done);
     CHECK(got_lines > 150);
     CHECK(best < (nsd > 0.05 ? 45 : 14));
+    // the kept lines end where the sender did
+    printf("           kept %d of %d sent\n", s.keep, m->lines - at);
+    CHECK(s.keep >= m->lines - at - 6 && s.keep <= m->lines - at + 2);
 }
 
 // Mean absolute error over the inside of the colour blocks.

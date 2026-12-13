@@ -55,7 +55,14 @@ static void on_event(int mode, void *u)
         s_log_head = true;
     } else {
         s_receiving = false;
-        s_save = true;
+        // A manual picture ends some 25 lines after the sender does: drop them.
+        const int keep = s_s.keep & ~1;              // Robot 36 works in pairs
+        if (s_s.manual && keep < s_rows) {
+            s_rows = keep;
+            memset(s_pix[keep], 0, (size_t)(SSTV_H - keep) * sizeof s_pix[0]);
+            s_gen++;                                 // the screen redraws
+        }
+        s_save = s_rows > 0;
         s_log_done = true;
     }
 }
