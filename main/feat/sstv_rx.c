@@ -128,7 +128,8 @@ void sstv_rx_manual(int mode) { s_want = mode; }
 
 const char *sstv_rx_hunting(void)
 {
-    const int h = s_want >= 0 ? s_want : s_s.hunt;
+    // Before the first audio the decoder is not set up: all zero, and 0 is a mode.
+    const int h = s_want >= 0 ? s_want : s_s.fs > 0 ? s_s.hunt : -1;
     return h >= 0 && h < SSTV_NMODES && !s_receiving ? sstv_modes[h].name : NULL;
 }
 int  sstv_rx_rows(void) { return s_rows; }
