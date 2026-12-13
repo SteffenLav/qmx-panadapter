@@ -714,7 +714,7 @@ static void tx_refresh(bool keyed)
     }
     lv_obj_set_style_bg_color(s_btn_stop, lv_color_hex(keyed ? STOP_KEYED : STOP_IDLE), 0);
     lv_obj_set_style_text_color(s_lbl_stop, lv_color_hex(keyed ? 0xFFFFFF : STOP_IDLE_TXT), 0);
-    if (s_call[0]) {
+    if (s_call[0] && s_var != RTTY_VAR_NAVTEX) {
         lv_label_set_text(s_lbl_call, s_call);
         lv_obj_clear_flag(s_lbl_call, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(s_lbl_to, LV_OBJ_FLAG_HIDDEN);
@@ -815,7 +815,7 @@ static void apply_variant(void)
                                : nav ? "MODE: NAVTEX" : "MODE: RTTY");
     /* At 48 pt "MODE: PSK31" is 326 px and "MODE: OLIVIA" 350 px, in a 320 px
      * pane: tighten, not shrink. */
-    lv_obj_set_style_text_letter_space(s_title, ol || nav ? -3 : psk ? -1 : 0, 0);
+    lv_obj_set_style_text_letter_space(s_title, ol ? -3 : psk ? -1 : 0, 0);
     lv_obj_set_x(s_title, one ? 2 : 14);
 
     /* Box children in build order: M label, track, bar; S label, track, bar;
@@ -823,20 +823,22 @@ static void apply_variant(void)
      * no level measurement and shows the copy bar alone. */
     lv_obj_t *c[10];
     for (int i = 0; i < 10; i++) c[i] = lv_obj_get_child(s_box, i);
+    /* F09: "MODE: NAVTEX" does not fit at 48 pt. The WeFax size. */
+    lv_obj_set_style_text_font(s_title, nav ? &lv_font_montserrat_32 : &lv_font_montserrat_48, 0);
     const int bx = one ? 68 : 50;
     s_bar_w = one ? BAR_W - 14 : BAR_W;
     lv_label_set_text(c[0], psk ? "Sig" : "M");
     lv_obj_set_pos(c[0], psk ? 6 : 8, psk ? 16 : 4);
     lv_obj_set_pos(c[1], bx, psk ? 22 : 10); lv_obj_set_width(c[1], s_bar_w);
     lv_obj_set_pos(c[2], bx, psk ? 22 : 10);
-    for (int i = 0; i < 3; i++) set_hidden(c[i], ol);
+    for (int i = 0; i < 3; i++) set_hidden(c[i], ol || nav);
     for (int i = 3; i < 6; i++) set_hidden(c[i], one);
-    const int cy = psk ? 56 : ol ? 36 : 68;      /* the Copy / Sig row */
+    const int cy = psk ? 56 : ol || nav ? 36 : 68;      /* the Copy / Sig row */
     lv_label_set_text(c[6], one ? "Copy" : "Sig");
     lv_obj_set_pos(c[6], one ? 6 : 4, cy);
     lv_obj_set_pos(c[7], bx, cy + 6); lv_obj_set_width(c[7], s_bar_w);
     lv_obj_set_pos(c[8], bx, cy + 6);
-    lv_obj_set_pos(c[9], bx + (int)((psk ? 0.45f : ol ? 0.2f : 0.48f) * s_bar_w) - 1, cy + 2);
+    lv_obj_set_pos(c[9], bx + (int)((psk ? 0.45f : ol || nav ? 0.2f : 0.48f) * s_bar_w) - 1, cy + 2);
 
     set_hidden(s_btn_speed, psk || nav); /* Olivia: tones/bandwidth */
     set_hidden(s_btn_rev, one);
@@ -846,7 +848,13 @@ static void apply_variant(void)
     lv_obj_set_pos(s_btn_sq, ol ? 10 : psk ? 165 : 10, one ? 236 : 302);
     lv_obj_set_pos(s_btn_clear, ol ? 165 : psk ? 10 : 165, ol ? 236 : 302);
 
+    /* F09: receive only - nothing that transmits or names a station. */
     set_hidden(s_lbl_tx, nav);
+    set_hidden(s_tx_line, nav);
+    set_hidden(s_btn_stop, nav);
+    for (int i = 0; i < 5; i++) set_hidden(s_tx_btn[i], nav);
+    set_hidden(s_lbl_afc, nav);
+    if (nav) lv_obj_set_pos(s_btn_clear, 10, 236);
     s_shown_oliv = -1;
     s_tx_style = -1;
 }
@@ -977,6 +985,8 @@ static void timer_cb(lv_timer_t *t)
         snprintf(s, sizeof s, "%s", s_err_shown);
     } else if (st.fs_hz <= 0) {
         snprintf(s, sizeof s, "Waiting for audio");
+    } else if (s_var == RTTY_VAR_NAVTEX) {
+        snprintf(s, sizeof s, "%s 4209.5 kHz", st.present ? "Decoding" : "Listening");
     } else {
         snprintf(s, sizeof s, "%s at %d Hz", st.present ? "Decoding" : "Listening",
                  st.cfg.offset_hz + (int)st.afc_hz);
@@ -1007,6 +1017,7 @@ void rtty_screen_view_tap_hz(uint32_t tapped_hz)
         ui_toast("Not a valid frequency");
         return;
     }
+    if (s_var == RTTY_VAR_NAVTEX) return;        /* F09: one fixed frequency */
     uint32_t dial = cat_get_frequency();
     if (tapped_hz > RTTY_TAP_AUDIO_HZ) {
         uint32_t want = cat_quantise_dial_hz(tapped_hz - RTTY_TAP_AUDIO_HZ);
