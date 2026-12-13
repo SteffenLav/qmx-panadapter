@@ -904,7 +904,7 @@ static void timer_cb(lv_timer_t *t)
     if (!s_shown) return;
     /* The web toggle can switch a variant off under the page. */
     if (rtty_variant() != s_var) rtty_screen_view_variant_changed();
-    if (s_var == RTTY_VAR_WEFAX || s_var == RTTY_VAR_SSTV) return;
+    if (s_var == RTTY_VAR_WEFAX || s_var == RTTY_VAR_SSTV) { rtty_rx_service(); return; }   /* their queued logs */
 
     /* The station being worked, changed on the web page: take it, and drop
      * the box (its row/column are only known for a tap here). */
