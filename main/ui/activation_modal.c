@@ -19,6 +19,7 @@
 #include "storage/settings.h"
 #include "adif/adif_log.h"
 #include "sched_modal.h"          // the Scheduled events button, below
+#include "field_list_view.h"
 #include "feat/self_spot.h"
 #include "feat/self_spot_msg.h"
 #include "feat/olivia_mode.h"
@@ -104,6 +105,9 @@ static void refresh(void)
 {
     for (uint8_t t = 1; t < settings_activation_type_count() && t < ACT_BTN_MAX; t++)
         if (s_btn_type[t]) style_type_btn(s_btn_type[t], s_sel_type == t);
+    if (s_btn_type[SETTINGS_ACT_OTHER])          // shows the chosen programme
+        lv_label_set_text(lv_obj_get_child(s_btn_type[SETTINGS_ACT_OTHER], 0),
+                          settings_activation_sig_name_for(SETTINGS_ACT_OTHER));
     /* The placeholder is the chosen programme's own reference format. A
      * single example covering seven schemes would be an example of none of
      * them, and the format is the part an operator gets wrong. */
@@ -241,6 +245,11 @@ static void go_btn_cb(lv_event_t *e)
         ui_toast("Enter the park or summit reference first");
         return;
     }
+    if (s_sel_type == SETTINGS_ACT_OTHER &&
+        !strcmp(settings_activation_sig_name_for(SETTINGS_ACT_OTHER), "Other")) {
+        ui_toast("Pick the place under Places nearby");
+        return;
+    }
     settings_set_activation(s_sel_type, ref);
     if (!activation_is_running()) {          // rejected (empty after trimming)
         ui_toast("That reference is not usable");
@@ -258,6 +267,9 @@ static void go_btn_cb(lv_event_t *e)
 /* ⭐ NEXT TO THE REFERENCE FIELD, because this is where the operator is when
  * planning - he has just picked a programme and is about to type a park.
  * "Which park is somebody already doing tonight" is the same thought. */
+static void on_air_btn_cb(lv_event_t *e) { (void)e; modal_close(); field_list_show_on_air(); }
+static void places_btn_cb(lv_event_t *e) { (void)e; modal_close(); field_list_show_places(); }
+
 static void sched_btn_cb(lv_event_t *e)
 {
     (void)e;
@@ -451,7 +463,7 @@ static void modal_build(void)
     }
 
     s_ta_ref = lv_textarea_create(s_panel);
-    lv_obj_set_size(s_ta_ref, 420, 60);
+    lv_obj_set_size(s_ta_ref, 300, 60);
     /* Its own row now - the programme buttons take the full width above. */
     lv_obj_align(s_ta_ref, LV_ALIGN_TOP_LEFT, 0, 128);
     lv_textarea_set_one_line(s_ta_ref, true);
@@ -465,10 +477,17 @@ static void modal_build(void)
     lv_obj_add_event_cb(s_ta_ref, ta_focused_cb, LV_EVENT_CLICKED, NULL);  /* see ui_osk_show() */
 
     {
-        lv_obj_t *b = make_btn(s_panel, "Scheduled events", 300, 60,
-                               LV_ALIGN_TOP_LEFT, 440, 128, sched_btn_cb, NULL, NULL);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x3a4149), 0);
-        lv_obj_set_style_border_color(b, lv_color_hex(0x5a6169), 0);
+        static const struct { const char *text; lv_event_cb_t cb; } k[] = {
+            { "Scheduled events", sched_btn_cb },
+            { "On air now",       on_air_btn_cb },     // F32
+            { "Places nearby",    places_btn_cb },     // F33
+        };
+        for (int i = 0; i < 3; i++) {
+            lv_obj_t *b = make_btn(s_panel, k[i].text, 236, 60,
+                                   LV_ALIGN_TOP_LEFT, 316 + i * 248, 128, k[i].cb, NULL, NULL);
+            lv_obj_set_style_bg_color(b, lv_color_hex(0x3a4149), 0);
+            lv_obj_set_style_border_color(b, lv_color_hex(0x5a6169), 0);
+        }
     }
 
     s_lbl_desc = lv_label_create(s_panel);
@@ -529,4 +548,20 @@ void activation_modal_show(void)
     refresh();
     lv_obj_clear_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_modal);
+}
+
+void activation_modal_prefill(const char *sig, const char *ref)
+{
+    activation_modal_show();
+    // A running activation keeps its own reference on screen.
+    if (activation_is_running()) { ui_toast("Stop the running activation first"); return; }
+    uint8_t found = 0;
+    for (uint8_t t = 1; t < SETTINGS_ACT_OTHER; t++) {
+        const char *n = settings_activation_sig_name_for(t);
+        if (n && !strcmp(n, sig)) found = t;
+    }
+    if (!found) { settings_set_activation_sig(sig); found = SETTINGS_ACT_OTHER; }
+    s_sel_type = found;
+    lv_textarea_set_text(s_ta_ref, ref);
+    refresh();
 }

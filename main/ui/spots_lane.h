@@ -81,3 +81,6 @@ void spots_lane_selftest(void);
 // not move until the drag is released, so without this the callsigns sit
 // still over a spectrum that is sliding under them.
 void spots_lane_set_stroll_x(int off);
+
+// Tune to a spot exactly as a tap on its label does (F32 list).
+void spots_lane_tune(const char *call, uint8_t mode, uint32_t freq_hz);

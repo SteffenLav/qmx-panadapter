@@ -142,6 +142,7 @@ static const char *TAG = "settings";
 #define KEY_HP_MUTE      "hp_mute"
 #define KEY_ACT_TYPE     "act_type"
 #define KEY_ACT_REF      "act_ref"
+#define KEY_ACT_SIG      "act_sig"
 #define KEY_BP_REGION    "bp_region"
 #define KEY_DISTANCE_MILES "dist_miles"
 #define KEY_FREQ_SEP       "freq_sep"
@@ -901,6 +902,7 @@ static void flush_task(void *arg)
         if (dirty_test(&dirty_local, DIRTY_ACTIVATION)) {
             nvs_set_u8(s_nvs, KEY_ACT_TYPE, snap->act_type);
             nvs_set_str(s_nvs, KEY_ACT_REF, snap->act_ref);
+            nvs_set_str(s_nvs, KEY_ACT_SIG, snap->act_sig);
         }
         if (dirty_test(&dirty_local, DIRTY_BP_REGION))   nvs_set_u8(s_nvs, KEY_BP_REGION, snap->bandplan_region);
         if (dirty_test(&dirty_local, DIRTY_DISTANCE_MILES)) nvs_set_u8(s_nvs, KEY_DISTANCE_MILES, snap->distance_in_miles ? 1 : 0);
@@ -1504,6 +1506,9 @@ static void load_from_nvs(qmx_settings_t *out)
     { uint8_t b; if (nvs_get_u8(s_nvs, KEY_RXA_AGCOFF, &b) == ESP_OK) out->rxaud_agc_off = (b != 0); }
     { uint8_t b; if (nvs_get_u8(s_nvs, KEY_HP_MUTE,    &b) == ESP_OK) out->hp_mute_en     = (b != 0); }
     nvs_get_u8(s_nvs, KEY_ACT_TYPE, &out->act_type);
+    out->act_sig[0] = '\0';
+    sz = sizeof(out->act_sig);
+    nvs_get_str(s_nvs, KEY_ACT_SIG, out->act_sig, &sz);
     out->act_ref[0] = '\0';
     sz = sizeof(out->act_ref);
     nvs_get_str(s_nvs, KEY_ACT_REF, out->act_ref, &sz);
@@ -3442,6 +3447,12 @@ void settings_set_activation(uint8_t type, const char *ref)
     if (type >= settings_activation_type_count() || !clean[0]) {
         type = 0; clean[0] = '\0';
     }
+    if (type == SETTINGS_ACT_OTHER) {        // "Other" needs a programme name
+        xSemaphoreTake(s_mutex, portMAX_DELAY);
+        bool named = s_pending.act_sig[0] != '\0';
+        xSemaphoreGive(s_mutex);
+        if (!named) { type = 0; clean[0] = '\0'; }
+    }
 
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     bool same = (s_pending.act_type == type) && (strcmp(s_pending.act_ref, clean) == 0);
@@ -3528,13 +3539,39 @@ static const struct {
       "World Castles Award - castles and fortifications.", 0 },
     { "WWBOTA", NULL,          "DL-00123",
       "Bunkers on the Air - military bunkers and defence works.", 0 },
+    /* 8 = SETTINGS_ACT_OTHER: any other programme, its name kept in act_sig. */
+    { "Other",  NULL,          "reference",
+      "Any other programme - pick the place under Places nearby.", 0 },
 };
 #define ACT_N ((uint8_t)(sizeof(k_act) / sizeof(k_act[0])))
 
 uint8_t settings_activation_type_count(void) { return ACT_N; }
 
+void settings_set_activation_sig(const char *sig)
+{
+    if (!s_ready || !sig) return;
+    char clean[10];
+    size_t n = 0;
+    for (; *sig && n < sizeof clean - 1; sig++)
+        if ((unsigned char)*sig > ' ' && (unsigned char)*sig < 127 && *sig != '<')
+            clean[n++] = *sig;
+    clean[n] = '\0';
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    bool same = !strcmp(s_pending.act_sig, clean);
+    if (!same) strcpy(s_pending.act_sig, clean);
+    xSemaphoreGive(s_mutex);
+    if (!same) mark_dirty(DIRTY_ACTIVATION);
+}
+
 const char *settings_activation_sig_name_for(uint8_t type)
 {
+    if (type == SETTINGS_ACT_OTHER && s_ready) {
+        static char name[10];
+        xSemaphoreTake(s_mutex, portMAX_DELAY);
+        snprintf(name, sizeof name, "%s", s_pending.act_sig);
+        xSemaphoreGive(s_mutex);
+        if (name[0]) return name;
+    }
     return (type > 0 && type < ACT_N) ? k_act[type].sig : NULL;
 }
 

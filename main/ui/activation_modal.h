@@ -15,6 +15,9 @@
 
 void activation_modal_init(void);
 void activation_modal_show(void);
+// Open the window with a programme and reference filled in (F33). The operator
+// still presses Start.
+void activation_modal_prefill(const char *sig, const char *ref);
 
 // True while an activation is running - the drawer button and the bottom bar
 // use it to show the reference rather than a generic label.

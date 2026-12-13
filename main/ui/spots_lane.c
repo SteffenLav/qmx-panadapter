@@ -800,6 +800,15 @@ static void tune_to_spot(const tap_target_t *t, const char *what)
     spots_note_pick(t->call, t->mode, hz);
 }
 
+void spots_lane_tune(const char *call, uint8_t mode, uint32_t freq_hz)
+{
+    tap_target_t t = {0};
+    t.freq_hz = freq_hz;
+    t.mode = mode;
+    snprintf(t.call, sizeof t.call, "%s", call);
+    tune_to_spot(&t, "list tap");
+}
+
 // Highlight: the callsign inverts - its own colour becomes the fill and the text
 // goes dark. Unmistakable at a glance, and the same "invert to emphasise" idiom
 // the FT8 decode list already uses for own-call rows.

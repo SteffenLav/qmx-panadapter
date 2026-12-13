@@ -2554,6 +2554,8 @@ static esp_err_t cmd_handler(httpd_req_t *req)
             if (!ref || !ref[0]) {
                 err = "Enter the park or summit reference first";
             } else {
+                const char *sig = cJSON_GetStringValue(cJSON_GetObjectItem(root, "sig"));
+                if (t == SETTINGS_ACT_OTHER && sig) settings_set_activation_sig(sig);
                 settings_set_activation((uint8_t)t, ref);
                 if (settings_get_activation_type() == 0) err = "That reference is not usable";
                 else ESP_LOGI(TAG, "web: activation started: %s %s",
