@@ -64,12 +64,14 @@ static void save_now(void)
     ui_toast(msg);
 }
 
+static void labels(void);
+
 static void timer_cb(lv_timer_t *t)
 {
     (void)t;
-    // Under 20 ppm is inside the measurement's own scatter: leave it alone.
+    // Under 10 ppm is inside the measurement's own scatter: leave it alone.
     int ds = wefax_rx_take_auto_slant();
-    if (ds >= 20 || ds <= -20) {
+    if (ds >= 10 || ds <= -10) {
         wefax_rx_slant(ds);
         labels();
         char m[48];
@@ -156,7 +158,7 @@ static lv_obj_t *button(int x, int y, int w, const char *text, uint32_t col, lv_
     lv_obj_set_pos(b, x, y);
     lv_obj_set_size(b, w, 62);
     lv_obj_set_style_bg_color(b, lv_color_hex(col), 0);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)(intptr_t)ud);
+    if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)(intptr_t)ud);
     lv_obj_t *l = lv_label_create(b);
     lv_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
     lv_label_set_text(l, text);
@@ -204,8 +206,14 @@ static bool build(lv_obj_t *parent, int w, int h)
     s_lbl_station = button(10, 154, 290, "", 0x1e3250, station_cb, 0);
     button(10, 224, 140, "< Edge", 0x282c32, edge_cb, 8);
     button(160, 224, 140, "Edge >", 0x282c32, edge_cb, -8);
-    button(10, 294, 140, "Slant -", 0x282c32, slant_cb, -25);
-    button(160, 294, 140, "Slant +", 0x282c32, slant_cb, 25);
+    // A tap is one fine step; holding repeats it.
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *b = lv_obj_get_parent(button(10 + i * 150, 294, 140, i ? "Slant +" : "Slant -",
+                                               0x282c32, NULL, 0));
+        void *step = (void *)(intptr_t)(i ? 5 : -5);
+        lv_obj_add_event_cb(b, slant_cb, LV_EVENT_SHORT_CLICKED, step);
+        lv_obj_add_event_cb(b, slant_cb, LV_EVENT_LONG_PRESSED_REPEAT, step);
+    }
     button(10, 364, 290, "New picture", 0x235a37, new_cb, 0);
     button(10, 434, 290, "Save to card", 0x235a37, save_cb, 0);
     s_lbl_saved = button(10, 504, 290, "", 0x282c32, saved_cb, 0);

@@ -132,8 +132,13 @@ void wefax_rx_slant(int d)
     /* The newest row stays; a row of age n lines moves by what the new clock
      * would have moved it. One row is two lines. */
     const int rows = s_rows;
-    for (int y = 0; y < rows; y++)
-        rotate_row(y, (int)lround(d * 1e-6 * WEFAX_W * 2 * (rows - y)));
+    for (int y = 0; y < rows; y++) {
+        /* The difference of the two rounded totals, not the rounded difference:
+         * a 5 ppm step is under half a pixel for the newest 55 rows, and many
+         * such steps must still move them. */
+        const double k = 1e-6 * WEFAX_W * 2 * (rows - y);
+        rotate_row(y, (int)(lround((was + d) * k) - lround(was * k)));
+    }
     s_gen++;
 }
 
