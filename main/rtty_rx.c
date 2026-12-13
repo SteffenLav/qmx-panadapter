@@ -470,6 +470,8 @@ static void navtex_path(const float *re, const float *im, int n, float fs_hz, in
  * Its CPU cost has not been measured on the board: the log line below is for
  * that. */
 static EXT_RAM_BSS_ATTR olivia_rx_t s_oliv;
+static volatile bool s_pend_oliv;
+static struct { int tones, bw; uint32_t permille, max_us; float score; } s_pend_oliv_v;
 static void oliv_char(char c, void *user)
 {
     (void)user;
@@ -506,11 +508,12 @@ static void olivia_path(const float *re, const float *im, int n, float fs_hz, in
     busy_us += (uint32_t)(t_b - t_a);
     if ((uint32_t)(t_b - t_a) > max_us) max_us = (uint32_t)(t_b - t_a);
     if (t_b - win_us >= 10000000) {
-        ESP_LOGI(TAG, "olivia %d/%d: %lu.%lu%% of core 1, worst call %lu us, score %.1f",
-                 s_oliv.tones, olivia_mode_get().bw,
-                 (unsigned long)(busy_us / ((t_b - win_us) / 100)),
-                 (unsigned long)(busy_us / ((t_b - win_us) / 1000) % 10),
-                 (unsigned long)max_us, (double)s_oliv.best);
+        s_pend_oliv_v.tones = s_oliv.tones;            /* logged by rtty_rx_service() */
+        s_pend_oliv_v.bw = olivia_mode_get().bw;
+        s_pend_oliv_v.permille = (uint32_t)(busy_us / ((t_b - win_us) / 1000));
+        s_pend_oliv_v.max_us = max_us;
+        s_pend_oliv_v.score = s_oliv.best;
+        s_pend_oliv = true;
         win_us = t_b;
         busy_us = max_us = 0;
     }
@@ -688,6 +691,15 @@ void rtty_rx_service(void)
                  s_pend_start_v.nco, (unsigned)sizeof(rtty_demod_t));
     }
     if (s_pend_stopped) { s_pend_stopped = false; ESP_LOGI(TAG, "stopped"); }
+    sstv_rx_service();
+    wefax_rx_service();
+    if (s_pend_oliv) {
+        s_pend_oliv = false;
+        ESP_LOGI(TAG, "olivia %d/%d: %lu.%lu%% of core 1, worst call %lu us, score %.1f",
+                 s_pend_oliv_v.tones, s_pend_oliv_v.bw,
+                 (unsigned long)(s_pend_oliv_v.permille / 10), (unsigned long)(s_pend_oliv_v.permille % 10),
+                 (unsigned long)s_pend_oliv_v.max_us, (double)s_pend_oliv_v.score);
+    }
     if (s_pend_iqdone) { s_pend_iqdone = false; ESP_LOGI(TAG, "iqcap: done, %u pairs", (unsigned)s_iq_n); }
     if (s_pend_cpu) {
         s_pend_cpu = false;

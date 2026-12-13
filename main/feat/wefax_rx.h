@@ -12,6 +12,7 @@
 void wefax_rx_feed(const float *re, const float *im, int n, float fs_hz, float centre_hz);
 
 // Any task.
+void wefax_rx_service(void);             // logs; never from the audio task
 void wefax_rx_new(void);                 // clear the picture
 void wefax_rx_shift(int px);             // move the left edge, rows already there too
 void wefax_rx_slant(int ppm_step);       // change the line clock; rows there are re-sheared

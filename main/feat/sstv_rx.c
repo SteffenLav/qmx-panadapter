@@ -8,6 +8,8 @@
 #include <time.h>
 #include "esp_attr.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "storage/sd_archive.h"
 
 #define DIR_PATH "/sdcard/qmx-panadapter/sstv"
@@ -23,6 +25,10 @@ static volatile uint32_t s_gen;
 static volatile float s_level;
 static const char *volatile s_name;
 static volatile bool s_receiving;
+// ⛔ The decoder runs on the audio task (4 KB stack): a log there crashed the
+// Tab5 at the first header. It queues here; sstv_rx_service() logs.
+static volatile bool s_log_head, s_log_done;
+static volatile uint32_t s_log_stack;
 
 static void on_line(int y, const uint8_t *rgb, void *u)
 {
@@ -42,12 +48,24 @@ static void on_event(int mode, void *u)
         s_rows = 0;
         memset(s_pix, 0, sizeof s_pix);
         s_gen++;
-        ESP_LOGI(TAG, "header: %s, %+.0f Hz", s_name, (double)s_s.off_hz);
+        s_log_stack = (uint32_t)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t));
+        s_log_head = true;
     } else {
         s_receiving = false;
         s_save = true;
-        ESP_LOGI(TAG, "picture complete, %d lines", s_rows);
+        s_log_done = true;
     }
+}
+
+void sstv_rx_service(void)
+{
+    if (s_log_head) {
+        s_log_head = false;
+        const char *name = s_name;
+        ESP_LOGI(TAG, "header: %s, %+d Hz, audio stack left %u B", name ? name : "?",
+                 (int)s_s.off_hz, (unsigned)s_log_stack);
+    }
+    if (s_log_done) { s_log_done = false; ESP_LOGI(TAG, "picture complete, %d lines", s_rows); }
 }
 
 void sstv_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_hz)

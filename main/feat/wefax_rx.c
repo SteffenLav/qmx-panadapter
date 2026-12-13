@@ -50,6 +50,23 @@ static void on_line(const uint8_t line[WEFAX_W], void *u)
     if (s_rows == WEFAX_ROWS) s_save = true;
 }
 
+// ⛔ on_event runs on the audio task (4 KB stack): it only queues.
+static volatile uint8_t s_log_ev;          // bit per wefax_event_t
+static volatile int s_log_row, s_log_ph, s_log_ppm;
+
+void wefax_rx_service(void)
+{
+    const uint8_t ev = s_log_ev;
+    if (!ev) return;
+    s_log_ev = 0;
+    if (ev & (1u << WEFAX_EV_SLANT))
+        ESP_LOGI(TAG, "slant from %d phasing pulses: %+d ppm", s_log_ph, s_log_ppm);
+    if (ev & ~(1u << WEFAX_EV_SLANT))
+        ESP_LOGI(TAG, "%s at row %d",
+                 ev & (1u << WEFAX_EV_STOP) ? "stop tone" : ev & (1u << WEFAX_EV_START) ? "start tone" : "phased",
+                 s_log_row);
+}
+
 static void on_event(wefax_event_t ev, void *u)
 {
     (void)u;
@@ -62,11 +79,12 @@ static void on_event(wefax_event_t ev, void *u)
     }
     if (ev == WEFAX_EV_SLANT) {
         s_auto = (int)lroundf(s_w.slant_ppm);
-        ESP_LOGI(TAG, "slant from %d phasing pulses: %+d ppm", s_w.ph_n, s_auto);
-        return;
+        s_log_ph = s_w.ph_n;
+        s_log_ppm = s_auto;
+    } else {
+        s_log_row = s_rows;
     }
-    ESP_LOGI(TAG, "%s at row %d",
-             ev == WEFAX_EV_START ? "start tone" : ev == WEFAX_EV_STOP ? "stop tone" : "phased", s_rows);
+    s_log_ev |= (uint8_t)(1u << ev);
 }
 
 void wefax_rx_feed(const float *re, const float *im, int n, float fs_hz, float centre_hz)

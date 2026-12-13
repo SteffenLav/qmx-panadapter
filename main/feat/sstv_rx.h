@@ -10,6 +10,7 @@
 void sstv_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_hz);
 
 // Any task.
+void sstv_rx_service(void);              // logs; never from the audio task
 void sstv_rx_new(void);                  // clear the picture, wait for a header
 int  sstv_rx_rows(void);                 // picture lines ready
 uint32_t sstv_rx_gen(void);              // changes when the picture was cleared
