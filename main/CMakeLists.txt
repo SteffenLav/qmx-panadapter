@@ -12,6 +12,8 @@ idf_component_register(
         "feat/psk31_tx.c"
         "feat/olivia.c"
         "feat/olivia_mode.c"
+        "feat/navtex.c"
+        "feat/navtex_mode.c"
         "feat/wefax.c"
         "feat/wefax_mode.c"
         "feat/wefax_rx.c"

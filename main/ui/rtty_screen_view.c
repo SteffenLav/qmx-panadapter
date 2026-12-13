@@ -772,10 +772,12 @@ static void markers_redraw(void)
 static void place_markers(const rtty_rx_status_t *st, uint32_t dial)
 {
     /* PSK31: one line on the signal. Olivia: the two edges of its bandwidth. */
-    float half = s_var == RTTY_VAR_PSK31 ? 0.0f
+    float half = s_var == RTTY_VAR_NAVTEX ? 85.0f
+               : s_var == RTTY_VAR_PSK31 ? 0.0f
                : s_var == RTTY_VAR_OLIVIA ? olivia_mode_get().bw * 0.5f
                : st->cfg.shift_hz * 0.5f;
-    float centre = (float)st->cfg.offset_hz + st->afc_hz;
+    float centre = s_var == RTTY_VAR_NAVTEX ? NAVTEX_AUDIO_HZ
+                 : (float)st->cfg.offset_hz + st->afc_hz;
     for (int i = 0; i < 2; i++) {
         float off = centre + (i ? half : -half);
         s_marker_hz[i] = dial && !(s_var == RTTY_VAR_PSK31 && i) ? (int64_t)dial + (int64_t)off : 0;
@@ -807,11 +809,13 @@ static void apply_variant(void)
 {
     s_var = rtty_variant();
     const bool psk = s_var == RTTY_VAR_PSK31, ol = s_var == RTTY_VAR_OLIVIA;
-    const bool one = psk || ol;         /* no M/S tone pair, no Reverse */
-    lv_label_set_text(s_title, psk ? "MODE: PSK31" : ol ? "MODE: OLIVIA" : "MODE: RTTY");
+    const bool nav = s_var == RTTY_VAR_NAVTEX;   /* F09: receive only */
+    const bool one = psk || ol || nav;  /* no M/S tone pair, no Reverse */
+    lv_label_set_text(s_title, psk ? "MODE: PSK31" : ol ? "MODE: OLIVIA"
+                               : nav ? "MODE: NAVTEX" : "MODE: RTTY");
     /* At 48 pt "MODE: PSK31" is 326 px and "MODE: OLIVIA" 350 px, in a 320 px
      * pane: tighten, not shrink. */
-    lv_obj_set_style_text_letter_space(s_title, ol ? -3 : psk ? -1 : 0, 0);
+    lv_obj_set_style_text_letter_space(s_title, ol || nav ? -3 : psk ? -1 : 0, 0);
     lv_obj_set_x(s_title, one ? 2 : 14);
 
     /* Box children in build order: M label, track, bar; S label, track, bar;
@@ -834,14 +838,15 @@ static void apply_variant(void)
     lv_obj_set_pos(c[8], bx, cy + 6);
     lv_obj_set_pos(c[9], bx + (int)((psk ? 0.45f : ol ? 0.2f : 0.48f) * s_bar_w) - 1, cy + 2);
 
-    set_hidden(s_btn_speed, psk);       /* Olivia: tones/bandwidth */
+    set_hidden(s_btn_speed, psk || nav); /* Olivia: tones/bandwidth */
     set_hidden(s_btn_rev, one);
-    set_hidden(s_btn_afc, ol);          /* the Olivia search is always on */
+    set_hidden(s_btn_afc, ol || nav);   /* the Olivia search is always on */
+    set_hidden(s_btn_sq, nav);
     lv_obj_set_pos(s_btn_afc, psk ? 10 : 165, 236);
     lv_obj_set_pos(s_btn_sq, ol ? 10 : psk ? 165 : 10, one ? 236 : 302);
     lv_obj_set_pos(s_btn_clear, ol ? 165 : psk ? 10 : 165, ol ? 236 : 302);
 
-    set_hidden(s_lbl_tx, false);
+    set_hidden(s_lbl_tx, nav);
     s_shown_oliv = -1;
     s_tx_style = -1;
 }
@@ -1047,6 +1052,7 @@ int rtty_screen_view_mark_offset_hz(void)
     rtty_rx_status_t st;
     rtty_rx_status(&st);
     if (rtty_variant() == RTTY_VAR_WEFAX) return WEFAX_AUDIO_HZ;
+    if (rtty_variant() == RTTY_VAR_NAVTEX) return NAVTEX_AUDIO_HZ;
     int c = st.cfg.offset_hz + (st.afc_held ? (int)lroundf(st.afc_hz) : 0);
     int h = s_var != RTTY_VAR_RTTY ? 0 : (int)lroundf(st.cfg.shift_hz / 2.0f);
     return st.cfg.reverse ? c - h : c + h;
@@ -1054,6 +1060,7 @@ int rtty_screen_view_mark_offset_hz(void)
 
 void rtty_screen_view_tune_mark_hz(uint32_t mark_hz)
 {
+    if (s_var == RTTY_VAR_NAVTEX) return;        /* F09: one fixed frequency */
     rtty_rx_cfg_t c;
     rtty_rx_get_cfg(&c);
     int h = s_var != RTTY_VAR_RTTY ? 0 : (int)lroundf(c.shift_hz / 2.0f);

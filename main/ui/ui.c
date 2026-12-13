@@ -513,6 +513,7 @@ uint32_t ui_band_change_target_hz(uint32_t center_hz, uint32_t recalled_hz)
         return f ? f : recalled_hz;
     }
     if (wefax_mode_active()) return wefax_mode_dial_hz();   /* F10: a station, not a band */
+    if (navtex_mode_active()) return NAVTEX_DIAL_HZ;       /* F09: one frequency */
     if (olivia_mode_active()) {
         uint8_t set;
         char grid[8];
@@ -23219,6 +23220,7 @@ static void left_drawer_btn_cb(lv_event_t *e)
             psk31_mode_select(sub == RTTY_VAR_PSK31);
             olivia_mode_select(sub == RTTY_VAR_OLIVIA);
             wefax_mode_select(sub == RTTY_VAR_WEFAX);
+            navtex_mode_select(sub == RTTY_VAR_NAVTEX);
             if (here) {
                 rtty_screen_view_variant_changed();
                 uint32_t c = band_list_centre_hz(s_last_qmx_freq_hz);
@@ -23288,7 +23290,7 @@ static lv_obj_t *left_drawer_add_btn(lv_obj_t *parent, int y, const char *txt,
 /* Door order is the operator's: MODE: RTTY directly under MODE: CW
  * (2026-11-12). Named indices, so the CW gate in left_drawer_layout() and the
  * build below cannot drift apart when a door moves. */
-enum { LD_I_PAN, LD_I_CW, LD_I_RTTY, LD_I_PSK31, LD_I_OLIVIA, LD_I_WEFAX, LD_I_FT8, LD_I_FT4, LD_I_JS8, LD_I_WSPR, LD_N };
+enum { LD_I_PAN, LD_I_CW, LD_I_RTTY, LD_I_PSK31, LD_I_OLIVIA, LD_I_WEFAX, LD_I_NAVTEX, LD_I_FT8, LD_I_FT4, LD_I_JS8, LD_I_WSPR, LD_N };
 static const char *LD_LABELS[LD_N] = {
     [LD_I_PAN]  = "PANADAPTER",
     [LD_I_CW]   = "MODE: CW",
@@ -23296,6 +23298,7 @@ static const char *LD_LABELS[LD_N] = {
     [LD_I_PSK31] = "MODE: PSK31",
     [LD_I_OLIVIA] = "MODE: OLIVIA",
     [LD_I_WEFAX] = "MODE: WEFAX",
+    [LD_I_NAVTEX] = "MODE: NAVTEX",
     [LD_I_FT8]  = "MODE: FT8",
     [LD_I_FT4]  = "MODE: FT4",
     [LD_I_JS8]  = "MODE: JS8",
@@ -23330,7 +23333,8 @@ static void left_drawer_layout(void)
         show[i] = (i == LD_I_CW) ? settings_get_cw_page_en()
                 : (i == LD_I_PSK31) ? psk31_mode_enabled()
                 : (i == LD_I_OLIVIA) ? olivia_mode_enabled()
-                : (i == LD_I_WEFAX) ? wefax_mode_enabled() : true;
+                : (i == LD_I_WEFAX) ? wefax_mode_enabled()
+                : (i == LD_I_NAVTEX) ? navtex_mode_enabled() : true;
         if (show[i]) n_show++;
     }
 
@@ -23453,6 +23457,8 @@ static void left_drawer_build(void)
      * other three would have drifted too. */
     s_ld_btn[LD_I_WEFAX] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_WEFAX], UI_COLOR_MODE_RTTY_TEXT,
                         LD_DEST(UI_MODE_RTTY, 3));
+    s_ld_btn[LD_I_NAVTEX] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_NAVTEX], UI_COLOR_MODE_RTTY_TEXT,
+                        LD_DEST(UI_MODE_RTTY, 4));
     s_ld_btn[LD_I_FT8] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_FT8], UI_COLOR_ACCENT_GOLD,
                         LD_DEST(UI_MODE_FT8, FT8_OP_MODE_FT8));
     s_ld_btn[LD_I_FT4] = left_drawer_add_btn(s_left_drawer, y, LD_LABELS[LD_I_FT4], FT4_ACCENT_HEX,

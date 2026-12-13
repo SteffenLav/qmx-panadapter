@@ -420,6 +420,47 @@ static void psk31_path(const float *re, const float *im, int n, float fs_hz, int
     portEXIT_CRITICAL(&s_mux);
 }
 
+#include "feat/navtex.h"
+#include "feat/navtex_mode.h"
+
+/* F09: the NavTex (SITOR-B) decoder in the same place. Audio task only. */
+static EXT_RAM_BSS_ATTR navtex_t s_nav;
+static void nav_char(char c, void *user)
+{
+    (void)user;
+    put_char((unsigned char)c);
+}
+
+static void navtex_path(const float *re, const float *im, int n, float fs_hz, int nco_hz, uint32_t seq)
+{
+    static bool run;
+    static uint32_t have_seq;
+    static float have_fs;
+    static int have_nco;
+    if (!run || s_running || seq != have_seq || fs_hz != have_fs || nco_hz != have_nco) {
+        have_seq = seq; have_fs = fs_hz; have_nco = nco_hz;
+        run = navtex_init(&s_nav, (int)fs_hz, (float)(NAVTEX_AUDIO_HZ - nco_hz));
+        s_running = false;          /* RTTY's Auto and restart logic stay idle */
+        if (!run) return;
+        s_line_n = 0;
+        portENTER_CRITICAL(&s_mux);
+        s_st.chars = 0;
+        portEXIT_CRITICAL(&s_mux);
+    }
+    iq_record(re, im, n, fs_hz);
+    navtex_feed(&s_nav, re, im, n, nav_char, NULL);
+    float q = s_nav.synced ? 1.0f - s_nav.bad / 30.0f : 0.0f;
+    portENTER_CRITICAL(&s_mux);
+    s_st.sig_lvl = q < 0.0f ? 0.0f : q;
+    s_st.present = s_nav.synced;
+    s_st.mark_db = s_st.space_db = 0.0f;
+    s_st.afc_hz = 0.0f;
+    s_st.afc_held = false;
+    s_st.auto_ok = s_st.auto_run = false;
+    s_st.fs_hz = fs_hz;
+    portEXIT_CRITICAL(&s_mux);
+}
+
 /* F08: the Olivia decoder in the same place. Audio task only. About 130 KB.
  * Its CPU cost has not been measured on the board: the log line below is for
  * that. */
@@ -513,6 +554,11 @@ void rtty_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_
         s_running = false;
         iq_record(re, im, n, fs_hz);
         wefax_rx_feed(re, im, n, fs_hz, (float)(WEFAX_AUDIO_HZ - nco_hz));
+        return;
+    }
+    if (navtex_mode_active()) {
+        s_have_seq = seq;
+        navtex_path(re, im, n, fs_hz, nco_hz, seq);
         return;
     }
     if (olivia_mode_active()) {

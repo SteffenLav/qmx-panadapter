@@ -4802,6 +4802,18 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, body);
         return ESP_OK;
+    } else if (action && strcmp(action, "navtex") == 0) {
+        /* F09: {"action":"navtex","on":true} puts the MODE: NAVTEX button in
+         * the drawer (saved in NVS). */
+        cJSON *j = cJSON_GetObjectItem(root, "on");
+        if (cJSON_IsBool(j)) navtex_mode_set_enabled(cJSON_IsTrue(j));
+        cJSON_Delete(root);
+        char body[64];
+        snprintf(body, sizeof(body), "{\"ok\":true,\"on\":%s,\"active\":%s}",
+                 navtex_mode_enabled() ? "true" : "false", navtex_mode_active() ? "true" : "false");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, body);
+        return ESP_OK;
     } else if (action && strcmp(action, "olivia") == 0) {
         /* F08: {"action":"olivia","on":true} puts the MODE: OLIVIA button in
          * the drawer (saved in NVS); without "on" it only reports. */
