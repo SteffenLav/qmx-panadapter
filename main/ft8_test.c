@@ -556,6 +556,12 @@ static volatile uint32_t s_decode_jobs_done   = 0;
  * Decode task only, so no lock. */
 static int     s_period_pending = -1;
 static int64_t s_period_slot    = 0;
+
+/* Has any cycle decoded yet? The capture task writes "RX: capturing..." only
+ * until one has, so it does not overwrite the status line in the race recorded
+ * at that write (3f303fdd). Decode task writes, capture task reads, no lock:
+ * one single-word store that only goes 0 -> 1. */
+static volatile int s_cyc_valid = 0;
 // True for the whole lifetime of one ft8_task (capture) instance. A fast
 // Panadapter<->FT8 toggle could otherwise spawn a SECOND ft8_task before the
 // first finished tearing down; the two clobber the shared s_decode_queue and
