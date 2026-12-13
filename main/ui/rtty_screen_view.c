@@ -827,6 +827,8 @@ static void apply_variant(void)
      * (operator, 12-13: the smaller font looked wrong). The bar box moves down;
      * there is room, NavTex has no TX buttons. */
     lv_obj_set_y(s_box, nav ? 124 : 70);
+    lv_obj_set_style_text_color(s_title, lv_color_hex(nav ? UI_COLOR_MODE_PIC_TEXT
+                                                          : UI_COLOR_MODE_RTTY_TEXT), 0);
     const int bx = one ? 68 : 50;
     s_bar_w = one ? BAR_W - 14 : BAR_W;
     lv_label_set_text(c[0], psk ? "Sig" : "M");

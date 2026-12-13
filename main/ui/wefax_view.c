@@ -1,5 +1,6 @@
 // F10: see wefax_view.h.
 #include "wefax_view.h"
+#include "ui_theme.h"
 #include <stdio.h>
 #include <string.h>
 #include "cat/cat.h"
@@ -197,7 +198,7 @@ static bool build(lv_obj_t *parent, int w, int h)
     lv_obj_add_flag(s_root, LV_OBJ_FLAG_CLICKABLE);      // eats taps: no tune underneath
     lv_obj_clear_flag(s_root, LV_OBJ_FLAG_SCROLLABLE);
 
-    label(8, 8, &lv_font_montserrat_48, 0xE682E6, "MODE:\nWEFAX");
+    label(8, 8, &lv_font_montserrat_48, UI_COLOR_MODE_PIC_TEXT, "MODE:\nWEFAX");
     label(10, 122, &lv_font_montserrat_24, 0xE1E1E1, "Signal");
     box(s_root, 110, 126, 190, 20, 0x1e2630);
     s_bar = box(s_root, 110, 126, 1, 20, 0x3cc85a);
