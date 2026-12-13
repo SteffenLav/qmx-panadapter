@@ -18,6 +18,7 @@ static lv_obj_t *s_root, *s_canvas, *s_status, *s_bar, *s_lbl_station, *s_lbl_sa
 static lv_timer_t *s_timer;
 static uint16_t *s_fb;                  // RGB565, WEFAX_W x s_h
 static uint8_t *s_load;                 // a saved picture being shown
+static lv_obj_t *s_list;                 // the station list, over the picture
 static int s_h, s_drawn, s_browse = -1;
 static uint32_t s_gen, s_dial_before;
 static EXT_RAM_BSS_ATTR char s_names[SAVED][40];
@@ -94,7 +95,7 @@ static void timer_cb(lv_timer_t *t)
 static void labels(void)
 {
     char b[48];
-    snprintf(b, sizeof b, "Station: %s", wefax_stations[wefax_mode_station()].name);
+    snprintf(b, sizeof b, LV_SYMBOL_LIST "  %s", wefax_stations[wefax_mode_station()].name);
     lv_label_set_text(s_lbl_station, b);
     snprintf(b, sizeof b, "Slant %+d ppm", wefax_mode_slant());
     lv_label_set_text(s_lbl_slant, b);
@@ -108,10 +109,12 @@ static void live(void)
     redraw();
 }
 
-static void station_cb(lv_event_t *e)
+static void pick_cb(lv_event_t *e)
 {
-    (void)e;
-    wefax_mode_set_station((wefax_mode_station() + 1) % wefax_nstations);
+    lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
+    const int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i == wefax_mode_station()) return;      // keep the picture being received
+    wefax_mode_set_station(i);
     tune(wefax_mode_dial_hz());
     live();
     wefax_rx_new();
@@ -188,6 +191,44 @@ static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, uint32_t col)
     return o;
 }
 
+// The station button opens the list; the same button closes it.
+static void station_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!lv_obj_has_flag(s_list, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    for (int i = 0; i < wefax_nstations; i++) {
+        lv_obj_t *b = lv_obj_get_child(s_list, i);
+        lv_obj_set_style_bg_color(b, lv_color_hex(i == wefax_mode_station() ? 0x235a37 : 0x262c34), 0);
+    }
+    lv_obj_clear_flag(s_list, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_list);
+}
+
+static void list_build(int w, int h)
+{
+    s_list = box(s_root, PIC_X, 2, w - PIC_X - 8, h - 4, 0x10161e);
+    lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(s_list, LV_OBJ_FLAG_SCROLLABLE);
+    int step = (h - 4 - 16) / wefax_nstations;
+    if (step > 72) step = 72;
+    for (int i = 0; i < wefax_nstations; i++) {
+        const wefax_station_t *st = &wefax_stations[i];
+        lv_obj_t *b = lv_button_create(s_list);
+        lv_obj_set_pos(b, 8, 8 + i * step);
+        lv_obj_set_size(b, w - PIC_X - 24, step - 6);
+        lv_obj_t *l = lv_label_create(b);
+        lv_obj_set_style_text_font(l, &lv_font_montserrat_32, 0);
+        lv_label_set_text_fmt(l, "%s    %u.%u kHz    %s", st->name,
+                              (unsigned)(st->hz / 1000), (unsigned)(st->hz % 1000 / 100),
+                              st->name[0] == 'D' ? "Germany" : "United Kingdom");
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 8, 0);
+        lv_obj_add_event_cb(b, pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    }
+}
+
 static bool build(lv_obj_t *parent, int w, int h)
 {
     s_h = h - 4 < WEFAX_ROWS ? h - 4 : WEFAX_ROWS;
@@ -223,6 +264,7 @@ static bool build(lv_obj_t *parent, int w, int h)
     s_canvas = lv_canvas_create(s_root);
     lv_canvas_set_buffer(s_canvas, s_fb, WEFAX_W, s_h, LV_COLOR_FORMAT_RGB565);
     lv_obj_set_pos(s_canvas, PIC_X, 2);
+    list_build(w, h);
     s_timer = lv_timer_create(timer_cb, 500, NULL);
     return true;
 }
@@ -242,6 +284,7 @@ void wefax_view_set(lv_obj_t *parent, int w, int h, bool on)
         labels();
     } else {
         lv_obj_add_flag(s_root, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
         lv_timer_pause(s_timer);
         tune(s_dial_before);
     }

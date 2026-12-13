@@ -6217,7 +6217,7 @@ static void rit_pill_sync(void)
 
     bool want_hidden = (ui_mode_get() == UI_MODE_FT8) || s_drawer_open ||
                        /* F10: WeFax covers this corner with its picture */
-                       ui_ham_bands_off() ||   /* and NavTex: RIT does not reach I/Q */
+                       (ui_mode_get() == UI_MODE_RTTY && rtty_variant() == RTTY_VAR_WEFAX) ||
                        reader_view_is_active() || help_triage_is_open() ||
                        any_modal_open();
 
