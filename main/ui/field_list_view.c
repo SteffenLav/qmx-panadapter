@@ -345,7 +345,7 @@ static void fill_places(char *grid, size_t grid_sz)
     for (int i = 0; i < s_rows; i++) {
         const place_t *p = &s_shown_place[i];
         lv_obj_t *r = new_row(i);
-        char b[24], name[64];
+        char b[24], name[sizeof p->name];
         snprintf(b, sizeof b, "%.0f km %s", p->km, places_compass(p->deg));
         places_fold(name, sizeof name, p->name);
         const char *t[4] = { b, p->sig, p->ref, name };

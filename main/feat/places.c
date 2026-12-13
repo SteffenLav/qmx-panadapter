@@ -73,14 +73,14 @@ static void cache_load(void)
     if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) return;
     FILE *f = fopen(CACHE_PATH, "r");
     if (f) {
-        char line[128];
+        char line[160];
         if (fgets(line, sizeof line, f)) {
             line[strcspn(line, "\r\n")] = '\0';
             snprintf(s_grid, sizeof s_grid, "%.9s", line);
         }
         while (fgets(line, sizeof line, f)) {
             place_t p = {0};
-            if (sscanf(line, "%9[^\t]\t%15[^\t]\t%f\t%f\t%47[^\r\n]",
+            if (sscanf(line, "%9[^\t]\t%15[^\t]\t%f\t%f\t%71[^\r\n]",
                        p.sig, p.ref, &p.km, &p.deg, p.name) >= 4)
                 cats_add(s_cats, &p);
         }

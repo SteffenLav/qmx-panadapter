@@ -21,7 +21,7 @@ void places_all_sigs(char *out, size_t sz);
 typedef struct {
     char  sig[SIG_LEN];
     char  ref[16];
-    char  name[48];
+    char  name[72];
     float km;
     float deg;        // bearing from us
 } place_t;
