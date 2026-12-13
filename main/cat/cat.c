@@ -29,6 +29,7 @@
 #include "ui.h"
 #include "cw_screen_view.h"   // cw_screen_feed_decoded() (TB; RX path)
 #include "diag_log.h"
+#include "cw_speed.h"
 #include "cw_decode.h"   // TB; - the QMX decodes CW itself, we just read it
 #include "settings.h"     // cw_tx_offset_hz - the CW split maintainer reads it live
 
@@ -232,6 +233,11 @@ static volatile int s_af_gain = -1;
  * manual 4.5), so a 0 sentinel here would make a real setting
  * indistinguishable from never having asked. */
 static volatile int s_keyer_wpm = -1;
+/* F36: while a keyboard send runs, the radio holds the SEND speed. See
+ * cw_speed.h. Written by the poll task only; s_tb_rx_us says whether the TB
+ * t-field below is recent enough to mean "still keying". */
+static cw_speed_t       s_cw_speed;
+static volatile int64_t s_tb_rx_us = 0;
 // Last RF gain read back via RG;, in dB (the radio's own unit here - unlike AG
 // there is no quarter-dB scaling). -1 = never read. This is the per-band "RF
 // gain (dB)" from the QMX's Band Configuration, 0-99, default 54.
@@ -817,7 +823,9 @@ void cat_query_keyer_wpm(void)
     s_keyer_query_pending = true;
 }
 
-int cat_get_keyer_wpm(void) { return s_keyer_wpm; }
+/* ⚠ The PADDLE speed, also while the radio is at the send speed (F36) - every
+ * surface that shows or steps "WPM" means the paddle. */
+int cat_get_keyer_wpm(void) { return s_cw_speed.over ? s_cw_speed.key_wpm : s_keyer_wpm; }
 
 void cat_query_af_gain(void)
 {
@@ -939,6 +947,9 @@ static volatile bool    s_cw_poll_active = false;     // TB; poll while CW page 
 bool cat_request_cw_send(const char *text)
 {
     if (!text || !text[0]) return true;
+    /* F36: the speed may have been turned on the radio since the last read, and
+     * it is the one to restore. The query goes out before the queue drains. */
+    if (settings_get_cw_send_wpm() && !s_cw_speed.over) s_keyer_query_pending = true;
     portENTER_CRITICAL(&s_cw_send_mux);
     bool ok = cw_txq_push(&s_cw_txq, text);
     portEXIT_CRITICAL(&s_cw_send_mux);
@@ -1454,6 +1465,7 @@ static void process_cat_message(const char *msg, size_t len)
         int  cw_n = cw_decode_parse_tb(msg, cw_buf, sizeof(cw_buf), &tx_pending);
         if (cw_n >= 0) {
             s_cw_tx_remaining = tx_pending;
+            s_tb_rx_us = esp_timer_get_time();
             /* The type-ahead queue's only clock: the next chunk goes when this
              * reads empty (cw_txq.h). */
             portENTER_CRITICAL(&s_cw_send_mux);
@@ -1587,6 +1599,13 @@ static void process_cat_message(const char *msg, size_t len)
         bool was_ready = s_cat_ready;
         s_cat_ready = true;
         if (!was_ready) s_keyer_query_pending = true;
+        /* F36: the Tab5 restarted during a send, so the radio is still at the
+         * send speed. The idle path below puts the paddle speed back. */
+        uint8_t ks_restore = was_ready ? 0 : settings_get_cw_ks_restore();
+        if (ks_restore && !s_cw_speed.over) {
+            s_cw_speed = (cw_speed_t){ .over = true, .key_wpm = ks_restore - 1 };
+            ESP_LOGI(TAG, "Keyer speed: restoring %d WPM after a restart", ks_restore - 1);
+        }
         return;
     }
     /* GP response: GPS coordinates + date + time, straight from the receiver
@@ -3069,6 +3088,13 @@ static void poll_task(void *arg)
         if (ks_p1 != 0) {
             s_pending_keyer_p1 = 0;
             unsigned ks = (unsigned)(ks_p1 - 1);
+            /* F36: during a send, a new paddle speed is what gets restored
+             * afterwards. Writing it now would change the send in progress. */
+            if (s_cw_speed.over) {
+                s_cw_speed.key_wpm = (int)ks;
+                settings_set_cw_ks_restore((uint8_t)(ks > 254 ? 255 : ks + 1));
+                continue;
+            }
             /* 3 digits, the Kenwood TS-480 form this radio emulates and the
              * same shape its AG/RG commands use. */
             char cmd[16];
@@ -3307,6 +3333,45 @@ static void poll_task(void *arg)
         if (cw_profile_apply_pending()) {
             vTaskDelay(pdMS_TO_TICKS(CAT_POLL_INTERVAL_MS));
             continue;
+        }
+        /* F36: the send speed goes to the radio BEFORE the chunk, and the
+         * paddle speed goes back after the last character. */
+        {
+            int64_t now = esp_timer_get_time();
+            portENTER_CRITICAL(&s_cw_send_mux);
+            bool waiting = cw_txq_queued(&s_cw_txq) > 0 && !s_cw_txq.in_flight;
+            bool busy    = cw_txq_busy(&s_cw_txq);
+            portEXIT_CRITICAL(&s_cw_send_mux);
+            if (s_cw_tx_remaining > 0 && now - s_tb_rx_us < 3000000) busy = true;
+            bool was_over = s_cw_speed.over;
+            int ks = waiting
+                ? cw_speed_before_send(&s_cw_speed, s_keyer_wpm, settings_get_cw_send_wpm())
+                : cw_speed_poll(&s_cw_speed, busy, now);
+            if (ks >= 0) {
+                /* Saved before the radio is changed, so a restart in between
+                 * still knows the paddle speed. */
+                if (s_cw_speed.over && !was_over)
+                    settings_set_cw_ks_restore((uint8_t)(s_cw_speed.key_wpm + 1));
+                char cmd[16];
+                int n = snprintf(cmd, sizeof cmd, "KS%03u;", (unsigned)ks);
+                esp_err_t err = cat_tx(cmd, (size_t)n, 200);
+                ESP_LOGI(TAG, "Keyer speed for send -> %s (%s)", cmd, err == ESP_OK ? "ok" : "fail");
+                if (!s_cw_speed.over) {                 /* that was the restore */
+                    if (err == ESP_OK) {
+                        s_keyer_wpm = ks;
+                        settings_set_cw_ks_restore(0);
+                        s_keyer_query_pending = true;
+                    } else {
+                        s_cw_speed.over = true;         /* try again */
+                        s_cw_speed.idle_us = 0;
+                    }
+                } else if (err != ESP_OK && !was_over) {
+                    s_cw_speed.over = false;            /* nothing changed */
+                    settings_set_cw_ks_restore(0);
+                }
+                vTaskDelay(pdMS_TO_TICKS(CAT_POLL_INTERVAL_MS));
+                if (err == ESP_OK) continue;
+            }
         }
         // CW page: drain a staged KY message ("KY <text>;" - the radio does the
         // keying), a keyer-speed set/query, and, while the page is visible,

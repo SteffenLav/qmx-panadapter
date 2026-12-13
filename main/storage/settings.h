@@ -599,6 +599,11 @@ typedef struct {
     // at A+offset for as long as the feature is on and the mode is CW.
     // Yaesu calls the equivalent "CLAR TX"; the QMX has no XIT of its own.
     int16_t  cw_tx_offset_hz;
+    // F36: WPM for keyboard and memory sends, 5..40; 0 = same as the paddle.
+    uint8_t  cw_send_wpm;
+    // F36: paddle speed + 1 while the radio is at the send speed, else 0. Not
+    // exported: it is the state of one radio, not a preference.
+    uint8_t  cw_ks_restore;
     // SWR protection during transmit, in units of 0.1 (25 = 2.5:1). 0 = off.
     // The QMX reports SWR over CAT (SW;) while keyed, so a burst can be cut
     // short and latched off rather than driving a mismatched load for the
@@ -1306,6 +1311,10 @@ void settings_set_qmx_vol_db(uint8_t db);
  * ui.c's drawer control by restating its own copy of the number. */
 #define CW_TX_OFFSET_MAX_HZ 300
 void settings_set_cw_tx_offset_hz(int16_t hz);
+void    settings_set_cw_send_wpm(uint8_t wpm);      /* 0 = same as the paddle */
+uint8_t settings_get_cw_send_wpm(void);
+void    settings_set_cw_ks_restore(uint8_t wpm_p1); /* cat.c only */
+uint8_t settings_get_cw_ks_restore(void);
 /* Scalar read of the same value. Exists so cat.c's poll task can check it every
  * 50 ms WITHOUT putting a ~500-byte qmx_settings_t on its 4 KB stack - the same
  * reason settings_wifi_known_count() exists (see CLAUDE.md, "Task stacks on

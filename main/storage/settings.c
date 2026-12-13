@@ -127,6 +127,8 @@ static const char *TAG = "settings";
 #define KEY_DISP_FLIP    "disp_flip"
 #define KEY_QMX_VOL      "qmx_vol_db"
 #define KEY_CW_TX_OFF    "cw_tx_off"
+#define KEY_CW_SEND_WPM  "cw_send_wpm"
+#define KEY_CW_KS_REST   "cw_ks_rest"
 #define KEY_CQ_LISTEN    "cq_listen"
 #define KEY_SWR_LIMIT    "swr_lim"
 #define KEY_JS8_SUBMODE  "js8_sub"
@@ -528,6 +530,8 @@ static inline bool dirty_test_any(const dirty_t *d, const uint8_t *bits, size_t 
 #define DIRTY_WSPR_HOPST      168  /* WSPR hop stay, 2-min cycles */
 #define DIRTY_HQ_USER         169  /* HamQTH lookup username, States (issue 25) */
 #define DIRTY_HQ_PASS         170  /* HamQTH lookup password */
+#define DIRTY_CW_SEND_WPM     171  /* F36 */
+#define DIRTY_CW_KS_REST      172  /* F36 */
 #define DIRTY_MY_STATE        144  /* US state, for the directed-CQ filter */
 #define DIRTY_SPEC_PEAK       145  /* spectrum peak-hold window (A4) */
 #define DIRTY_CW_PEAK         146  /* CW audio peak filter width (A4) */
@@ -581,7 +585,7 @@ static const uint8_t s_config_export_bits[] = {
     DIRTY_TX_TONE_HZ, DIRTY_TX_TONE_HOLD, DIRTY_CQ_MAX_CALLS, DIRTY_JS8_SUBMODE,
     DIRTY_CW_MSG0, DIRTY_CW_MSG0 + 1, DIRTY_CW_MSG0 + 2, DIRTY_CW_MSG0 + 3,
     DIRTY_CW_MSG0 + 4, DIRTY_CW_MSG5, DIRTY_CW_PARK,
-    DIRTY_SPOTS_EN, DIRTY_RBN_EN, DIRTY_SPOTMAP_EN, DIRTY_WIFI_KNOWN, DIRTY_CW_TX_OFFSET,
+    DIRTY_SPOTS_EN, DIRTY_RBN_EN, DIRTY_SPOTMAP_EN, DIRTY_WIFI_KNOWN, DIRTY_CW_TX_OFFSET, DIRTY_CW_SEND_WPM,
     DIRTY_CQ_LISTEN, DIRTY_SWR_LIMIT, DIRTY_PSK_RX_EN, DIRTY_BT_MOUSE_EN,
     DIRTY_CLUSTER_EN, DIRTY_SOTA_EN, DIRTY_HOUND_MODE,
     DIRTY_WSPR_EN,   /* joins because config_io_export() now prints wspr_enabled */
@@ -887,6 +891,8 @@ static void flush_task(void *arg)
         if (dirty_test(&dirty_local, DIRTY_DISP_FLIP))   nvs_set_u8(s_nvs, KEY_DISP_FLIP, snap->display_flip ? 1 : 0);
         if (dirty_test(&dirty_local, DIRTY_QMX_VOL))     nvs_set_u8(s_nvs, KEY_QMX_VOL,   snap->qmx_vol_db);
         if (dirty_test(&dirty_local, DIRTY_CW_TX_OFFSET)) nvs_set_i16(s_nvs, KEY_CW_TX_OFF, snap->cw_tx_offset_hz);
+        if (dirty_test(&dirty_local, DIRTY_CW_SEND_WPM)) nvs_set_u8(s_nvs, KEY_CW_SEND_WPM, snap->cw_send_wpm);
+        if (dirty_test(&dirty_local, DIRTY_CW_KS_REST)) nvs_set_u8(s_nvs, KEY_CW_KS_REST, snap->cw_ks_restore);
         if (dirty_test(&dirty_local, DIRTY_SWR_LIMIT))    nvs_set_u8(s_nvs, KEY_SWR_LIMIT, snap->swr_limit_x10);
         if (dirty_test(&dirty_local, DIRTY_JS8_SUBMODE)) nvs_set_u8(s_nvs, KEY_JS8_SUBMODE, snap->js8_submode);
         if (dirty_test(&dirty_local, DIRTY_JS8_ALT_SUB)) nvs_set_u8(s_nvs, KEY_JS8_ALT_SUB, snap->js8_alt_submode);
@@ -1607,6 +1613,8 @@ static void load_from_nvs(qmx_settings_t *out)
             out->cw_tx_offset_hz = i16v;
         }
     }
+    if (nvs_get_u8(s_nvs, KEY_CW_SEND_WPM, &u8v) == ESP_OK) out->cw_send_wpm = (u8v >= 5 && u8v <= 40) ? u8v : 0;
+    if (nvs_get_u8(s_nvs, KEY_CW_KS_REST, &u8v) == ESP_OK) out->cw_ks_restore = u8v;
     if (nvs_get_u8(s_nvs, KEY_BP_REGION, &u8v) == ESP_OK) out->bandplan_region = (u8v <= 3) ? u8v : 0;
     if (nvs_get_u8(s_nvs, KEY_DISTANCE_MILES, &u8v) == ESP_OK) out->distance_in_miles = (u8v != 0);
     /* Anything other than the two known styles falls back to the historical
@@ -3381,6 +3389,45 @@ void settings_set_cw_tx_offset_hz(int16_t hz)
     s_pending.cw_tx_offset_hz = hz;
     xSemaphoreGive(s_mutex);
     mark_dirty(DIRTY_CW_TX_OFFSET);
+}
+
+void settings_set_cw_send_wpm(uint8_t wpm)
+{
+    if (!s_ready) return;
+    if (wpm) wpm = wpm < 5 ? 5 : wpm > 40 ? 40 : wpm;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    if (s_pending.cw_send_wpm == wpm) { xSemaphoreGive(s_mutex); return; }
+    s_pending.cw_send_wpm = wpm;
+    xSemaphoreGive(s_mutex);
+    mark_dirty(DIRTY_CW_SEND_WPM);
+}
+
+uint8_t settings_get_cw_send_wpm(void)
+{
+    if (!s_ready) return 0;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    uint8_t v = s_pending.cw_send_wpm;
+    xSemaphoreGive(s_mutex);
+    return v;
+}
+
+void settings_set_cw_ks_restore(uint8_t wpm_p1)
+{
+    if (!s_ready) return;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    if (s_pending.cw_ks_restore == wpm_p1) { xSemaphoreGive(s_mutex); return; }
+    s_pending.cw_ks_restore = wpm_p1;
+    xSemaphoreGive(s_mutex);
+    mark_dirty(DIRTY_CW_KS_REST);
+}
+
+uint8_t settings_get_cw_ks_restore(void)
+{
+    if (!s_ready) return 0;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    uint8_t v = s_pending.cw_ks_restore;
+    xSemaphoreGive(s_mutex);
+    return v;
 }
 
 void settings_set_cq_listen_every(uint8_t n)

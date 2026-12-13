@@ -1679,6 +1679,7 @@ static void refresh_hint(void)
 }
 
 // ---- WPM stepper -------------------------------------------------------------
+static void wpm_label_refresh(int key);
 static void wpm_step(int delta)
 {
     int cur = cat_get_keyer_wpm();
@@ -1687,7 +1688,7 @@ static void wpm_step(int delta)
     if (cur < CW_WPM_MIN) cur = CW_WPM_MIN;
     if (cur > CW_WPM_MAX) cur = CW_WPM_MAX;
     cat_request_keyer_wpm((uint8_t)cur);
-    if (s_lbl_wpm) lv_label_set_text_fmt(s_lbl_wpm, "%d WPM", cur);
+    wpm_label_refresh(cur);
 }
 
 static void wpm_minus_cb(lv_event_t *e) { (void)e; wpm_step(-1); }
@@ -1712,12 +1713,39 @@ static void wpm_plus_cb(lv_event_t *e)  { (void)e; wpm_step(+1); }
  * mismatch possible. A plain char buffer backs the display instead of a
  * textarea, since nothing here needs text-input focus/cursor machinery for
  * two digits. */
-static char s_wpm_buf[3] = {0};   /* up to 2 digits + NUL */
+/* F36 (Michael KZ4LY): two speeds in one window. Index 0 = key (paddle),
+ * the radio's own KS; index 1 = keyboard send, a Tab5 setting where an empty
+ * buffer means "same as key". */
+static char s_wpm_buf[2][3];      /* up to 2 digits + NUL */
+static char s_wpm_key_was[3];     /* to leave the radio alone if unchanged */
+static int  s_wpm_tab = 0;
 static lv_obj_t *s_wpm_disp = NULL;
+static lv_obj_t *s_wpm_tab_btn[2], *s_wpm_tab_lbl[2];
 
 static void wpm_disp_refresh(void)
 {
-    if (s_wpm_disp) lv_label_set_text(s_wpm_disp, s_wpm_buf[0] ? s_wpm_buf : "--");
+    const char *v = s_wpm_buf[s_wpm_tab];
+    if (s_wpm_disp)
+        lv_label_set_text(s_wpm_disp, v[0] ? v : s_wpm_tab ? "same as key" : "--");
+    for (int i = 0; i < 2; i++) {
+        const char *t = s_wpm_buf[i][0] ? s_wpm_buf[i] : i ? "= key" : "--";
+        lv_label_set_text_fmt(s_wpm_tab_lbl[i], "%s  %s",
+                              i ? "Keyboard send" : "Key (paddle)", t);
+        lv_obj_set_style_bg_color(s_wpm_tab_btn[i],
+                                  lv_color_hex(i == s_wpm_tab ? 0x1565c0 : 0x2a2f37), 0);
+    }
+}
+
+/* The CW page's speed text: one line when both speeds are equal. */
+static void wpm_label_refresh(int key)
+{
+    if (!s_lbl_wpm || key <= 0) return;
+    int send = settings_get_cw_send_wpm();
+    bool two = send && send != key;
+    lv_obj_set_style_text_font(s_lbl_wpm, two ? &lv_font_montserrat_20 : &lv_font_montserrat_24, 0);
+    lv_obj_set_y(s_lbl_wpm, two ? 60 : 67);
+    if (two) lv_label_set_text_fmt(s_lbl_wpm, "Key %d\nSend %d", key, send);
+    else     lv_label_set_text_fmt(s_lbl_wpm, "%d WPM", key);
 }
 
 static void wpm_popup_close(void)
@@ -1725,35 +1753,60 @@ static void wpm_popup_close(void)
     if (s_wpm_panel) lv_obj_add_flag(s_wpm_panel, LV_OBJ_FLAG_HIDDEN);
 }
 
-static void wpm_popup_apply(void)
+static int wpm_clamped(const char *buf)
 {
-    int v = s_wpm_buf[0] ? atoi(s_wpm_buf) : 0;
+    int v = atoi(buf);
     if (v < CW_WPM_MIN) v = CW_WPM_MIN;
     if (v > CW_WPM_MAX) v = CW_WPM_MAX;
-    cat_request_keyer_wpm((uint8_t)v);
-    if (s_lbl_wpm) lv_label_set_text_fmt(s_lbl_wpm, "%d WPM", v);
+    return v;
+}
+
+static void wpm_popup_apply(void)
+{
+    int send = s_wpm_buf[1][0] ? wpm_clamped(s_wpm_buf[1]) : 0;
+    settings_set_cw_send_wpm((uint8_t)send);
+    int key = cat_get_keyer_wpm();
+    if (s_wpm_buf[0][0] && strcmp(s_wpm_buf[0], s_wpm_key_was) != 0) {
+        key = wpm_clamped(s_wpm_buf[0]);
+        cat_request_keyer_wpm((uint16_t)key);
+    }
+    wpm_label_refresh(key);
     wpm_popup_close();
 }
 
 static void wpm_digit_cb(lv_event_t *e)
 {
-    size_t len = strlen(s_wpm_buf);
+    char *buf = s_wpm_buf[s_wpm_tab];
+    size_t len = strlen(buf);
     if (len >= 2) return;   // CW_WPM_MAX is two digits - a third can never be valid
-    char d = (char)(intptr_t)lv_event_get_user_data(e);
-    s_wpm_buf[len] = d;
-    s_wpm_buf[len + 1] = '\0';
+    buf[len] = (char)(intptr_t)lv_event_get_user_data(e);
+    buf[len + 1] = '\0';
     wpm_disp_refresh();
 }
 
 static void wpm_backspace_cb(lv_event_t *e)
 {
     (void)e;
-    size_t len = strlen(s_wpm_buf);
-    if (len > 0) s_wpm_buf[len - 1] = '\0';
+    char *buf = s_wpm_buf[s_wpm_tab];
+    size_t len = strlen(buf);
+    if (len > 0) buf[len - 1] = '\0';
     wpm_disp_refresh();
 }
 
 static void wpm_tick_cb(lv_event_t *e) { (void)e; wpm_popup_apply(); }
+static void wpm_cancel_cb(lv_event_t *e) { (void)e; wpm_popup_close(); }
+static void wpm_same_cb(lv_event_t *e)
+{
+    (void)e;
+    s_wpm_tab = 1;
+    s_wpm_buf[1][0] = '\0';
+    wpm_disp_refresh();
+}
+static void wpm_tab_cb(lv_event_t *e)
+{
+    s_wpm_tab = (int)(intptr_t)lv_event_get_user_data(e);
+    wpm_disp_refresh();
+}
 
 static void wpm_popup_backdrop_cb(lv_event_t *e)
 {
@@ -1797,7 +1850,8 @@ static void wpm_popup_open(void)
         // Box, digit grid and Cancel/OK sized from the same numbers the
         // macro editor already uses (56 px key height, 8 px gap) - a 3-wide
         // keypad plus a bottom row, not a copy of that window's own layout.
-        int box_w = 266, box_h = 412;
+        int box_w = 460, box_h = 594;
+        const int inner = 436, half = (436 - 10) / 2;
         lv_obj_t *box = lv_obj_create(s_wpm_panel);
         lv_obj_set_size(box, box_w, box_h);
         lv_obj_align(box, LV_ALIGN_CENTER, 0, 0);
@@ -1808,46 +1862,61 @@ static void wpm_popup_open(void)
         lv_obj_set_style_pad_all(box, 12, 0);
         lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
 
+        for (int i = 0; i < 2; i++) {
+            s_wpm_tab_btn[i] = wpm_key_make(box, i * (half + 10), 0, half, 56, "",
+                                            0x2a2f37, 0xffffff);
+            s_wpm_tab_lbl[i] = lv_obj_get_child(s_wpm_tab_btn[i], 0);
+            lv_obj_set_style_text_font(s_wpm_tab_lbl[i], &lv_font_montserrat_20, 0);
+            lv_obj_add_event_cb(s_wpm_tab_btn[i], wpm_tab_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        }
+
         s_wpm_disp = lv_label_create(box);
-        lv_obj_set_size(s_wpm_disp, box_w - 24, 50);
-        lv_obj_set_pos(s_wpm_disp, 0, 0);
+        lv_obj_set_size(s_wpm_disp, inner, 40);
+        lv_obj_set_pos(s_wpm_disp, 0, 64);
         lv_obj_set_style_text_color(s_wpm_disp, lv_color_hex(0xFFA040), 0);  // the page's own WPM-label colour
         lv_obj_set_style_text_font(s_wpm_disp, &lv_font_montserrat_32, 0);
         lv_obj_set_style_text_align(s_wpm_disp, LV_TEXT_ALIGN_CENTER, 0);
 
-        // Row 4 is tick / 0 / backspace - no separate Cancel/OK row. A tap
-        // outside the pad (the backdrop) applies the entered value too, so
-        // the tick is a shortcut for that, not the only way to confirm.
+        // A tap outside the box applies, as it did before there was a
+        // Cancel button.
         static const char *const DIGIT_ROWS[3][3] = {
             { "1", "2", "3" }, { "4", "5", "6" }, { "7", "8", "9" }
         };
-        int cell = 74, gap = 10, grid_top = 62;
+        int cell = 74, gap = 10, grid_top = 114;
+        const int pad_x = (inner - (3 * cell + 2 * gap)) / 2;
         for (int r = 0; r < 3; r++) {
             for (int c = 0; c < 3; c++) {
                 const char *t = DIGIT_ROWS[r][c];
-                lv_obj_t *k = wpm_key_make(box, c * (cell + gap), grid_top + r * (cell + gap),
+                lv_obj_t *k = wpm_key_make(box, pad_x + c * (cell + gap), grid_top + r * (cell + gap),
                                            cell, cell, t, 0x2a2f37, UI_COLOR_MODE_CW_TEXT);
                 lv_obj_add_event_cb(k, wpm_digit_cb, LV_EVENT_CLICKED, (void *)(intptr_t)t[0]);
             }
         }
         int row4_y = grid_top + 3 * (cell + gap);
-        lv_obj_t *tick = wpm_key_make(box, 0, row4_y, cell, cell, LV_SYMBOL_OK,
-                                      0x2e8b3a, 0xffffff);
-        lv_obj_add_event_cb(tick, wpm_tick_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *zero = wpm_key_make(box, cell + gap, row4_y, cell, cell, "0",
+        lv_obj_t *zero = wpm_key_make(box, pad_x + cell + gap, row4_y, cell, cell, "0",
                                       0x2a2f37, UI_COLOR_MODE_CW_TEXT);
         lv_obj_add_event_cb(zero, wpm_digit_cb, LV_EVENT_CLICKED, (void *)(intptr_t)'0');
-        lv_obj_t *bksp = wpm_key_make(box, (cell + gap) * 2, row4_y, cell, cell, LV_SYMBOL_BACKSPACE,
+        lv_obj_t *bksp = wpm_key_make(box, pad_x + (cell + gap) * 2, row4_y, cell, cell, LV_SYMBOL_BACKSPACE,
                                       0x2a2f37, 0xffffff);
         lv_obj_add_event_cb(bksp, wpm_backspace_cb, LV_EVENT_CLICKED, NULL);
+
+        lv_obj_t *same = wpm_key_make(box, 0, 450, inner, 56, "Send same as key",
+                                      0x2a2f37, 0xffffff);
+        lv_obj_add_event_cb(same, wpm_same_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *cancel = wpm_key_make(box, 0, 514, half, 56, "Cancel", 0x2a2f37, 0xffffff);
+        lv_obj_add_event_cb(cancel, wpm_cancel_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *ok = wpm_key_make(box, half + 10, 514, half, 56, "OK", 0x2e8b3a, 0xffffff);
+        lv_obj_add_event_cb(ok, wpm_tick_cb, LV_EVENT_CLICKED, NULL);
     }
 
     int cur = cat_get_keyer_wpm();
     if (cur <= 0) cur = CW_WPM_FALLBACK;
-    char curbuf[12];
-    snprintf(curbuf, sizeof(curbuf), "%d", cur);
-    strncpy(s_wpm_buf, curbuf, sizeof(s_wpm_buf) - 1);   // CW_WPM_MAX is two digits; a wider readback just truncates display, never crashes
-    s_wpm_buf[sizeof(s_wpm_buf) - 1] = '\0';
+    int send = settings_get_cw_send_wpm();
+    snprintf(s_wpm_buf[0], sizeof s_wpm_buf[0], "%d", cur > 99 ? 99 : cur);
+    memcpy(s_wpm_key_was, s_wpm_buf[0], sizeof s_wpm_key_was);
+    if (send) snprintf(s_wpm_buf[1], sizeof s_wpm_buf[1], "%d", send > 99 ? 99 : send);
+    else      s_wpm_buf[1][0] = '\0';
+    s_wpm_tab = 0;
     wpm_disp_refresh();
 
     lv_obj_clear_flag(s_wpm_panel, LV_OBJ_FLAG_HIDDEN);
@@ -2084,7 +2153,7 @@ static void tick_cb(lv_timer_t *t)
     }
 
     int wpm = cat_get_keyer_wpm();
-    if (wpm > 0 && s_lbl_wpm) lv_label_set_text_fmt(s_lbl_wpm, "%d WPM", wpm);
+    wpm_label_refresh(wpm);
 
     /* ⛔ THE ACTIVATION CAN CHANGE WHILE THIS PAGE IS UP. It is started and
      * stopped from the Activation window and over /api/cmd, neither of which

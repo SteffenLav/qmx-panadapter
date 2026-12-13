@@ -7959,6 +7959,7 @@ static esp_err_t settings_get_handler(httpd_req_t *req)
     // -1 until the radio has answered RG;. The browser must show that as
     // "unknown" rather than as 0 dB, which is a real and very deaf setting.
     cJSON_AddNumberToObject(root, "cw_tx_offset_hz", c->cw_tx_offset_hz);
+    cJSON_AddNumberToObject(root, "cw_send_wpm", c->cw_send_wpm);
     cJSON_AddNumberToObject(root, "qmx_rf_gain_db",  cat_get_rf_gain());
     /* Refresh for the next GET, as the drawer does on open - but at most once
      * every 30 s. RF gain is per band and changes only when someone changes it,
@@ -8729,6 +8730,8 @@ static esp_err_t settings_post_handler(httpd_req_t *req)
         cat_request_af_gain((uint16_t)(db * 4));
         cat_sidetone_mirror_from_af_gain((uint16_t)(db * 4));
     }
+    if (cJSON_IsNumber(it = cJSON_GetObjectItem(root, "cw_send_wpm")))
+        settings_set_cw_send_wpm((uint8_t)(it->valuedouble < 0 ? 0 : it->valuedouble > 40 ? 40 : it->valuedouble));
     if (cJSON_IsNumber(it = cJSON_GetObjectItem(root, "cw_tx_offset_hz")))
         settings_set_cw_tx_offset_hz((int16_t)it->valuedouble);   // clamps internally
     // RF gain is NOT stored on our side at all - it lives in the radio, per

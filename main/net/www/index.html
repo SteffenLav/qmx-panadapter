@@ -5849,6 +5849,10 @@ const SET_FIELDS = [
   ["Radio & display", "keyer_wpm",          "num",  "CW keyer speed (WPM)",
      "Sent to the radio over CAT and read back, so this shows what the QMX accepted. 0 selects Straight Key mode regardless of the keyer mode setting, which is the quick way to key down for a tune-up. Needs the CAT link up"],
 
+  /* F36 (Michael KZ4LY): two speeds. The Tab5 keeps this one. */
+  ["Radio & display", "cw_send_wpm",        "num",  "CW send speed (WPM)",
+     "Speed for text sent from the keyboard and the memories. 0 = same as the keyer speed above. 5 to 40. The paddle keeps the keyer speed; a fill keyed while a send is running goes out at the send speed, because the radio has only one"],
+
   /* PORT.A shared between the relay and a Unit GPS - Randy N4OPI, 2026-10-20.
      Here rather than beside the Pulse button because it is a fact about how
      the station is wired, not a parameter of one pulse. */
