@@ -1139,6 +1139,7 @@
   #pwr-val.say { color: var(--dim); white-space: normal; flex: 1 1 100%; }
   #pwr-slider { flex: 1 1 100%; min-width: 0; margin: 0.15rem 0 0; accent-color: var(--accent); }
   #pwr-slider[hidden] { display: none; }
+  #ft8-hop-hold[hidden], #ft8-hop-next[hidden] { display: none; }
   /* Unit GPS owns PORT.A: the relay row below is not broken, it is not
      applicable - greyed and inert, with its tooltip swapped for the reason. */
   #gpio-row.port-off { opacity: 0.5; }
@@ -1451,6 +1452,9 @@
         <!-- FT8/FT4 band hopping: the same line the Tab5 shows inside its
              Preset button. Empty unless two or more bands are ticked. -->
         <span id="dec-hop" style="margin-left:12px"></span>
+        <!-- Shown only while band hopping is on. -->
+        <button id="ft8-hop-hold" type="button" hidden title="Stay on this band. CQ and auto-answer carry on.">Hold band</button>
+        <button id="ft8-hop-next" type="button" hidden title="Go to the next ticked band at the next slot. A QSO finishes first.">Next band</button>
         <!-- The receive status - "RX: capturing..." / "RX: 11 decoded" - moved
              down here from the top status box (operator, 2026-09-02). It belongs
              beside the count of what has been heard, and it leaves the top line
@@ -1768,6 +1772,12 @@
         <span id="wspr-lasttx" class="wspr-ind"></span>
       </div>
       <div id="wspr-status" class="wspr-ind" style="margin:6px 0 8px;"></div>
+      <!-- Shown only while band hopping is on. -->
+      <div id="wspr-hop-row" hidden style="margin:0 0 8px;">
+        <button id="wspr-hop-hold" type="button" title="Stay on this band. Transmit cycles stay here too.">Hold band</button>
+        <button id="wspr-hop-next" type="button" title="Go to the next ticked band when this cycle ends.">Next band</button>
+        <span id="wspr-hop-note" class="wspr-ind"></span>
+      </div>
       <!-- The rest of the Tab5's left pane. Operator, 2026-09-02: "I still see
            no: Stations per cycle graphics - Best DX - wsprnet data". Every
            figure comes from /api/wspr, i.e. from the same accessors the Tab5
@@ -4828,6 +4838,23 @@ document.addEventListener("change", (e) => {
   else if (e.target.id === "sstv-file" && e.target.files[0]) { picUpload(e.target.files[0]); e.target.value = ""; }
 });
 
+
+/* Band hopping's Hold band / Next band. h is the device's hop object, absent
+   when hopping is off - then the buttons are not shown at all. */
+function paintHopBtns(page, h) {
+  const hold = document.getElementById(page + "-hop-hold");
+  const next = document.getElementById(page + "-hop-next");
+  if (!hold || !next) return;
+  hold.hidden = next.hidden = !h;
+  if (!h) return;
+  hold.textContent = h.held ? "Resume" : "Hold band";
+  hold.dataset.op = h.held ? "resume" : "hold";
+  if (!hold.onclick) {
+    hold.onclick = () => sendCmd({ action: "hop", page, op: hold.dataset.op });
+    next.onclick = () => sendCmd({ action: "hop", page, op: "next" });
+  }
+}
+
 async function sendCmd(payload, opts) {
   // Returns the parsed reply, or null. It used to await the fetch and throw the
   // body away, which made every refusal invisible: /api/cmd answers an unknown
@@ -7252,6 +7279,10 @@ async function pollWspr() {
       ? "last TX " + j.last_tx_watts.toFixed(1) + " W  SWR " + (j.last_tx_swr || 0).toFixed(2)
       : "";
     document.getElementById("wspr-status").textContent = j.rx_status || "";
+    paintHopBtns("wspr", j.hop);
+    document.getElementById("wspr-hop-row").hidden = !j.hop;
+    document.getElementById("wspr-hop-note").textContent =
+      !j.hop ? "" : j.hop.next_pending ? "next band when this cycle ends" : j.hop.held ? "held on this band" : "";
     /* Keep the button honest: wspr_tx_en is changed by the Tab5 button and, on
        entry, forced off by the firmware - so the label must follow the device
        rather than remember what this page last clicked. */
@@ -9958,9 +9989,12 @@ async function tick() {
             t = "Hop: next " + h.next + "m in " + Math.floor(h.secs / 60) + ":" + String(h.secs % 60).padStart(2, "0") +
                 (h.cq ? ", CQ " + h.cq : "");
           else if (h) t = "Hop: " + h.bands;
+          if (h && !h.blocked && h.next_pending && h.next) t = "Hop: to " + h.next + "m at next slot";
+          else if (h && !h.blocked && h.held) { t = "Hop held on this band"; c = "#ffa040"; }
           el.textContent = t;
           el.style.color = c;
         }
+        paintHopBtns("ft8", h);
       }
       if (typeof s.ft8.cq_parity === "number") renderCqParity(s.ft8.cq_parity, true);
       /* The occupancy strip and the slot clock. Redrawn only when the picture

@@ -1129,6 +1129,66 @@ static void build_left_extras(void)
 
 static int64_t s_hop_done_cycle = -1;
 
+/* Hold band / Next band (Mark N8MH, 2026-12-13). Hold keeps the current band,
+ * transmit cycles included. Next hops once at the next cycle, held or not.
+ * Both are forgotten when hopping is switched off. RAM only. */
+static volatile bool s_hop_hold;
+static volatile bool s_hop_next;
+
+/* For the page and the web: is hopping on, and are Hold / Next in force. */
+bool wspr_screen_view_hop_state(bool *held, bool *next_pending)
+{
+    const uint16_t mask = settings_get_wspr_hop_mask();
+    uint8_t idx[16];
+    const int n = wspr_bands_available(idx, (int)sizeof(idx));
+    int ticked = 0;
+    for (int i = 0; i < n; i++) if (mask & (1u << idx[i])) ticked++;
+    const bool on = ticked >= 2;
+    if (!on) s_hop_hold = s_hop_next = false;
+    if (held)         *held = s_hop_hold;
+    if (next_pending) *next_pending = s_hop_next;
+    return on;
+}
+
+void wspr_screen_view_hop_set_hold(bool hold)
+{
+    s_hop_hold = hold;
+    ESP_LOGI(TAG, "band hop %s", hold ? "held on this band" : "resumed");
+}
+
+void wspr_screen_view_hop_request_next(void)
+{
+    s_hop_next = true;
+    ESP_LOGI(TAG, "next band asked for by the operator");
+}
+
+static band_hop_btns_t s_hop_btns;
+static lv_obj_t *s_list;          /* the decode list, declared again below */
+
+static void hop_btns_refresh(void)
+{
+    bool held = false, next = false;
+    const bool on = wspr_screen_view_hop_state(&held, &next);
+    if (band_hop_btns_paint(&s_hop_btns, on, held, next) && s_list)
+        lv_obj_set_height(s_list, MID_H - LIST_Y - 34 - (on ? BAND_HOP_STRIP_H : 0));
+}
+
+static void hop_hold_cb(lv_event_t *e)
+{
+    (void)e;
+    bool held = false;
+    wspr_screen_view_hop_state(&held, NULL);
+    wspr_screen_view_hop_set_hold(!held);
+    hop_btns_refresh();
+}
+
+static void hop_next_cb(lv_event_t *e)
+{
+    (void)e;
+    wspr_screen_view_hop_request_next();
+    hop_btns_refresh();
+}
+
 static void hop_maybe(void)
 {
     /* ⛔ ONLY WHILE THE WSPR RECEIVER IS ACTUALLY RUNNING (Dirk DK7CVD,
@@ -1152,10 +1212,11 @@ static void hop_maybe(void)
 
     qmx_settings_t hs;
     settings_load_all(&hs);
-    if (!hs.wspr_hop_en) return;
-
     const uint16_t mask = hs.wspr_hop_mask;
-    if (__builtin_popcount(mask) < 2) return;
+    if (!hs.wspr_hop_en || __builtin_popcount(mask) < 2) {
+        s_hop_hold = s_hop_next = false;
+        return;
+    }
 
     /* The reachability test below reads s_avail, which is filled when the page
        is BUILT. Now that hopping runs with the page hidden - and the page is
@@ -1169,6 +1230,8 @@ static void hop_maybe(void)
     const int64_t next_cycle = (int64_t)(now / 120) + 1;
     if ((now % 120) < (120 - HOP_LEAD_SEC)) return;
     if (s_hop_done_cycle == next_cycle) return;  /* already hopped for it */
+    const bool manual = s_hop_next;
+    if (s_hop_hold && !manual) return;
 
     /* ⛔ A TRANSMIT CYCLE PICKS ITS OWN BAND - see wspr_sched_tx_band_slot().
      * Mark N8MH, QDX build 21 (2026-12-05): 80/60/40/30/20 ticked, stay 1,
@@ -1179,7 +1242,7 @@ static void hop_maybe(void)
      * receive dwell, and the rotation below carries on from wherever this
      * leaves the radio. The single forced first burst is not predicted here
      * and goes out on whatever band is current. */
-    if (hs.wspr_tx_en && hs.wspr_tx_cycles > 0 &&
+    if (!manual && hs.wspr_tx_en && hs.wspr_tx_cycles > 0 &&
         wspr_sched_is_tx_cycle(next_cycle, hs.wspr_tx_cycles, hs.wspr_rx_cycles)) {
         int list[N_BANDS], n = 0;
         for (int i = 0; i < N_BANDS; i++) {
@@ -1210,7 +1273,7 @@ static void hop_maybe(void)
     {
         const int stay = (hs.wspr_hop_stay_cycles >= 1 && hs.wspr_hop_stay_cycles <= 30)
                        ? hs.wspr_hop_stay_cycles : 1;
-        if (next_cycle % stay != 0) return;
+        if (!manual && next_cycle % stay != 0) return;
     }
 
     /* Next ticked band AFTER the current one, wrapping - so the rotation is the
@@ -1239,6 +1302,7 @@ static void hop_maybe(void)
     }
 
     s_hop_done_cycle = next_cycle;
+    s_hop_next = false;
     settings_set_wspr_dial_hz(kBands[pick].dial_hz);
     wspr_rx_wf_floor_reset();   /* the new band has its own noise floor */
     /* ⭐ AND TELL THE TOP BAR. John W5JSS, 2026-09-25: the WSPR page showed
@@ -2209,6 +2273,9 @@ void wspr_screen_view_init(lv_obj_t *parent)
      * operator saw the "R" of WSPR disappear behind the waterfall. Raising it
      * once more, after the last sibling exists, is what actually puts it in
      * front. */
+    band_hop_btns_create(s_container, LIST_X + 8, MID_H - BAND_HOP_BTN_H - 2, &s_hop_btns,
+                         hop_hold_cb, hop_next_cb);
+
     lv_obj_move_foreground(s_lbl_title);
 }
 
@@ -2708,6 +2775,7 @@ void wspr_screen_view_tick(void)
     /* After the visibility guard: these read the spot store under its mutex and
      * walk a 256-entry ring, which is pure cost on a page nobody is looking at. */
     refresh_left_extras();
+    hop_btns_refresh();
 
     /* ---- re-arm triggers, then the pending push ---------------------- */
     {

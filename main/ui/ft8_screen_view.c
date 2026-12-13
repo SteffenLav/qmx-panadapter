@@ -3584,6 +3584,32 @@ void ft8_screen_view_refresh_preset(void)
  * Hopping (two or more of the radio's bands ticked): the band name replaces
  * "Preset:", like the WSPR page's dial button, and a second, smaller line
  * says where it goes next or why it is not hopping now. */
+static band_hop_btns_t s_hop_btns;
+
+static void hop_hold_cb(lv_event_t *e)
+{
+    (void)e;
+    ft8_hop_state_t hs;
+    ft8_hop_get_state(&hs);
+    ft8_hop_set_hold(!hs.held);
+    preset_button_paint(cat_get_frequency());
+}
+
+static void hop_next_cb(lv_event_t *e)
+{
+    (void)e;
+    ft8_hop_request_next();
+    preset_button_paint(cat_get_frequency());
+}
+
+/* The list's height with the strip taken off while it shows. JS8 lays its own
+ * panes out in js8_tabs_apply() and never hops. */
+static int hop_strip_px(void)
+{
+    return (s_hop_btns.hold && !lv_obj_has_flag(s_hop_btns.hold, LV_OBJ_FLAG_HIDDEN))
+           ? BAND_HOP_STRIP_H : 0;
+}
+
 static void preset_button_paint(uint32_t hz)
 {
     if (!s_btn_freq || !hz) return;
@@ -3592,6 +3618,12 @@ static void preset_button_paint(uint32_t hz)
 
     ft8_hop_state_t hs;
     ft8_hop_get_state(&hs);
+
+    const ft8_op_mode_t om = ft8_op_mode_get();
+    const bool js8 = om != FT8_OP_MODE_FT8 && om != FT8_OP_MODE_FT4;
+    if (band_hop_btns_paint(&s_hop_btns, hs.hopping && !js8, hs.held, hs.next_pending)
+        && s_list && !js8)
+        lv_obj_set_height(s_list, MID_H - 30 - hop_strip_px());
 
     char fs[20], b[48];
     format_freq_hz(hz, g_freq_style, fs, sizeof(fs));
@@ -3626,6 +3658,12 @@ static void preset_button_paint(uint32_t hz)
     if (hs.blocked) {
         snprintf(h, sizeof h, "Hop paused: %s", hs.blocked);
         c = lv_color_hex(0xFFA040);                 /* amber: the TX-armed colour family */
+    } else if (hs.next_pending && hs.next_band[0]) {
+        snprintf(h, sizeof h, "Hop: to %sm at next slot", hs.next_band);
+        c = lv_color_hex(0xA0E0A0);
+    } else if (hs.held) {
+        snprintf(h, sizeof h, "Hop held on this band");
+        c = lv_color_hex(0xFFA040);
     } else if (hs.next_band[0] && hs.secs_to_hop >= 0) {
         if (hs.cq_period >= 0 && ft8_qso_get_state() == FT8_QSO_CQ)
             snprintf(h, sizeof h, "Next %sm in %d:%02d, CQ %s"   /* 272 px at 18 pt: kept short */, hs.next_band,
@@ -5107,7 +5145,7 @@ static void js8_tabs_apply(void)
     if (s_list) {
         lv_obj_set_pos(s_list, 0, top + 30);
         lv_obj_set_size(s_list, RIGHT_W,
-                        js8 ? (JS8_STN_H - 30) : (MID_H - top - 30));
+                        js8 ? (JS8_STN_H - 30) : (MID_H - top - 30 - hop_strip_px()));
     }
     if (s_conv_pane) {
         if (js8) lv_obj_clear_flag(s_conv_pane, LV_OBJ_FLAG_HIDDEN);
@@ -5978,6 +6016,10 @@ void ft8_screen_view_init(lv_obj_t *parent)
     ESP_LOGI(TAG, "row pool built (%d rows, heap_i %u -> %u, delta %d B)",
              MAX_ROWS, (unsigned)heap_before, (unsigned)heap_after,
              (int)heap_after - (int)heap_before);
+
+    /* Created after the right pane so they are drawn over it. */
+    band_hop_btns_create(s_container, LEFT_W + 8, MID_H - BAND_HOP_BTN_H, &s_hop_btns,
+                         hop_hold_cb, hop_next_cb);
 
     build_js8_tabs();
     js8_tabs_apply();

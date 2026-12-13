@@ -96,5 +96,11 @@ typedef struct {
     int         secs_to_hop;
     int         dwell_min;      /* stay per band in force */
     int         cq_period;      /* ft8_hop_cq_parity(): -1, 0 EVEN, 1 ODD */
+    bool        held;           /* Hold band is on */
+    bool        next_pending;   /* Next band asked for, not yet done */
 } ft8_hop_state_t;
 void ft8_hop_get_state(ft8_hop_state_t *out);
+
+/* The operator's Hold band / Resume and Next band buttons. Any thread. */
+void ft8_hop_set_hold(bool hold);
+void ft8_hop_request_next(void);

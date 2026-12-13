@@ -1,5 +1,6 @@
 #pragma once
 #include "lvgl.h"
+#include <stdbool.h>
 #include <stdint.h>
 
 /* The WSPR page: a sibling screen to Panadapter and FT8, shown while
@@ -73,6 +74,11 @@ int wspr_bands_available(uint8_t *out, int max);
  * lives in the settings drawer rather than on this page; the modal parents to
  * lv_layer_top(), so it does not care whether this page is visible. */
 void wspr_screen_view_open_hop_picker(void);
+
+/* Hold band / Next band. Returns true while band hopping is on. Any thread. */
+bool wspr_screen_view_hop_state(bool *held, bool *next_pending);
+void wspr_screen_view_hop_set_hold(bool hold);
+void wspr_screen_view_hop_request_next(void);
 
 /* The legal WSPR duty-cycle values, shared with the settings drawer so the two
  * places that offer them cannot drift apart. WSPR asks "what fraction of cycles

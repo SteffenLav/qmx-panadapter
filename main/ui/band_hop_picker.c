@@ -136,3 +136,55 @@ void band_hop_picker_open(const char *title, const char *hint,
     lv_obj_set_style_text_font(dl, &lv_font_montserrat_32, 0);
     lv_obj_center(dl);
 }
+
+static lv_obj_t *strip_btn(lv_obj_t *parent, const char *txt, int x, int y, lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_btn_create(parent);
+    lv_obj_set_size(b, BAND_HOP_BTN_W, BAND_HOP_BTN_H);
+    lv_obj_set_pos(b, x, y);
+    lv_obj_set_style_radius(b, 4, 0);
+    lv_obj_set_style_border_width(b, 0, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(UI_COLOR_SURFACE_RAISED), 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = lv_label_create(b);
+    lv_label_set_text(l, txt);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
+    lv_obj_center(l);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+    return b;
+}
+
+void band_hop_btns_create(lv_obj_t *parent, int x, int y, band_hop_btns_t *b,
+                          lv_event_cb_t hold_cb, lv_event_cb_t next_cb)
+{
+    b->hold = strip_btn(parent, "Hold band", x, y, hold_cb);
+    b->next = strip_btn(parent, "Next band", x + BAND_HOP_BTN_W + 8, y, next_cb);
+    b->hold_lbl = lv_obj_get_child(b->hold, 0);
+}
+
+bool band_hop_btns_paint(const band_hop_btns_t *b, bool show, bool held, bool next_pending)
+{
+    if (!b->hold) return false;
+    const bool was = !lv_obj_has_flag(b->hold, LV_OBJ_FLAG_HIDDEN);
+    if (show != was) {
+        if (show) {
+            lv_obj_clear_flag(b->hold, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(b->next, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(b->hold, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(b->next, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    if (!show) return show != was;
+    /* Only on a change: a set_text on every tick would redraw the button. */
+    const char *want = held ? "Resume" : "Hold band";
+    if (strcmp(lv_label_get_text(b->hold_lbl), want) != 0) {
+        lv_label_set_text(b->hold_lbl, want);
+        lv_obj_set_style_bg_color(b->hold, lv_color_hex(held ? 0x8b6914 : UI_COLOR_SURFACE_RAISED), 0);
+    }
+    const lv_color_t nc = lv_color_hex(next_pending ? 0x1a5090 : UI_COLOR_SURFACE_RAISED);
+    if (!lv_color_eq(lv_obj_get_style_bg_color(b->next, 0), nc))
+        lv_obj_set_style_bg_color(b->next, nc, 0);
+    return show != was;
+}

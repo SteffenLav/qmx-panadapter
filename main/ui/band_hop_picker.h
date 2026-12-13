@@ -9,6 +9,7 @@
  * init offered every band on every radio), the bit each band sets, the current
  * mask, and two callbacks. Parents to lv_layer_top(), so it opens from the
  * drawer with the page hidden. */
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "lvgl.h"
@@ -39,3 +40,16 @@ void band_hop_picker_open(const char *title, const char *hint,
                           uint16_t mask,
                           band_hop_mask_cb_t changed, void (*closed)(void),
                           void (*extra)(lv_obj_t *panel));
+
+/* ---- Hold band / Next band ------------------------------------------------
+ * The two buttons the FT8/FT4 and WSPR pages show only while band hopping is
+ * on. Same place on both: bottom left of the list, which gives up
+ * BAND_HOP_STRIP_H px while they are up. */
+#define BAND_HOP_BTN_W   180
+#define BAND_HOP_BTN_H    64   /* ~8 mm on the glass */
+#define BAND_HOP_STRIP_H  68
+typedef struct { lv_obj_t *hold, *next, *hold_lbl; } band_hop_btns_t;
+void band_hop_btns_create(lv_obj_t *parent, int x, int y, band_hop_btns_t *b,
+                          lv_event_cb_t hold_cb, lv_event_cb_t next_cb);
+/* Returns true when show/hide changed, so the page can resize its list. */
+bool band_hop_btns_paint(const band_hop_btns_t *b, bool show, bool held, bool next_pending);

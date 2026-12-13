@@ -294,6 +294,8 @@ static void add_ft8_tx_status(cJSON *root)
                 if (hs.blocked) cJSON_AddStringToObject(h, "blocked", hs.blocked);
                 if (hs.next_band[0]) cJSON_AddStringToObject(h, "next", hs.next_band);
                 cJSON_AddNumberToObject(h, "secs", hs.secs_to_hop);
+                cJSON_AddBoolToObject(h, "held", hs.held);
+                cJSON_AddBoolToObject(h, "next_pending", hs.next_pending);
                 /* The CQ split's period, while a CQ run is calling. */
                 if (hs.cq_period >= 0 && ft8_qso_get_state() == FT8_QSO_CQ)
                     cJSON_AddStringToObject(h, "cq", hs.cq_period == 0 ? "EVEN" : "ODD");
@@ -2590,6 +2592,36 @@ static esp_err_t cmd_handler(httpd_req_t *req)
             httpd_resp_sendstr(req, msg);
             return ESP_OK;
         }
+    } else if (action && strcmp(action, "hop") == 0) {
+        /* Hold band / Resume / Next band, the Tab5's two buttons.
+         *   {"action":"hop","page":"ft8"|"wspr","op":"hold"|"resume"|"next"}
+         * Only while hopping is on. Keys nothing. */
+        const char *page = cJSON_GetStringValue(cJSON_GetObjectItem(root, "page"));
+        const char *op   = cJSON_GetStringValue(cJSON_GetObjectItem(root, "op"));
+        const bool wspr = page && strcmp(page, "wspr") == 0;
+        const char *err = NULL;
+        bool on = false;
+        if (wspr) {
+            on = wspr_screen_view_hop_state(NULL, NULL);
+        } else if (page && strcmp(page, "ft8") == 0) {
+            ft8_hop_state_t hs;
+            ft8_hop_get_state(&hs);
+            on = hs.hopping;
+        }
+        if (!on) err = "band hopping is not on";
+        else if (op && strcmp(op, "next") == 0) {
+            if (wspr) wspr_screen_view_hop_request_next(); else ft8_hop_request_next();
+        } else if (op && (strcmp(op, "hold") == 0 || strcmp(op, "resume") == 0)) {
+            const bool hold = op[0] == 'h';
+            if (wspr) wspr_screen_view_hop_set_hold(hold); else ft8_hop_set_hold(hold);
+        } else err = "op must be hold, resume or next";
+        cJSON_Delete(root);
+        httpd_resp_set_type(req, "application/json");
+        char msg[96];
+        if (err) snprintf(msg, sizeof msg, "{\"ok\":false,\"error\":\"%s\"}", err);
+        else     snprintf(msg, sizeof msg, "{\"ok\":true}");
+        httpd_resp_sendstr(req, msg);
+        return ESP_OK;
     } else if (action && strcmp(action, "set_ft8_mode") == 0) {
         // #221: switch FT8/FT4 from the API. This is not merely a setting - the
         // Tab5's own preset also retunes the radio, clears stale decodes and
@@ -9416,6 +9448,17 @@ static esp_err_t wspr_handler(httpd_req_t *req)
     cJSON *root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "spots_held",   total);
     cJSON_AddNumberToObject(root, "unique_calls", wspr_spots_unique_calls());
+    /* Present only while band hopping is on - the page's Hold / Next buttons. */
+    {
+        bool held = false, next = false;
+        if (wspr_screen_view_hop_state(&held, &next)) {
+            cJSON *h = cJSON_AddObjectToObject(root, "hop");
+            if (h) {
+                cJSON_AddBoolToObject(h, "held", held);
+                cJSON_AddBoolToObject(h, "next_pending", next);
+            }
+        }
+    }
     /* The distance unit is the DEVICE's setting, so it travels with the data.
        km is always what the spots carry; this says how to label and convert
        them, so the two screens cannot disagree the way they just did. */

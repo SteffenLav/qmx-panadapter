@@ -1259,6 +1259,7 @@ int      settings_get_ft8_cq_parity(void);      // narrow: -1 any, 0 even, 1 odd
 bool     settings_get_ft8_hop_cq_split(void);   // narrow
 bool     settings_get_ft8_auto_pileup(void);    // narrow: ft8_filters.auto_pileup
 uint8_t  settings_get_wspr_hop_stay_cycles(void); // narrow, 1..30
+uint16_t settings_get_wspr_hop_mask(void);        // narrow, same reason as ft8_hop_mask
 bool settings_get_ft8_robot_en(void);     // narrow: ft8_filters.robot_en, same reason
 bool settings_get_roster_lotw_only(void); // narrow: the LoTW list is fetched only while on
 bool settings_get_roster_wavelog(void);   // narrow: the Wavelog pull runs only while on

@@ -313,11 +313,41 @@ static void stay_track(int64_t next_boundary_ms)
     stay_set(((next_boundary_ms - 1) / d) * d, band);
 }
 
+/* ---- Hold band / Next band (Mark N8MH, 2026-12-13) ---------------------------
+ * The operator's two buttons, on the Tab5 and the web page. Hold keeps the
+ * radio on the current band; CQ and auto-answer carry on there. Next hops once
+ * at the next slot boundary, held or not, and waits for the same reasons as a
+ * timed hop. Both are forgotten when hopping is switched off. RAM only. */
+static volatile bool s_hold;
+static volatile bool s_next_req;
+
+void ft8_hop_set_hold(bool hold)
+{
+    if (hold == s_hold) return;
+    s_hold = hold;
+    /* After a resume the stay is taken from the UTC grid again. Without this
+     * the old stay is long used up and the radio hops at once. */
+    if (!hold) stay_set(0, -1);
+    ESP_LOGI(TAG, "band hop %s", hold ? "held on this band" : "resumed");
+}
+
+void ft8_hop_request_next(void)
+{
+    s_next_req = true;
+    ESP_LOGI(TAG, "next band asked for by the operator");
+}
+
 bool ft8_hop_due(int64_t next_boundary_ms)
 {
-    if (__builtin_popcount(usable_mask(settings_get_ft8_hop_mask(), ft8_op_mode_get())) < 2) return false;
+    if (__builtin_popcount(usable_mask(settings_get_ft8_hop_mask(), ft8_op_mode_get())) < 2) {
+        s_hold = s_next_req = false;
+        return false;
+    }
     stay_track(next_boundary_ms);
-    if (next_boundary_ms < stay_from_ms() + (int64_t)dwell_sec() * 1000) return false;
+    if (!s_next_req) {
+        if (s_hold) return false;
+        if (next_boundary_ms < stay_from_ms() + (int64_t)dwell_sec() * 1000) return false;
+    }
     return blocked_reason() == NULL;
 }
 
@@ -331,7 +361,8 @@ static int64_t first_slot_from(int64_t t, int64_t p, int odd)
 
 int ft8_hop_cq_plan(int *parity)
 {
-    if (!settings_get_ft8_hop_cq_split()) return -1;
+    /* Held: there is no stay to split, the TXCQ setting decides. */
+    if (s_hold || !settings_get_ft8_hop_cq_split()) return -1;
     if (__builtin_popcount(usable_mask(settings_get_ft8_hop_mask(), ft8_op_mode_get())) < 2) return -1;
     struct timeval tv;
     gettimeofday(&tv, NULL);
@@ -410,6 +441,7 @@ bool ft8_hop_run(int64_t next_boundary_ms)
              cur >= 0 ? kHopBands[cur] : "?", kHopBands[nb], (unsigned long)hz,
              (long long)lead_ms);
     stay_set(next_boundary_ms, nb);
+    s_next_req = false;
     /* Callers in the pileup were heard on the old band; auto-work would call
      * them here. The operator's own band change clears it the same way
      * (ft8_band_change_stand_down); the hop keeps the CQ run and auto-answer,
@@ -448,6 +480,7 @@ bool ft8_hop_run_at_boundary(int64_t boundary_ms)
     ESP_LOGI(TAG, "band hop %s -> %s m (%lu Hz) AT the boundary (the gap before it was too short)",
              cur >= 0 ? kHopBands[cur] : "?", kHopBands[nb], (unsigned long)hz);
     stay_set(boundary_ms, nb);
+    s_next_req = false;
     ft8_pileup_clear();
     return true;
 }
@@ -468,7 +501,9 @@ void ft8_hop_get_state(ft8_hop_state_t *out)
     uint16_t usable = usable_mask(settings_get_ft8_hop_mask(), mode);
     ft8_hop_mask_text(usable, out->bands, sizeof out->bands);
     out->hopping = __builtin_popcount(usable) >= 2;
-    if (!out->hopping) return;
+    if (!out->hopping) { s_hold = s_next_req = false; return; }
+    out->held         = s_hold;
+    out->next_pending = s_next_req;
     out->blocked = blocked_reason();
     int nb = next_band(usable, band_index_for(cat_get_frequency()));
     if (nb >= 0) snprintf(out->next_band, sizeof out->next_band, "%s", kHopBands[nb]);

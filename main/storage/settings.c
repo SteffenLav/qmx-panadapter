@@ -2606,6 +2606,15 @@ bool settings_get_ft8_tap_auto_work(void)
  * Preset button, 1 Hz). A settings_load_all() there put a 4268 B
  * qmx_settings_t on the stack and crashed httpd (Stack protection fault,
  * bench1 2026-11-25, 7005d57a). */
+uint16_t settings_get_wspr_hop_mask(void)
+{
+    if (!s_ready) return 0;
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    uint16_t v = s_pending.wspr_hop_mask;
+    xSemaphoreGive(s_mutex);
+    return v;
+}
+
 uint16_t settings_get_ft8_hop_mask(void)
 {
     if (!FT8_HOP_ENABLED) return 0;   /* kill switch - settings.h */
