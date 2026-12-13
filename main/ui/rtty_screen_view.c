@@ -11,6 +11,7 @@
 #include "feat/psk31_mode.h"
 #include "feat/olivia_mode.h"
 #include "wefax_view.h"
+#include "navtex_view.h"
 #include "cw_screen_view.h"   /* CW_PANE_W - the shared left-pane width */
 #include "ui_theme.h"
 #include "ui.h"
@@ -858,7 +859,8 @@ static void apply_variant(void)
     set_hidden(s_btn_stop, nav);
     for (int i = 0; i < 5; i++) set_hidden(s_tx_btn[i], nav);
     set_hidden(s_lbl_afc, nav);
-    if (nav) lv_obj_set_pos(s_btn_clear, 10, 244);
+    if (nav) lv_obj_set_pos(s_btn_clear, 165, 500);   /* beside "Messages" */
+    navtex_view_set(s_pane, s_container, PANE_W, MID_W - PANE_W, MID_H - BANDPLAN_H, nav);
     s_shown_oliv = -1;
     s_tx_style = -1;
 }
@@ -990,7 +992,9 @@ static void timer_cb(lv_timer_t *t)
     } else if (st.fs_hz <= 0) {
         snprintf(s, sizeof s, "Waiting for audio");
     } else if (s_var == RTTY_VAR_NAVTEX) {
-        snprintf(s, sizeof s, "%s 4209.5 kHz", st.present ? "Decoding" : "Listening");
+        const uint32_t hz = dial + NAVTEX_AUDIO_HZ;
+        snprintf(s, sizeof s, "%s %u.%u kHz", st.present ? "Decoding" : "Listening",
+                 (unsigned)(hz / 1000), (unsigned)(hz % 1000 / 100));
     } else {
         snprintf(s, sizeof s, "%s at %d Hz", st.present ? "Decoding" : "Listening",
                  st.cfg.offset_hz + (int)st.afc_hz);
@@ -1021,7 +1025,7 @@ void rtty_screen_view_tap_hz(uint32_t tapped_hz)
         ui_toast("Not a valid frequency");
         return;
     }
-    if (s_var == RTTY_VAR_NAVTEX) return;        /* F09: one fixed frequency */
+    if (s_var == RTTY_VAR_NAVTEX) return;        /* F09: channel buttons, no tap tuning */
     uint32_t dial = cat_get_frequency();
     if (tapped_hz > RTTY_TAP_AUDIO_HZ) {
         uint32_t want = cat_quantise_dial_hz(tapped_hz - RTTY_TAP_AUDIO_HZ);
@@ -1075,7 +1079,7 @@ int rtty_screen_view_mark_offset_hz(void)
 
 void rtty_screen_view_tune_mark_hz(uint32_t mark_hz)
 {
-    if (s_var == RTTY_VAR_NAVTEX) return;        /* F09: one fixed frequency */
+    if (s_var == RTTY_VAR_NAVTEX) return;        /* F09: channel buttons, no tap tuning */
     rtty_rx_cfg_t c;
     rtty_rx_get_cfg(&c);
     int h = s_var != RTTY_VAR_RTTY ? 0 : (int)lroundf(c.shift_hz / 2.0f);

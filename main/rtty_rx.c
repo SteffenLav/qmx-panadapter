@@ -425,10 +425,13 @@ static void psk31_path(const float *re, const float *im, int n, float fs_hz, int
 
 /* F09: the NavTex (SITOR-B) decoder in the same place. Audio task only. */
 static EXT_RAM_BSS_ATTR navtex_t s_nav;
+static EXT_RAM_BSS_ATTR navtex_log_t s_nav_log;
+const navtex_log_t *rtty_rx_navtex_log(void) { return &s_nav_log; }
 static void nav_char(char c, void *user)
 {
     (void)user;
     put_char((unsigned char)c);
+    navtex_msg_feed(&s_nav_log, c);
 }
 
 static void navtex_path(const float *re, const float *im, int n, float fs_hz, int nco_hz, uint32_t seq)
@@ -440,6 +443,7 @@ static void navtex_path(const float *re, const float *im, int n, float fs_hz, in
     if (!run || s_running || seq != have_seq || fs_hz != have_fs || nco_hz != have_nco) {
         have_seq = seq; have_fs = fs_hz; have_nco = nco_hz;
         run = navtex_init(&s_nav, (int)fs_hz, (float)(NAVTEX_AUDIO_HZ - nco_hz));
+        navtex_msg_abort(&s_nav_log);   /* a retune cuts the message short */
         s_running = false;          /* RTTY's Auto and restart logic stay idle */
         if (!run) return;
         s_line_n = 0;

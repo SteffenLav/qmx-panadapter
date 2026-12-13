@@ -48,3 +48,23 @@ void navtex_mode_select(bool navtex)
     s_sel = navtex;
     store("sel", navtex);
 }
+
+uint32_t navtex_mode_dial_hz(void)
+{
+    uint32_t hz = 0;
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_u32(h, "dial", &hz);
+        nvs_close(h);
+    }
+    return hz ? hz : NAVTEX_DIAL_HZ;
+}
+
+void navtex_mode_set_dial_hz(uint32_t hz)
+{
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_u32(h, "dial", hz);
+    nvs_commit(h);
+    nvs_close(h);
+}

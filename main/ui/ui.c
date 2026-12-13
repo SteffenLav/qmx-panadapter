@@ -513,7 +513,7 @@ uint32_t ui_band_change_target_hz(uint32_t center_hz, uint32_t recalled_hz)
         return f ? f : recalled_hz;
     }
     if (wefax_mode_active()) return wefax_mode_dial_hz();   /* F10: a station, not a band */
-    if (navtex_mode_active()) return NAVTEX_DIAL_HZ;       /* F09: one frequency */
+    if (navtex_mode_active()) return navtex_mode_dial_hz(); /* F09: the channel last picked */
     if (olivia_mode_active()) {
         uint8_t set;
         char grid[8];

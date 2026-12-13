@@ -15,6 +15,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "feat/navtex_msg.h"
 
 typedef struct {
     bool  on;
@@ -107,6 +108,9 @@ uint32_t rtty_rx_text_clear_gen(void);
 
 /* Running count of characters ever written - a reader's cursor starts here. */
 uint32_t rtty_rx_text_count(void);
+
+/* F09: the NavTex messages received since boot. Read only. */
+const navtex_log_t *rtty_rx_navtex_log(void);
 
 /* Called by rx_audio_task with RTTY's own front end (rtty_fe_run, NOT the audio
  * path's stage 1 - R023). nco_hz is the RF offset from the dial that sits at
