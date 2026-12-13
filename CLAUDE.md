@@ -1,9 +1,5 @@
 # CLAUDE.md — QMX Panadapter
 
-## ⛔ Feature track: `feat/next`
-
-In the worktree `C:\dev\qmx-panadapter-next`, read [FEATURE-TRACK.md](FEATURE-TRACK.md) first.
-
 ## RTTY is on main (since 2026-11-15)
 
 Fast-forward of `qmx-panadapter-rtty`. RTTY work is ordinary main work on bench1.
