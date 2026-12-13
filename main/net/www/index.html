@@ -747,6 +747,9 @@
   #kbd-wrap button, #kbd-wrap select { background:#282c32; color:#e1e1e1; border:1px solid #444c56; border-radius:6px; padding:8px 12px; font:inherit; cursor:pointer; }
   #kbd-wrap button.on { background:#2d5a3f; color:#fff; }
   #kbd-wrap button.tx { background:#6a2a2a; color:#fff; }
+  #sstv-step { color:#ffff00; font-size:22px; font-weight:bold; animation:sstv-pulse 0.5s ease-in-out infinite alternate; }
+  @keyframes sstv-pulse { from { color:#ffff00; } to { color:#e09000; } }
+  #kbd-wrap button:disabled { background:#3a2426; color:#707070; cursor:default; }
   #kbd-sig { display:inline-block; width:160px; height:10px; background:#1e2630; }
   #kbd-sig i { display:block; height:100%; width:0; background:#3cc85a; }
   #kbd-img[hidden], #kbd-sig[hidden] { display:none; }
@@ -1565,7 +1568,7 @@
       <button data-do="clear">New picture</button>
       <button data-do="save">Save to card</button>
       <button id="sstv-saved">Saved pictures</button>
-      <button id="sstv-pick" class="tx">Pick a picture to send</button>
+      <button id="sstv-pick" class="tx">Choose picture to send</button>
     </div>
     <div class="kbd-row" id="kbd-wefax">
       <select id="wefax-station" title="Station"></select>
@@ -1582,9 +1585,9 @@
       <span style="color:var(--dim)">kHz</span>
     </div>
     <div class="kbd-row" id="sstv-sendbar" hidden>
-      <span>Send as:</span>
+      <span id="sstv-step">Step 1: choose mode</span>
       <button data-mode="0">Robot 36, 39 s</button><button data-mode="1">Martin M1, 117 s</button><button data-mode="2">Scottie S1, 112 s</button>
-      <button id="sstv-go" class="tx" hidden>Transmit picture</button>
+      <button id="sstv-go" class="tx" disabled>Transmit picture</button>
     </div>
     <div class="kbd-row" id="kbd-back" hidden><button id="kbd-live">Back to receive</button>
       <label id="sstv-upload" hidden>Add a picture from this computer: <input type="file" id="sstv-file" accept="image/*"></label></div>
@@ -4675,7 +4678,8 @@ function picShow(view, name) {
   picEl("kbd-back").hidden = view === "live";
   picEl("sstv-upload").hidden = view !== "grid-send";
   picEl("sstv-sendbar").hidden = view !== "send";
-  picEl("sstv-go").hidden = true;
+  picEl("sstv-go").disabled = true;
+  picEl("sstv-step").textContent = "Step 1: choose mode";
   document.querySelectorAll("#sstv-sendbar [data-mode]").forEach((b) => b.classList.remove("on"));
   const img = picEl("kbd-img");
   img.hidden = picVar === "navtex" || view === "grid-saved" || view === "grid-send";
@@ -4806,7 +4810,8 @@ document.addEventListener("click", (e) => {
   else if (d.mode !== undefined) {
     picTxMode = Number(d.mode);
     document.querySelectorAll("#sstv-sendbar [data-mode]").forEach((x) => x.classList.toggle("on", x === b));
-    picEl("sstv-go").hidden = false;
+    picEl("sstv-go").disabled = false;
+    picEl("sstv-step").textContent = "Step 2: transmit";
   }
   else if (b.id === "sstv-saved" || b.id === "wefax-saved") picGrid("grid-saved");
   else if (b.id === "sstv-pick") picGrid("grid-send");

@@ -19,7 +19,7 @@
 #define LIST_W  320
 #define PANE_END 300             // right edge of the left panel's buttons
 #define MAN_W   140              // the manual-start column, at the right edge
-#define MAN_X(w) ((w) - MAN_W - 12)
+#define MAN_X(w) ((w) - MAN_W - 32)     // clear of the side drawer tab
 
 // The modes offered for transmit, in the order of sstv_mode_tx().
 static const int TX_MODE[3] = { SSTV_R36, SSTV_M1, SSTV_S1 };
@@ -28,6 +28,7 @@ static const int TX_SECS[3] = { 39, 117, 112 };
 static lv_obj_t *s_root, *s_canvas, *s_status, *s_bar, *s_lbl_freq;
 // The right column: manual start (live), a saved picture, or a send.
 static lv_obj_t *s_col_man, *s_col_view, *s_col_send;
+static lv_obj_t *s_step;
 static lv_obj_t *s_modes[3], *s_go, *s_lbl_go, *s_cancel;
 static enum { LIVE, VIEW, SEND } s_show;
 static char s_pick[40];                 // the picture shown in VIEW and SEND
@@ -98,8 +99,12 @@ static void labels(void)
     }
     if (keyed) lv_obj_add_flag(s_cancel, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_clear_flag(s_cancel, LV_OBJ_FLAG_HIDDEN);
-    if (keyed || s_txm >= 0) lv_obj_clear_flag(s_go, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(s_go, LV_OBJ_FLAG_HIDDEN);
+    // Always there, so the next step can be seen; grey until a mode is chosen.
+    const bool ready = keyed || s_txm >= 0;
+    lv_obj_set_style_bg_color(s_go, lv_color_hex(ready ? 0xb02020 : 0x3a2426), 0);
+    lv_obj_set_style_text_color(s_lbl_go, lv_color_hex(ready ? 0xFFFFFF : 0x707070), 0);
+    const char *step = keyed ? "Sending" : s_txm < 0 ? "Step 1:\nchoose\nmode" : "Step 2:\ntransmit";
+    if (strcmp(lv_label_get_text(s_step), step)) lv_label_set_text(s_step, step);
     if (s_sending && !keyed) {
         s_sending = false;
         ui_toast(sstv_tx_error()[0] ? sstv_tx_error() : "Picture sent");
@@ -127,6 +132,28 @@ static void timer_cb(lv_timer_t *t)
     if (s_drawn > from) lv_obj_invalidate(s_canvas);
 }
 
+// The step heading breathes between two strong yellows; it never dims away.
+static void pulse_exec(void *obj, int32_t v)
+{
+    lv_obj_set_style_text_color(obj, lv_color_mix(lv_color_hex(0xFFFF00), lv_color_hex(0xE09000),
+                                                  (uint8_t)v), 0);
+}
+
+static void pulse(bool on)
+{
+    lv_anim_delete(s_step, pulse_exec);
+    if (!on) return;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_step);
+    lv_anim_set_exec_cb(&a, pulse_exec);
+    lv_anim_set_values(&a, 0, 255);
+    lv_anim_set_duration(&a, 500);
+    lv_anim_set_playback_duration(&a, 500);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&a);
+}
+
 static void col(lv_obj_t *o, bool on)
 {
     if (on) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
@@ -140,6 +167,7 @@ static void show(int what)
     col(s_col_man, what == LIVE);
     col(s_col_view, what == VIEW);
     col(s_col_send, what == SEND);
+    pulse(what == SEND);
     if (what == LIVE && !was_live) redraw();
 }
 
@@ -211,7 +239,7 @@ static void pick_send_cb(lv_event_t *e)
     (void)e;
     if (sstv_tx_keyed()) return;
     const int n = sstv_rx_list_tx(s_names, SAVED);
-    pic_gallery_open(s_root, s_w, s_h, "Pick a picture to send", s_names, n, thumb, picked_send, live);
+    pic_gallery_open(s_root, s_w, s_h, "Choose picture to send", s_names, n, thumb, picked_send, live);
 }
 
 static void send_this_cb(lv_event_t *e)
@@ -381,7 +409,7 @@ static bool build(lv_obj_t *parent, int w, int h)
     button(160, 258, 140, "Save", 0x235a37, save_cb, 0);
     button(10, 322, 290, "Saved pictures", 0x282c32, saved_cb, 0);
     label(10, 394, &lv_font_montserrat_24, 0x8090a0, "A picture starts\nby itself.");
-    button(10, 490, 290, "Pick a picture to send", 0x6a2a2a, pick_send_cb, 0);
+    button(10, 490, 290, "Choose picture to send", 0x6a2a2a, pick_send_cb, 0);
 
     s_canvas = lv_canvas_create(s_root);
     lv_canvas_set_buffer(s_canvas, s_fb, PIC_W, PIC_H, LV_COLOR_FORMAT_RGB565);
@@ -400,16 +428,21 @@ static bool build(lv_obj_t *parent, int w, int h)
     s_col_view = column(MAN_X(w), h, "Saved\npicture");
     button_in(s_col_view, 0, 140, MAN_W, 72, "Send\nthis one", 0x6a2a2a, send_this_cb, 0);
     button_in(s_col_view, 0, 232, MAN_W, 72, "Back to\nreceive", 0x282c32, back_cb, 0);
-    s_col_send = column(MAN_X(w), h, "Send as:");
+    s_col_send = column(MAN_X(w), h, "");
+    s_step = lv_label_create(s_col_send);
+    lv_obj_set_pos(s_step, 0, 2);
+    lv_obj_set_style_text_font(s_step, &lv_font_montserrat_32, 0);
+    lv_obj_set_style_text_color(s_step, lv_color_hex(0xFFFF00), 0);
+    lv_label_set_text(s_step, "");
     for (int i = 0; i < 3; i++) {
         char t[32];
         snprintf(t, sizeof t, "%s\n%d s", MAN[i], TX_SECS[i]);
-        s_modes[i] = lv_obj_get_parent(button_in(s_col_send, 0, 44 + i * 80, MAN_W, 72, t,
+        s_modes[i] = lv_obj_get_parent(button_in(s_col_send, 0, 112 + i * 76, MAN_W, 68, t,
                                                  0x282c32, mode_cb, i));
     }
-    s_lbl_go = button_in(s_col_send, 0, 308, MAN_W, 96, "", 0xb02020, send_cb, 0);
+    s_lbl_go = button_in(s_col_send, 0, 344, MAN_W, 96, "", 0xb02020, send_cb, 0);
     s_go = lv_obj_get_parent(s_lbl_go);
-    s_cancel = lv_obj_get_parent(button_in(s_col_send, 0, 440, MAN_W, 64, "Cancel",
+    s_cancel = lv_obj_get_parent(button_in(s_col_send, 0, 452, MAN_W, 64, "Cancel",
                                            0x282c32, back_cb, 0));
     s_show = LIVE;
     col(s_col_view, false);
@@ -434,7 +467,7 @@ void sstv_view_set(lv_obj_t *parent, int w, int h, bool on)
     } else {
         lv_obj_add_flag(s_root, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_list, LV_OBJ_FLAG_HIDDEN);
-        pic_gallery_close();
+        pic_gallery_close(); pulse(false);
         lv_timer_pause(s_timer);
         tune(s_dial_before);
     }
