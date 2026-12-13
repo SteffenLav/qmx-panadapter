@@ -250,3 +250,6 @@ BaseType_t xSemaphoreGiveRecursive(SemaphoreHandle_t h)
     shim_rlock_depth--;
     return pdTRUE;
 }
+
+/* F01: adif_log.c sends each written QSO over UDP; the host has no network. */
+void wsjtx_udp_qso(const void *qso) { (void)qso; }

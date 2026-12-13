@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 OUT=build_host
 mkdir -p "$OUT/spiffs"
 
-CFLAGS="-std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter -g -O1 -Itest/shim -Imain/adif -Imain/util -Imain"
+CFLAGS="-std=gnu11 -D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter -g -O1 -Itest/shim -Imain/adif -Imain/util -Imain -Imain/feat"
 # -Imain/util: adif_log.c includes file_commit.h since f6d65527 (T197).
 
 gcc $CFLAGS -c test/shim/shim.c                 -o "$OUT/shim.o"
