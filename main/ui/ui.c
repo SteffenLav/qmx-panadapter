@@ -19904,7 +19904,7 @@ static void drawer_build(void)
     // FT8 decode-list distance unit (km/miles). FT8-screen-only; kept visible
     // in FT8 mode via drawer_set_ft8_mode's keep[] list.
     {
-        lv_obj_t *sec = drawer_section(DRAWER_SEC_DISTANCE, y, 240);
+        lv_obj_t *sec = drawer_section(DRAWER_SEC_DISTANCE, y, 284);
         lv_obj_t *dist_lbl = lv_label_create(sec);
         lv_label_set_text(dist_lbl, "Distance in miles");
         lv_obj_set_style_text_color(dist_lbl, lv_color_hex(0xFFFFFF), 0);
@@ -19939,21 +19939,23 @@ static void drawer_build(void)
         s_check_pskrep = make_drawer_checkbox(sec, scfg_dist->pskreporter_en, drawer_check_pskrep_cb, NULL);
         lv_obj_align(s_check_pskrep, LV_ALIGN_TOP_RIGHT, 0, 118);
 
-        // Fourth row: WSJT-X UDP target (F01). Tap the value to change it.
+        // Fourth row: WSJT-X UDP target (F01). Same form as "Choose bands..."
+        // below: full-width button, 28 px label, the value on the button.
         lv_obj_t *udp_lbl = lv_label_create(sec);
         lv_label_set_text(udp_lbl, "WSJT-X UDP");
         lv_obj_set_style_text_color(udp_lbl, lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_text_font(udp_lbl, &lv_font_montserrat_28, 0);
-        lv_obj_align(udp_lbl, LV_ALIGN_TOP_LEFT, 0, 186);
+        lv_obj_align(udp_lbl, LV_ALIGN_TOP_LEFT, 0, 178);
         lv_obj_t *udp_btn = lv_btn_create(sec);
-        lv_obj_set_size(udp_btn, 260, 54);
-        lv_obj_align(udp_btn, LV_ALIGN_TOP_RIGHT, 0, 174);
+        lv_obj_set_size(udp_btn, DRAWER_W - 32, 50);
+        lv_obj_align(udp_btn, LV_ALIGN_TOP_LEFT, 0, 222);
+        lv_obj_set_style_radius(udp_btn, 8, 0);
         lv_obj_t *udp_val = lv_label_create(udp_btn);
-        lv_obj_set_style_text_font(udp_val, &lv_font_montserrat_20, 0);
+        lv_obj_set_style_text_font(udp_val, &lv_font_montserrat_28, 0);
         lv_obj_center(udp_val);
         wsjtx_udp_modal_label(udp_val);
         lv_obj_add_event_cb(udp_btn, drawer_wsjtx_udp_cb, LV_EVENT_CLICKED, udp_val);
-        y += 240;
+        y += 284;
     }
     /* JS8 submode. Sits directly above Simulation mode, in the FT8 group,
      * visible only while the JS8 sub-mode is selected (drawer_sec_visible).
