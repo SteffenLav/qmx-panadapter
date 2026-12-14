@@ -710,9 +710,9 @@ static void write_record(FILE *f, const adif_qso_t *qso)
     // one.
     {
         const char *mode = qso->mode ? qso->mode : "FT8";
-        if (strcasecmp(mode, "FT4") == 0) {
+        if (strcasecmp(mode, "FT4") == 0 || strcasecmp(mode, "JS8") == 0) {
             write_field(f, "MODE",    "MFSK");
-            write_field(f, "SUBMODE", "FT4");
+            write_field(f, "SUBMODE", mode);
         } else {
             write_field(f, "MODE",    mode);
             /* F06: the only PSK this firmware has a modem for. */

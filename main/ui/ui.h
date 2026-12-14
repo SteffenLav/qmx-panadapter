@@ -670,6 +670,8 @@ void ui_update_passband_width(uint32_t hz);
 // during a mode change. Acceptable for a 1 Hz status poll.
 const char *ui_get_mode_str(void);
 const char *ui_get_band_str(void);
+/* The same for display: "---" when the dial is outside every amateur band. */
+const char *ui_get_band_label_str(void);
 uint32_t ui_get_passband_width_hz(void);
 
 // The frequency the display is working from (freshest UI-commanded dial reading,

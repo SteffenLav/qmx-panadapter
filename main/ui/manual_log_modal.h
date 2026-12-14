@@ -12,6 +12,11 @@
 // contact is indistinguishable downstream: it counts towards the activation,
 // it uploads to LoTW/QRZ/eQSL and it mirrors to the SD card.
 
+/* The ADIF mode a contact logged now would carry, "" when none can be named,
+ * and why not. The web log form uses the same two. */
+const char *manual_log_mode(void);
+const char *manual_log_no_mode_reason(void);
+
 void manual_log_modal_init(void);
 void manual_log_modal_show(void);
 /* T185: the same window, opened for a station the caller already knows - the CW

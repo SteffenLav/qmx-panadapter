@@ -31,6 +31,7 @@
 #include "manual_log_modal.h"
 #include "feat/psk31_mode.h"
 #include "rtty_log.h"
+#include "ft8_test.h"        // ft8_op_mode_name
 #include "feat/olivia_mode.h"
 #include "activation_modal.h"
 #include "adif/adif_log.h"
@@ -75,14 +76,24 @@ static bool      s_from_pick = false;
  * while typing. A dead CAT link leaves it empty, and the Log button refuses
  * rather than writing a record with no MODE field - an ADIF record without one
  * is rejected by LoTW and is awkward to repair by hand later. */
-static const char *radio_mode(void)
+const char *manual_log_mode(void)
 {
-    /* R030: on the RTTY page the radio is in DiGi (the page puts it there),
-     * and "DiGi" is not an ADIF mode - LoTW rejects the record. The page says
-     * what is being sent, so the log says RTTY. */
+    /* On a page that owns a digital mode, the PAGE names what is being sent:
+     * the radio only says "DiGi", which is not an ADIF mode (LoTW rejects the
+     * record). Elsewhere in DiGi nothing names it, so there is no mode and the
+     * contact is not written with a wrong one. */
     if (ui_mode_get() == UI_MODE_RTTY) return rtty_log_mode();   /* F06 */
+    if (ui_mode_get() == UI_MODE_FT8)  return ft8_op_mode_name();
     const char *m = cat_get_mode_str();
-    return (m && m[0]) ? m : "";
+    if (!m || !m[0] || strncmp(m, "DiGi", 4) == 0) return "";
+    return m;
+}
+
+const char *manual_log_no_mode_reason(void)
+{
+    const char *m = cat_get_mode_str();
+    return (m && m[0]) ? "DiGi: log from the FT8, RTTY, PSK31 or Olivia page"
+                       : "No CAT - the radio must be connected to log";
 }
 
 /* "599" for CW and RTTY, "59" for anything else. The QMX's mode strings are "CW",
@@ -90,7 +101,7 @@ static const char *radio_mode(void)
  * -strength-tone form. */
 static const char *default_rst(void)
 {
-    const char *m = radio_mode();
+    const char *m = manual_log_mode();
     return (m[0] == 'C' || m[0] == 'c' || m[0] == 'R' || m[0] == 'P') ? "599" : "59";   /* CW, RTTY: RST */
 }
 
@@ -125,7 +136,7 @@ static void measured_rst_rcvd(char *buf, size_t len)
     if (units < 1) units = 1;
     if (units > 9) units = 9;
 
-    const char *m = radio_mode();
+    const char *m = manual_log_mode();
     bool cw = (m[0] == 'C' || m[0] == 'c' || m[0] == 'R');   /* RTTY reports RST too */
     /* R stays 5 and T stays 9 - the defaults the operator would have typed. */
     if (cw) snprintf(buf, len, "5%d9", units);
@@ -163,7 +174,7 @@ static void refresh_log_enabled(void)
     if (!s_btn_log || !s_ta_call) return;
     char call[32];
     clean_call(lv_textarea_get_text(s_ta_call), call, sizeof(call));
-    bool ok = call[0] && radio_mode()[0];
+    bool ok = call[0] && manual_log_mode()[0];
     if (ok) lv_obj_clear_state(s_btn_log, LV_STATE_DISABLED);
     else    lv_obj_add_state(s_btn_log, LV_STATE_DISABLED);
 }
@@ -192,7 +203,7 @@ static void header_refresh(void)
 {
     if (!s_hdr_lbl) return;
     uint32_t hz = ui_get_dial_freq_hz();
-    const char *mode = radio_mode();
+    const char *mode = manual_log_mode();
     time_t now = time(NULL);
     struct tm tm;
     gmtime_r(&now, &tm);
@@ -216,12 +227,12 @@ static void log_cb(lv_event_t *e)
     clean_call(lv_textarea_get_text(s_ta_call), call, sizeof(call));
     if (!call[0]) return;
 
-    const char *mode = radio_mode();
+    const char *mode = manual_log_mode();
     if (!mode[0]) {
         /* No CAT means no mode and no frequency worth writing. Refusing is the
          * only honest option: a record with the wrong band is worse in a log
          * than a record that was never made. */
-        note_set("No CAT - the radio must be connected to log", UI_COLOR_DANGER);
+        note_set(manual_log_no_mode_reason(), UI_COLOR_DANGER);
         return;
     }
 
@@ -307,7 +318,20 @@ static void keyboard_event_cb(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_READY) {
-        if (!lv_obj_has_state(s_btn_log, LV_STATE_DISABLED)) log_cb(NULL);
+        /* The tick steps through the fields and logs from the last one, so
+         * Name, QTH and Remarks can be typed after the callsign. The Log
+         * button logs from any field. */
+        lv_obj_t *cur  = lv_keyboard_get_textarea(s_keyboard);
+        lv_obj_t *next = cur == s_ta_name ? s_ta_qth
+                       : cur == s_ta_qth  ? s_ta_rem
+                       : cur == s_ta_rem  ? NULL : s_ta_name;
+        if (next) {
+            if (cur) lv_obj_remove_state(cur, LV_STATE_FOCUSED);
+            lv_obj_add_state(next, LV_STATE_FOCUSED);
+            lv_keyboard_set_textarea(s_keyboard, next);
+        } else if (!lv_obj_has_state(s_btn_log, LV_STATE_DISABLED)) {
+            log_cb(NULL);
+        }
     } else if (code == LV_EVENT_CANCEL) {
         modal_close();
     }

@@ -1,5 +1,6 @@
 #include "esp_app_desc.h"   // #218: bottom-bar "update available"
 #include "ui.h"
+#include "wsjtx_udp_modal.h"
 #include "sb_tune.h"        /* T90 SSB auto-tune */
 #include "util/pan_view.h"
 #include "util/format_freq.h"   // #302: ONE frequency format
@@ -4826,6 +4827,10 @@ static void drawer_check_tx_subnet_cb(lv_event_t *e);
 static void drawer_check_still_cb(lv_event_t *e);
 static void drawer_check_server_cb(lv_event_t *e);
 static void drawer_still_refresh_label(void);
+static void drawer_wsjtx_udp_cb(lv_event_t *e)
+{
+    wsjtx_udp_modal_show((lv_obj_t *)lv_event_get_user_data(e));
+}
 static void drawer_tune_entry_btn_cb(lv_event_t *e);
 static void drawer_pwrcal_entry_btn_cb(lv_event_t *e);
 static void drawer_manlog_btn_cb(lv_event_t *e);
@@ -11193,7 +11198,7 @@ void ui_update_band(const char *band)
     strncpy(s_current_band, band, sizeof(s_current_band) - 1);
     s_current_band[sizeof(s_current_band) - 1] = '\0';
     if (display_lock(100)) {
-        char buf[32]; snprintf(buf, sizeof(buf), "Band: %s", band); lv_label_set_text(s_band_label, buf);
+        char buf[32]; snprintf(buf, sizeof(buf), "Band: %s", ui_get_band_label_str()); lv_label_set_text(s_band_label, buf);
         lv_obj_invalidate(s_band_label);
         display_unlock();
     } else {
@@ -11284,16 +11289,18 @@ static void topbar_reconcile_cb(lv_timer_t *t)
         output_power_area_refresh();
     }
 
-    if (!s_topbar_stale) return;
-    s_topbar_stale = false;
     char buf[32];
+    /* Before the stale check, every tick: the dial leaves a band without the
+     * band itself changing. */
     if (s_band_label && s_current_band[0]) {
-        snprintf(buf, sizeof(buf), "Band: %s", s_current_band);
+        snprintf(buf, sizeof(buf), "Band: %s", ui_get_band_label_str());
         if (strcmp(lv_label_get_text(s_band_label), buf) != 0) {
             lv_label_set_text(s_band_label, buf);
             lv_obj_invalidate(s_band_label);
         }
     }
+    if (!s_topbar_stale) return;
+    s_topbar_stale = false;
     if (s_mode_label && s_current_mode[0]) {
         snprintf(buf, sizeof(buf), "Mode: %s", s_current_mode);
         if (strcmp(lv_label_get_text(s_mode_label), buf) != 0) {
@@ -19897,7 +19904,7 @@ static void drawer_build(void)
     // FT8 decode-list distance unit (km/miles). FT8-screen-only; kept visible
     // in FT8 mode via drawer_set_ft8_mode's keep[] list.
     {
-        lv_obj_t *sec = drawer_section(DRAWER_SEC_DISTANCE, y, 168);
+        lv_obj_t *sec = drawer_section(DRAWER_SEC_DISTANCE, y, 232);
         lv_obj_t *dist_lbl = lv_label_create(sec);
         lv_label_set_text(dist_lbl, "Distance in miles");
         lv_obj_set_style_text_color(dist_lbl, lv_color_hex(0xFFFFFF), 0);
@@ -19931,7 +19938,22 @@ static void drawer_build(void)
         lv_obj_align(psk_lbl, LV_ALIGN_TOP_LEFT, 0, 122);
         s_check_pskrep = make_drawer_checkbox(sec, scfg_dist->pskreporter_en, drawer_check_pskrep_cb, NULL);
         lv_obj_align(s_check_pskrep, LV_ALIGN_TOP_RIGHT, 0, 118);
-        y += 168;
+
+        // Fourth row: WSJT-X UDP target (F01). Tap the value to change it.
+        lv_obj_t *udp_lbl = lv_label_create(sec);
+        lv_label_set_text(udp_lbl, "WSJT-X UDP");
+        lv_obj_set_style_text_color(udp_lbl, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_text_font(udp_lbl, &lv_font_montserrat_28, 0);
+        lv_obj_align(udp_lbl, LV_ALIGN_TOP_LEFT, 0, 186);
+        lv_obj_t *udp_btn = lv_btn_create(sec);
+        lv_obj_set_size(udp_btn, 260, 54);
+        lv_obj_align(udp_btn, LV_ALIGN_TOP_RIGHT, 0, 174);
+        lv_obj_t *udp_val = lv_label_create(udp_btn);
+        lv_obj_set_style_text_font(udp_val, &lv_font_montserrat_20, 0);
+        lv_obj_center(udp_val);
+        wsjtx_udp_modal_label(udp_val);
+        lv_obj_add_event_cb(udp_btn, drawer_wsjtx_udp_cb, LV_EVENT_CLICKED, udp_val);
+        y += 232;
     }
     /* JS8 submode. Sits directly above Simulation mode, in the FT8 group,
      * visible only while the JS8 sub-mode is selected (drawer_sec_visible).
@@ -22498,6 +22520,16 @@ uint32_t ui_get_dial_freq_hz(void)
 
 const char *ui_get_mode_str(void) { return s_current_mode; }
 const char *ui_get_band_str(void) { return s_current_band; }
+
+/* What the operator is SHOWN. s_current_band is the radio's nearest band and
+ * stays that for the settings keyed by it; a dial outside every amateur band
+ * must not be named after one ("Band: 20m" on 7.880). */
+const char *ui_get_band_label_str(void)
+{
+    const uint32_t hz = s_last_qmx_freq_hz;
+    if (hz && !legal_band_edges(hz, NULL, NULL)) return "---";
+    return s_current_band;
+}
 uint32_t ui_get_passband_width_hz(void) { return s_passband_width_hz; }
 
 // Step 4c.1 v0.10: drawer mode toggle.

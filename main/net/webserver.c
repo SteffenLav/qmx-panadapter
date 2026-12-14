@@ -99,6 +99,7 @@
 #include "rtty_rx.h"           // /api/cmd "rtty" - R005
 #include "rtty_tx.h"           // /api/cmd "rtty_send" / "rtty_stop" - R010, keys the radio
 #include "rtty_log.h"          // /api/cmd "rtty_log" / "rtty_contest" - R030
+#include "manual_log_modal.h" // manual_log_mode, the Tab5's own rule
 #include "feat/psk31_mode.h"  // F06
 #include "feat/olivia_mode.h"
 #include "feat/wefax_rx.h" // F08
@@ -984,7 +985,7 @@ static esp_err_t status_handler(httpd_req_t *req)
      * the operator has to remember. */
     cJSON_AddNumberToObject(root, "keyer_wpm",    cat_get_keyer_wpm());
     cJSON_AddNumberToObject(root, "rit_parked_hz", ui_rit_parked_hz());
-    cJSON_AddStringToObject(root, "band",         ui_get_band_str());
+    cJSON_AddStringToObject(root, "band",         ui_get_band_label_str());
     /* Three pages now. Asked of ui_mode rather than of the FT8 view, so a new
      * page cannot be reported as "panadapter" just because FT8 is not up. */
     cJSON_AddStringToObject(root, "screen",
@@ -999,6 +1000,8 @@ static esp_err_t status_handler(httpd_req_t *req)
         cJSON_AddStringToObject(root, "rtty_var", v == RTTY_VAR_SSTV ? "sstv" :
                                 v == RTTY_VAR_WEFAX ? "wefax" : v == RTTY_VAR_NAVTEX ? "navtex" :
                                 v == RTTY_VAR_PSK31 ? "psk31" : v == RTTY_VAR_OLIVIA ? "olivia" : "");
+        cJSON_AddBoolToObject(root, "psk31_on", psk31_mode_enabled());
+        cJSON_AddBoolToObject(root, "olivia_on", olivia_mode_enabled());
         cJSON_AddBoolToObject(root, "sstv_on", sstv_mode_enabled());
         cJSON_AddBoolToObject(root, "wefax_on", wefax_mode_enabled());
         cJSON_AddBoolToObject(root, "navtex_on", navtex_mode_enabled());
@@ -2505,22 +2508,22 @@ static esp_err_t cmd_handler(httpd_req_t *req)
             while (n > 0 && ucall[n - 1] == ' ') n--;
             ucall[n] = '\0';
         }
-        /* R030: on the RTTY page the radio is in DiGi, which is not an ADIF
-         * mode - the same rule as manual_log_modal.c's radio_mode(). */
-        const char *mode = ui_mode_get() == UI_MODE_RTTY ? rtty_log_mode() : cat_get_mode_str();
+        const char *mode = manual_log_mode();   /* the Tab5's own rule */
         const char *err = NULL;
         if (!ucall[0])            err = "Enter a callsign";
-        else if (!mode || !mode[0]) err = "No CAT - the radio must be connected to log";
+        else if (!mode[0])        err = manual_log_no_mode_reason();
 
         if (!err) {
             SETTINGS_ON_HEAP(cfg);
             settings_load_all(cfg);
+            char om[24];
             adif_qso_t qso = {
                 .their_call = ucall,
                 .my_call    = cfg->my_callsign,
                 .my_grid    = cfg->my_grid,
                 .freq_hz    = ui_get_dial_freq_hz(),
                 .mode       = mode,
+                .submode    = strcmp(mode, "OLIVIA") == 0 ? olivia_mode_submode(om, sizeof om) : NULL,
                 .rst_sent   = (rs && rs[0]) ? rs : NULL,
                 .rst_rcvd   = (rr && rr[0]) ? rr : NULL,
                 .qso_time   = time(NULL),
@@ -4086,6 +4089,10 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         if (cJSON_IsNumber(j = cJSON_GetObjectItem(root, "iqcap")))   rtty_rx_iqcap_start((float)j->valuedouble);
         if (cJSON_IsBool(j = cJSON_GetObjectItem(root, "afc")))       { c.afc = cJSON_IsTrue(j); touched = true; }
         if (cJSON_IsBool(j = cJSON_GetObjectItem(root, "squelch")))   { c.squelch = cJSON_IsTrue(j); touched = true; }
+        /* "oliv": the Olivia tones/bandwidth, the Tab5 picker's index. */
+        if (cJSON_IsNumber(j = cJSON_GetObjectItem(root, "oliv")) &&
+            j->valueint >= 0 && j->valueint < olivia_nmodes)
+            olivia_mode_set_index(j->valueint);
         if (touched) rtty_rx_apply(&c);
         rtty_rx_service();   /* RTTY can run with only the web page open - see rtty_rx.h */
         /* "tune_hz": the web page's click on the waterfall - the SAME function
@@ -4127,6 +4134,19 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         cJSON_AddBoolToObject(o, "on", st.cfg.on);
         cJSON_AddNumberToObject(o, "offset_hz", st.cfg.offset_hz);
         cJSON_AddBoolToObject(o, "reverse", st.cfg.reverse);
+        /* Which page this is: the web panel shows the same controls as the
+         * Tab5's (apply_variant in rtty_screen_view.c). */
+        cJSON_AddStringToObject(o, "var", rtty_variant() == RTTY_VAR_PSK31 ? "psk31" :
+                                          rtty_variant() == RTTY_VAR_OLIVIA ? "olivia" : "rtty");
+        if (rtty_variant() == RTTY_VAR_OLIVIA) {
+            cJSON_AddNumberToObject(o, "oliv", olivia_mode_index());
+            cJSON *ms = cJSON_AddArrayToObject(o, "oliv_modes");
+            for (int i = 0; i < olivia_nmodes; i++) {
+                char m[16];
+                snprintf(m, sizeof m, "%d/%d", olivia_modes[i].tones, olivia_modes[i].bw);
+                cJSON_AddItemToArray(ms, cJSON_CreateString(m));
+            }
+        }
         cJSON_AddNumberToObject(o, "baud", (int)(st.cfg.baud * 100.0f + 0.5f) / 100.0);
         cJSON_AddNumberToObject(o, "shift", (int)st.cfg.shift_hz);
         cJSON_AddBoolToObject(o, "afc", st.cfg.afc);

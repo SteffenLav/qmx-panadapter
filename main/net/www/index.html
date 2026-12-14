@@ -1604,7 +1604,7 @@
   <!-- R007: RTTY page controls, the same set as the Tab5's pane, and R010 send. -->
   <div id="rtty-wrap" style="display:none; width:100%; max-width:1000px; margin:14px auto 0; text-align:left;">
     <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-      <strong style="color:#E08AE0">RTTY</strong>
+      <strong id="rtty-title" style="color:#E08AE0">RTTY</strong>
       <span id="rtty-status" style="color:var(--dim); font-size:14px;">-</span>
       <span title="Signal: the squelch opens at the white tick"><span id="rtty-sig"><i></i><b></b></span></span>
       <select id="rtty-baud" title="Speed, baud">
@@ -1614,6 +1614,7 @@
         <option value="170">170 Hz</option><option value="200">200 Hz</option><option value="425">425 Hz</option>
         <option value="450">450 Hz</option><option value="850">850 Hz</option>
       </select>
+      <select id="rtty-oliv" title="Olivia tones / bandwidth, Hz" hidden></select>
       <button id="rtty-auto" type="button" title="Speed, shift and Reverse follow the station (after 3 s of the same reading)">Auto</button>
       <button id="rtty-rev" type="button" title="Swap mark and space">Reverse</button>
       <button id="rtty-afc" type="button" title="Follow a drifting or mistuned signal, +/-150 Hz">AFC</button>
@@ -1624,7 +1625,7 @@
          the device (rtty_tx_macro), so both surfaces send the same text; the
          station being worked ("To:") is one value shared with the Tab5. -->
     <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px;">
-      <strong style="color:#ffa040">RTTY send</strong>
+      <strong id="rtty-send-title" style="color:#ffa040">RTTY send</strong>
       <label for="rtty-call" style="color:var(--dim); font-size:13px;">To:</label>
       <input id="rtty-call" type="text" maxlength="15" autocomplete="off" spellcheck="false"
              placeholder="their callsign"
@@ -1852,6 +1853,7 @@
         <a href="#" id="eqsl-creds-link" class="subrow" style="display:none" title="Replace the stored eQSL.cc username and password.">&#8627; Change eQSL login</a>
         <a href="#" id="cloudlog-link" title="Upload to your own Cloudlog or Wavelog server. If it is on your home network this is the only upload that needs no internet at all.">Cloudlog upload &#8593;</a>
         <a href="#" id="cloudlog-creds-link" class="subrow" style="display:none" title="Replace the stored Cloudlog server address and API key.">&#8627; Change Cloudlog server</a>
+        <a href="#" id="wsjtx-udp-btn" title="Send decodes and logged QSOs as WSJT-X UDP messages to GridTracker, JTAlert, N1MM and others on your network">WSJT-X UDP</a>
         <a href="#" id="lotw-link" title="ARRL Logbook of the World. Once set up: signs pending QSOs on-device and uploads.">LoTW setup</a>
         <a href="#" id="lotw-creds-link" class="subrow" style="display:none" title="Import a fresh callsign certificate - after a renewal (they expire about every three years), or to correct the station details. Re-signs and re-sends the whole log; LoTW discards the duplicates.">&#8627; Change LoTW certificate</a>
         <a href="#" id="adif-view-link" title="View the QSO log in the browser - delete single records or clear the whole log. Handy before a POTA activation: start with an empty log and the ADIF at the end is exactly what you submit.">View / edit log</a>
@@ -1957,6 +1959,8 @@
         <a href="#" class="screen-to" data-screen="panadapter" style="color:#FFFFFF" title="Show the spectrum and waterfall on the Tab5">Switch to Panadapter</a>
         <a href="#" class="screen-to" data-screen="cw" style="color:#5CB4F0" title="Open the CW page on the Tab5">Switch to CW</a>
         <a href="#" class="screen-to" data-screen="rtty" style="color:#E08AE0" title="Open the RTTY page on the Tab5">Switch to RTTY</a>
+        <a href="#" class="screen-to" data-screen="psk31" style="color:#E08AE0; display:none" title="Open the PSK31 page on the Tab5">Switch to PSK31</a>
+        <a href="#" class="screen-to" data-screen="olivia" style="color:#E08AE0; display:none" title="Open the Olivia page on the Tab5">Switch to Olivia</a>
         <a href="#" class="screen-to" data-screen="sstv" style="color:#E08AE0; display:none" title="Open the SSTV page on the Tab5">Switch to SSTV</a>
         <a href="#" class="screen-to" data-screen="wefax" style="color:#E08AE0; display:none" title="Open the WeFax page on the Tab5">Switch to WeFax</a>
         <a href="#" class="screen-to" data-screen="navtex" style="color:#E08AE0; display:none" title="Open the NavTex page on the Tab5">Switch to NavTex</a>
@@ -8987,10 +8991,31 @@ async function rttyReq(p) {
      lost this way and the page showed nothing. A failed poll stays quiet. */
   else if (p && Object.keys(p).length) rttyShowErr("no answer from the Tab5 - try again");
   if (r && r.call_error) rttyShowErr("not a callsign: " + (p && p.call));
+  rttyVariantUi(r);
   rttyRender(r);
   return r;
 }
 function rttySetCall(c) { return rttyReq({ call: c }); }
+/* PSK31 and Olivia share this panel. The same controls show as on the Tab5:
+   no speed/shift/Auto/Reverse for either, tones/bandwidth for Olivia (no AFC,
+   its search is always on). */
+function rttyVariantUi(r) {
+  if (!r || !r.var) return;
+  const psk = r.var === "psk31", ol = r.var === "olivia";
+  const el = (id) => document.getElementById(id);
+  const name = psk ? "PSK31" : ol ? "OLIVIA" : "RTTY";
+  el("rtty-title").textContent = name;
+  el("rtty-send-title").textContent = name + " send";
+  el("rtty-baud").hidden = el("rtty-shift").hidden = psk || ol;
+  el("rtty-auto").hidden = el("rtty-rev").hidden = psk || ol;
+  el("rtty-afc").hidden = ol;
+  const sel = el("rtty-oliv");
+  sel.hidden = !ol;
+  if (ol && r.oliv_modes) {
+    if (!sel.options.length) r.oliv_modes.forEach((m, i) => sel.add(new Option(m, i)));
+    if (document.activeElement !== sel) sel.value = r.oliv;
+  }
+}
 async function rttyPoll() {
   if (rttyTimer) { clearTimeout(rttyTimer); rttyTimer = null; }
   if (lastScreen !== "rtty" || picVar) { rttyCur = null; return; }
@@ -9019,7 +9044,7 @@ async function rttySend(body, poll = true) {
   b("rtty-clear", () => set({ clear: true }));
   const c = (id, key) => { const e = document.getElementById(id);
     if (e) e.addEventListener("change", () => set({ [key]: parseFloat(e.value) })); };
-  c("rtty-baud", "baud"); c("rtty-shift", "shift");
+  c("rtty-baud", "baud"); c("rtty-shift", "shift"); c("rtty-oliv", "oliv");
 
   /* ⛔ KEYS THE RADIO: every one of these is a click or a key press. */
   document.querySelectorAll("#rtty-tx-btns button[data-macro]").forEach((bt) =>
@@ -9561,7 +9586,7 @@ async function tick() {
          already here in lastFtProto, so ask the page which of the three it is
          and dim only that one. */
       const page = s.rtty_var || s.screen || "panadapter";
-      if (/^(sstv|wefax|navtex)$/.test(a.dataset.screen))
+      if (/^(psk31|olivia|sstv|wefax|navtex)$/.test(a.dataset.screen))
         a.style.display = s[a.dataset.screen + "_on"] ? "" : "none";
       const here = page === "ft8"
                  ? a.dataset.screen === ft8Proto().toLowerCase()
@@ -12673,6 +12698,28 @@ document.getElementById("spot-alert-btn").addEventListener("click", async (e) =>
     alert(saved ? "Watching: " + saved : "Spot alerts are off.");
   } catch (err) {
     alert("No answer from the Tab5.");
+  }
+});
+
+/* F01 WSJT-X UDP: one target, held on the Tab5. */
+document.getElementById("wsjtx-udp-btn").addEventListener("click", async (e) => {
+  e.preventDefault();
+  const post = async (body) => {
+    const res = await fetch("/api/cmd", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  };
+  try {
+    const cur = await post({ action: "wsjtx_udp" });
+    const next = prompt("Send WSJT-X UDP to this IPv4 address and port, e.g. 192.168.1.20:2237\nEmpty = off.",
+                        cur.host ? cur.host + ":" + cur.port : "");
+    if (next === null) return;
+    const [host, port] = next.trim().split(":");
+    await post({ action: "wsjtx_udp", host: host || "", port: parseInt(port, 10) || 2237 });
+    alert(host ? "Sending to " + host + ":" + (parseInt(port, 10) || 2237) : "WSJT-X UDP is off.");
+  } catch (err) {
+    alert("Not saved: " + err.message);
   }
 });
 
