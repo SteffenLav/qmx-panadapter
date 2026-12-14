@@ -10,7 +10,7 @@
 #include "navtex_mode.h"
 #include "sstv_mode.h"
 
-// The feature setting. Default off: no drawer door.
+// The feature setting. Default on (operator 2026-12-14); a stored "off" stays off.
 bool olivia_mode_enabled(void);
 void olivia_mode_set_enabled(bool on);
 

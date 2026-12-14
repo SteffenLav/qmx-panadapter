@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// The feature setting. Default off: no drawer door.
+// The feature setting. Default on (operator 2026-12-14); a stored "off" stays off.
 bool wefax_mode_enabled(void);
 void wefax_mode_set_enabled(bool on);
 

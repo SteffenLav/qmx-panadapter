@@ -10,12 +10,12 @@
 
 static int s_en = -1, s_sel = -1, s_idx;    // -1: not read yet
 
-static int load(const char *key)
+static int load(const char *key, uint8_t def)
 {
     nvs_handle_t h;
-    uint8_t v = 0;
+    uint8_t v = def;
     if (nvs_open(NS, NVS_READONLY, &h) == ESP_OK) {
-        if (nvs_get_u8(h, key, &v) != ESP_OK) v = 0;
+        if (nvs_get_u8(h, key, &v) != ESP_OK) v = def;
         nvs_close(h);
     }
     return v;
@@ -35,10 +35,10 @@ static void store(const char *key, uint8_t v)
 static void load_all(void)
 {
     if (s_en >= 0) return;
-    s_sel = load("sel") != 0;
-    s_idx = load("mode");                    // 0 = 8/250
+    s_sel = load("sel", 0) != 0;
+    s_idx = load("mode", 0);                    // 0 = 8/250
     if (s_idx >= olivia_nmodes) s_idx = 0;
-    s_en = load("en") != 0;
+    s_en = load("en", 1) != 0;
 }
 
 bool olivia_mode_enabled(void)

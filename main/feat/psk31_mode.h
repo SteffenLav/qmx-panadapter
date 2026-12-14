@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include "psk31.h"
 
-// The feature setting. Default off: no drawer door.
+// The feature setting. Default on (operator 2026-12-14); a stored "off" stays off.
 bool psk31_mode_enabled(void);
 void psk31_mode_set_enabled(bool on);
 

@@ -19,7 +19,7 @@ static void store(const char *key, bool v)
 static void load_all(void)
 {
     if (s_en >= 0) return;
-    uint8_t en = 0, sel = 0;
+    uint8_t en = 1, sel = 0;
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READONLY, &h) == ESP_OK) {
         nvs_get_u8(h, "en", &en);

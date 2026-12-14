@@ -9,12 +9,12 @@
 
 static int s_en = -1, s_sel = -1;    // -1: not read yet
 
-static int load(const char *key)
+static int load(const char *key, uint8_t def)
 {
     nvs_handle_t h;
-    uint8_t v = 0;
+    uint8_t v = def;
     if (nvs_open(NS, NVS_READONLY, &h) == ESP_OK) {
-        if (nvs_get_u8(h, key, &v) != ESP_OK) v = 0;
+        if (nvs_get_u8(h, key, &v) != ESP_OK) v = def;
         nvs_close(h);
     }
     return v != 0;
@@ -34,8 +34,8 @@ static void store(const char *key, bool v)
 static void load_all(void)
 {
     if (s_en >= 0) return;
-    s_sel = load("sel");
-    s_en = load("en");
+    s_sel = load("sel", 0);
+    s_en = load("en", 1);
 }
 
 bool psk31_mode_enabled(void)
