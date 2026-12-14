@@ -146,6 +146,7 @@ static void over_task(void *arg)
 
     float pwr = -1, swr = -1;
     int dead = 0;
+    bool rekeyed = false;
     for (long n = 0; ; n++) {
         if (s_stop) { why = "stopped"; break; }
         if (n * CHUNK_MS >= (long)RTTY_TX_MAX_S * 1000) { why = "180 s limit"; break; }
@@ -166,7 +167,29 @@ static void over_task(void *arg)
         // costs nothing, in a picture line it would shift the picture.
         if (n == 50 || n == 100) {
             float p = -1, s = -1;
-            if (cat_query_power_swr(&p, &s) == ESP_OK && p >= 0) { pwr = p; swr = s; if (p < 0.05f) dead++; }
+            if (cat_query_power_swr(&p, &s) == ESP_OK && p >= 0) {
+                // A QMX+ (1_04_010) drops back to receive about 0.5 s into
+                // every SECOND over of USB audio: power reads for a moment,
+                // SWR reads empty. Measured 2026-12-14 with plain CAT and a
+                // tone, so it is not ours to fix; keying again recovers it.
+                if (s < 0 && !rekeyed && !s_stop) {
+                    rekeyed = true;
+                    ESP_LOGW(TAG, "radio fell back to receive - keying again");
+                    cat_send_raw_cmd("TQ0;");
+                    vTaskDelay(pdMS_TO_TICKS(300));
+                    if (s_stop) { why = "stopped"; break; }
+                    if (cat_send_raw_cmd("TQ1;") != ESP_OK) {
+                        snprintf(err, sizeof err, "key-down command failed");
+                        break;
+                    }
+                    // From the start again, so the header goes out whole.
+                    sstv_enc_init(&s_enc, s_mode, s_card, RATE_MAX);
+                    sstv_enc_set_rate(&s_enc, (float)rate);
+                    n = -1;
+                    continue;
+                }
+                pwr = p; swr = s; if (p < 0.05f) dead++;
+            }
             if (dead >= 2) {
                 snprintf(err, sizeof err, "no RF: set the radio's SSB Input to USB");
                 why = "no RF";
