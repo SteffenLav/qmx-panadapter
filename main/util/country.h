@@ -22,7 +22,7 @@ extern "C" {
 // keep their call when they move. WL7E with grid CM98 is in California and
 // counts as USA, not Alaska (Randy N4OPI, 2026-12-14). Tell this module each
 // call's grid; the two functions below then answer from the grid where it
-// lies in one US state only, and from the prefix otherwise.
+// lies in the continental US, Alaska or Hawaii, else from the prefix.
 void country_note_grid(const char *call, const char *grid);
 // geo_coords_dxcc_for_call() with that correction applied.
 uint16_t country_dxcc_for_call(const char *call);

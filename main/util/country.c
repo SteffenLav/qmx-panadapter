@@ -3,7 +3,6 @@
 #include "dxcc.h"
 #include "geo_coords.h"
 #include "maidenhead.h"
-#include "adif/subdiv.h"
 
 #include <string.h>
 
@@ -76,15 +75,26 @@ static int moved_find(const char *call)
     return -1;
 }
 
+/* Which of the three the middle of the square lies in, 0 = none of them (a
+ * square abroad or "RR73" says nothing). Position, not US state: most squares
+ * on a state line have no single state, but all of them are in one of these. */
+static uint16_t us_part(const char *grid)
+{
+    double lat, lon;
+    if (!maidenhead_to_latlon(grid, &lat, &lon)) return 0;
+    if (lat > 24 && lat < 50 && lon > -125 && lon < -66) return 291;
+    if (lat > 51 && lat < 72 && (lon < -129 || lon > 172)) return 6;
+    if (lat > 18 && lat < 23 && lon > -161 && lon < -154) return 110;
+    return 0;
+}
+
 void country_note_grid(const char *call, const char *grid)
 {
     if (!call || !call[0] || !grid || strlen(call) >= sizeof s_moved[0].call) return;
     uint16_t pfx = geo_coords_dxcc_for_call(call);
     if (!us_family(pfx)) return;
-    int st = subdiv_from_grid(291, grid);
-    if (st < 0) return;              // no grid, or a square that says nothing
-    const char *code = subdiv_code(st);
-    uint16_t there = strcmp(code, "AK") == 0 ? 6 : strcmp(code, "HI") == 0 ? 110 : 291;
+    uint16_t there = us_part(grid);
+    if (!there) return;
     int i = moved_find(call);
     if (there == pfx) { if (i >= 0) s_moved[i].dxcc = 0; return; }
     if (i < 0) { i = s_moved_next; s_moved_next = (s_moved_next + 1) % US_MOVED; }
