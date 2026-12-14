@@ -2989,6 +2989,7 @@ static bool s_cw_sidetone_managing = false;
 // same pattern).
 static ui_mode_snapshot_t s_restore_pending;
 static int s_restore_step;
+static lv_timer_t *s_restore_timer;
 
 static void restore_apply_step(int step)
 {
@@ -3021,7 +3022,24 @@ static void restore_timer_cb(lv_timer_t *t)
 {
     restore_apply_step(s_restore_step);
     s_restore_step++;
-    if (s_restore_step > 2) lv_timer_del(t);
+    if (s_restore_step > 2) {
+        lv_timer_del(t);
+        s_restore_timer = NULL;
+    }
+}
+
+/* A page that forces its own radio mode on entry says it here, not with
+ * cat_request_mode() alone. Leaving FT8 or CW for another page restores the
+ * panadapter's snapshot first, and its mode step runs 250 ms LATER - it put
+ * the radio back in CW on the RTTY page (bench1, 2026-12-14). */
+static void page_mode_request(const char *mode)
+{
+    cat_request_mode(mode);
+    if (s_restore_timer) {
+        snprintf(s_restore_pending.mode, sizeof(s_restore_pending.mode), "%s",
+                 strcmp(mode, "DIGI") == 0 ? "DiGi" : mode);
+        s_restore_pending.passband_hz = 0;   /* belongs to the mode just dropped */
+    }
 }
 
 // Begin restoring a saved mode snapshot: freq immediately, mode +250ms,
@@ -3029,11 +3047,12 @@ static void restore_timer_cb(lv_timer_t *t)
 static void ui_restore_snapshot(const ui_mode_snapshot_t *snap)
 {
     if (!snap->valid) return;
+    /* One restore at a time: two timers shared one step counter. */
+    if (s_restore_timer) lv_timer_del(s_restore_timer);
     s_restore_pending = *snap;
     restore_apply_step(0);
     s_restore_step = 1;
-    lv_timer_t *t = lv_timer_create(restore_timer_cb, 250, NULL);
-    lv_timer_set_repeat_count(t, 2);
+    s_restore_timer = lv_timer_create(restore_timer_cb, 250, NULL);
 
     ui_set_zoom(snap->zoom_factor, snap->pan_offset_bins);
     update_bandplan_strip(snap->freq_hz);
@@ -22899,7 +22918,7 @@ static void ui_set_base_mode(ui_mode_t next, bool animate)
         // The CW page IS a CW-mode page - force it on every entry via the
         // poll task, same as FT8 forces DiGi. Optimistic label for the
         // no-QMX case, same as the FT8 branch.
-        cat_request_mode("CW");
+        page_mode_request("CW");
         ui_update_mode("CW");
         // 300 Hz is the CW default on this page (operator, 2026-08-04): a
         // page dedicated to CW should open ready to copy CW, not at whatever
@@ -23014,9 +23033,13 @@ static void ui_set_base_mode(ui_mode_t next, bool animate)
          * a different signal from the one between the lines. The mode it had
          * is given back to the panadapter on leaving (see the exit branch).
          * Through the poll task, retried, exactly as FT8 forces it. */
-        if (strstr(s_current_mode, "DiGi") == NULL)
-            snprintf(s_rtty_prev_mode, sizeof(s_rtty_prev_mode), "%s", s_current_mode);
-        cat_request_mode("DIGI");
+        {
+            const char *had = (s_pan_snapshot.valid && s_pan_snapshot.mode[0])
+                              ? s_pan_snapshot.mode : s_current_mode;
+            if (strstr(had, "DiGi") == NULL)
+                snprintf(s_rtty_prev_mode, sizeof(s_rtty_prev_mode), "%s", had);
+        }
+        page_mode_request("DIGI");
         ui_update_mode("DiGi");   /* optimistic: no MD until the poll answers */
         if (s_last_qmx_freq_hz) update_bandplan_strip(s_last_qmx_freq_hz);
         recompute_zoom_pan();
@@ -23070,7 +23093,7 @@ static void ui_set_base_mode(ui_mode_t next, bool animate)
         // FT8 is ALWAYS DiGi. Force it on every entry via the poll task
         // (reliable, retried) — the snapshot restore's mode step can lose the
         // race, which left FT8 stuck in the panadapter's mode (e.g. CW).
-        cat_request_mode("DIGI");
+        page_mode_request("DIGI");
         // Optimistic label: with no QMX connected there is no MD; poll to
         // correct it, so the top bar would keep showing the previous page's
         // mode (hardware-observed: "CW" while on the FT8 page).
