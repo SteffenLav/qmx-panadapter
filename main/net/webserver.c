@@ -2934,10 +2934,12 @@ static esp_err_t cmd_handler(httpd_req_t *req)
             else if (!strcmp(scr, "rtty")) {
                 /* R006. RX only, so no gate: the page cannot key the radio. */
                 const rtty_variant_t v = rtty_variant();
-                if (v == RTTY_VAR_SSTV || v == RTTY_VAR_WEFAX || v == RTTY_VAR_NAVTEX)
-                    ui_request_rtty_variant(RTTY_VAR_RTTY);   /* those have their own names */
+                if (v != RTTY_VAR_RTTY)
+                    ui_request_rtty_variant(RTTY_VAR_RTTY);   /* the others have their own names */
                 else ui_request_base_mode_m(UI_MODE_RTTY);
             }
+            else if (!strcmp(scr, "psk31") && psk31_mode_enabled())   ui_request_rtty_variant(RTTY_VAR_PSK31);
+            else if (!strcmp(scr, "olivia") && olivia_mode_enabled()) ui_request_rtty_variant(RTTY_VAR_OLIVIA);
             else if (!strcmp(scr, "sstv") && sstv_mode_enabled())     ui_request_rtty_variant(RTTY_VAR_SSTV);
             else if (!strcmp(scr, "wefax") && wefax_mode_enabled())   ui_request_rtty_variant(RTTY_VAR_WEFAX);
             else if (!strcmp(scr, "navtex") && navtex_mode_enabled()) ui_request_rtty_variant(RTTY_VAR_NAVTEX);
@@ -2951,7 +2953,7 @@ static esp_err_t cmd_handler(httpd_req_t *req)
                 httpd_resp_set_type(req, "application/json");
                 httpd_resp_set_status(req, "400 Bad Request");
                 httpd_resp_sendstr(req,
-                    "{\"ok\":false,\"error\":\"screen must be pan, cw, rtty, ft8, ft4, js8 or wspr\"}");
+                    "{\"ok\":false,\"error\":\"screen must be pan, cw, rtty, ft8, ft4, js8, wspr, psk31, olivia, sstv, wefax or navtex\"}");
                 return ESP_OK;
             }
         } else {
@@ -2959,7 +2961,7 @@ static esp_err_t cmd_handler(httpd_req_t *req)
             httpd_resp_set_type(req, "application/json");
             httpd_resp_set_status(req, "400 Bad Request");
             httpd_resp_sendstr(req,
-                "{\"ok\":false,\"error\":\"screen required (pan, cw, rtty, ft8, ft4, js8 or wspr)\"}");
+                "{\"ok\":false,\"error\":\"screen required (pan, cw, rtty, ft8, ft4, js8, wspr, psk31, olivia, sstv, wefax or navtex)\"}");
             return ESP_OK;
         }
     } else if (action && strcmp(action, "reply") == 0) {
