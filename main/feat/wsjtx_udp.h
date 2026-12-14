@@ -8,6 +8,7 @@
 #include "adif_log.h"
 
 void wsjtx_udp_init(void);                      /* from app init (internal stack) */
+void wsjtx_udp_get(char *host, size_t host_sz, int *port);
 bool wsjtx_udp_set(const char *host, int port); /* false = not an IPv4 address */
 
 /* Both only queue: cheap, never block, safe from the decode task. */

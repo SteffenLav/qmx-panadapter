@@ -144,6 +144,13 @@ static bool apply(const char *host, int port)
     return true;
 }
 
+void wsjtx_udp_get(char *host, size_t host_sz, int *port)
+{
+    struct in_addr a = { .s_addr = s_ip };
+    snprintf(host, host_sz, "%s", s_ip ? inet_ntoa(a) : "");
+    *port = s_port;
+}
+
 bool wsjtx_udp_set(const char *host, int port)
 {
     if (!apply(host, port)) return false;

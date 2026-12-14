@@ -2015,7 +2015,16 @@ static esp_err_t cmd_handler(httpd_req_t *req)
     } else if (action && strcmp(action, "wsjtx_udp") == 0) {          /* F01 */
         const char *host = cJSON_GetStringValue(cJSON_GetObjectItem(root, "host"));
         cJSON *port = cJSON_GetObjectItem(root, "port");
-        if (!host || !wsjtx_udp_set(host, cJSON_IsNumber(port) ? port->valueint : 2237)) {
+        if (!host) {                       /* no host: read back the target */
+            char cur[16], body[80];
+            int p;
+            wsjtx_udp_get(cur, sizeof cur, &p);
+            cJSON_Delete(root);
+            snprintf(body, sizeof body, "{\"ok\":true,\"host\":\"%s\",\"port\":%d}", cur, p);
+            httpd_resp_set_type(req, "application/json");
+            return httpd_resp_sendstr(req, body);
+        }
+        if (!wsjtx_udp_set(host, cJSON_IsNumber(port) ? port->valueint : 2237)) {
             cJSON_Delete(root);
             httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "host: an IPv4 address or \"\"");
             return ESP_FAIL;

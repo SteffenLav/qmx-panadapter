@@ -232,7 +232,7 @@ static void station_cb(lv_event_t *e)
 }
 
 // Four columns, at these x positions in a row and in the header over them.
-static const int COL_X[] = { 16, 196, 436, 660 };
+static const int COL_X[] = { 16, 176, 384, 604 };
 
 static void list_row(lv_obj_t *parent, int y, const lv_font_t *f, uint32_t col,
                      const char *const text[4])
