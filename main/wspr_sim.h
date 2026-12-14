@@ -31,6 +31,9 @@
 // a change takes effect on the next cycle without a restart).
 bool wspr_sim_enabled(void);
 
+// One of the built-in phantom stations. Such a spot must never be uploaded.
+bool wspr_sim_is_phantom(const char *call);
+
 /* Build one simulated 120 s receive window into `pcm` (WSPR_SAMPLE_RATE_HZ,
  * mono, int16). `cycle_utc` seeds which phantoms transmit and how strongly, so
  * successive cycles differ the way a real band does rather than repeating.

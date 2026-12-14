@@ -967,6 +967,11 @@ static void file_spot(const wspr_decode_result_t *r, int64_t cycle_utc,
         }
     }
     sp.dial_hz = s_cycle_dial_hz;   /* the band it was HEARD on - see wspr_dec_job_t */
+    /* Phantoms must never reach wsprnet. Marked "sent" at the source, because
+     * the uploader runs a minute later and the simulation may be off by then.
+     * The call is checked too: a window captured in simulation can be decoded
+     * after it was switched off. */
+    if (qs->sim_mode_en || wspr_sim_is_phantom(sp.call)) sp.sent = 1;
     wspr_spots_add(&sp);
 }
 

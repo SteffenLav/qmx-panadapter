@@ -125,6 +125,13 @@ static const struct {
 };
 #define N_PHANTOMS (int)(sizeof(s_phantoms) / sizeof(s_phantoms[0]))
 
+bool wspr_sim_is_phantom(const char *call)
+{
+    for (int i = 0; i < N_PHANTOMS; i++)
+        if (strcmp(call, s_phantoms[i].call) == 0) return true;
+    return false;
+}
+
 void wspr_sim_build_window(int16_t *pcm, long n, int64_t cycle_utc)
 {
     /* Seeded from the cycle so a given window is reproducible - the same cycle
