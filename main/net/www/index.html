@@ -12120,8 +12120,11 @@ function actSyncHint() {
   if (inp && o) inp.placeholder = o.dataset.hint || "";
 }
 
-function actOpen() {
+async function actOpen() {
   const running = lastAct && lastAct.type && lastAct.ref;
+  /* The list comes with the one-shot presets fetch, which until now only
+     the FT8 page asked for: on any other page the picker was empty. */
+  if (!window.__actTypes) await ft8LoadPresets();
   actFillTypes();
   document.getElementById('act-type').value = String(running ? lastAct.type : 1);
   actSyncHint();
@@ -12281,7 +12284,7 @@ async function flPick(r) {
     await sendCmd({ action: "air_tune", hz: r.hz, mode: r.m, call: r.call });
     return;
   }
-  actOpen();
+  await actOpen();
   if (lastAct && lastAct.type && lastAct.ref) {   // keeps its own reference
     document.getElementById('act-err').textContent = "Stop the running activation first";
     return;
