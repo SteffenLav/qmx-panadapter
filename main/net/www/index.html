@@ -1874,6 +1874,10 @@
         <a href="#" id="prop-btn" title="Who has heard YOU lately, from PSK Reporter - receivers, distance, bearing and the signal report they gave you">Who has heard me (24 h)</a>
         <a href="/ss.bmp" id="ss-link" target="_blank" title="Opens in a new tab straight away - quickest way to just look at the screen">Tab5 screenshot</a> <a href="#" id="ss-save" title="Saves a PNG file - slower, but the format forums and apps accept">(save PNG)</a>
         <a href="#" id="psk31-link" title="PSK31: adds a MODE: PSK31 button to the Tab5 mode drawer.">PSK31: <span id="psk31-state">?</span></a>
+        <a href="#" id="olivia-link" title="Olivia: adds Olivia to the Tab5 mode drawer.">Olivia: <span id="olivia-state">?</span></a>
+        <a href="#" id="sstv-link" title="SSTV: adds SSTV to the Tab5 mode drawer.">SSTV: <span id="sstv-state">?</span></a>
+        <a href="#" id="wefax-link" title="WeFax: adds WeFax to the Tab5 mode drawer.">WeFax: <span id="wefax-state">?</span></a>
+        <a href="#" id="navtex-link" title="NavTex: adds NavTex to the Tab5 mode drawer.">NavTex: <span id="navtex-state">?</span></a>
         <a href="#" id="server-mode-link" title="Stop the Tab5 drawing its screen and running its speaker, and keep serving this page. Measured: it hands back about half of core 0 and a fifth of core 1. A touch on the Tab5 ends it.">Server mode: <span id="server-mode-state">off</span></a>
         <a href="#" id="reboot-link" title="Restart the Tab5 now. Receiving stops for about ten seconds. Until now this was only reachable after a firmware update.">Reboot the Tab5</a>
         <a href="#" id="poweroff-link" class="danger" title="Shut the Tab5 down. The radio is put back into receive FIRST, so a transmission in progress cannot be left keyed. It does NOT come back on its own - someone has to press the button, or cut and restore its power.">Power off the Tab5</a>
@@ -3736,10 +3740,10 @@ function adifImportMessage(j) {
   });
 })();
 
-/* F06: the PSK31 feature switch. The device holds the state; this only asks. */
-(function () {
-  const link = document.getElementById("psk31-link");
-  const out = document.getElementById("psk31-state");
+/* The optional-mode switches. The device holds the state; this only asks. */
+["psk31", "olivia", "sstv", "wefax", "navtex"].forEach(function (mode) {
+  const link = document.getElementById(mode + "-link");
+  const out = document.getElementById(mode + "-state");
   if (!link || !out) return;
   async function cmd(body) {
     const r = await fetch("/api/cmd", {
@@ -3750,13 +3754,13 @@ function adifImportMessage(j) {
     out.textContent = j.on ? "on" : "off";
     return j.on;
   }
-  cmd({ action: "psk31" }).catch(function () {});
+  cmd({ action: mode }).catch(function () {});
   link.addEventListener("click", function (e) {
     e.preventDefault();
-    cmd({ action: "psk31", on: out.textContent !== "on" })
+    cmd({ action: mode, on: out.textContent !== "on" })
       .catch(function () { alert("No answer from the Tab5."); });
   });
-})();
+});
 
 /* Selective NVS reset: clears stuck persisted state without an esptool
    full-chip erase. Two scopes, each preserving the other + the QSO log. */
