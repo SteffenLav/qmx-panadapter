@@ -3055,6 +3055,7 @@ static int64_t s_target_freq_hz = 0;  // snapped absolute freq for the live curs
 #define TARGET_DISPLAY_MS  600
 
 // Multi-touch / zoom+pan state
+#include "virtual_touch.h"
 extern esp_lcd_touch_handle_t bsp_display_get_touch_handle(void);
 static esp_lcd_touch_handle_t s_tp = NULL;  // set in ui_init
 static bool     s_pinch_active      = false;
@@ -10069,6 +10070,7 @@ void ui_init(lv_display_t *disp)
     ESP_LOGI(TAG, "Touch handle: %s", s_tp ? "OK" : "NULL");
     // Pinch/pan polling timer: 50 ms, reads raw touch driver directly.
     lv_timer_create(pinch_poll_cb, 50, NULL);
+    virtual_touch_init(s_tp);   // {"action":"touch"}
 
     // Display sleep (#34): 1 Hz idle check against the persisted timeout.
     {

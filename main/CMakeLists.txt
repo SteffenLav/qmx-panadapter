@@ -55,6 +55,7 @@ idf_component_register(
         "ui/ft8_screen.c"
         "ui/ft8_screen_view.c"
         "ui/cw_screen_view.c"
+        "ui/virtual_touch.c"
         "ui/rtty_screen_view.c"
         "ui/rtty_log_modal.c"
         "ui/ui_drag.c"

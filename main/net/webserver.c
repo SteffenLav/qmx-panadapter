@@ -20,6 +20,7 @@
 #include "esp_log.h"
 #include "nvs.h"
 #include "cJSON.h"
+#include "virtual_touch.h"
 
 #include "status.h"           // status_battery_display_level
 #include "battery.h"          // battery_get_level, battery_is_charging
@@ -2683,6 +2684,36 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         cJSON_free(js);
         cJSON_Delete(o);
         return ESP_OK;
+    } else if (action && strcmp(action, "touch") == 0) {
+        /* A finger on the Tab5 glass. {"x":640,"y":360} taps; "ms" holds;
+         * "x2","y2" drag there; "b":{...the same...} is a second finger.
+         * Screen coordinates, as in /ss.bmp. A tap can press any button,
+         * including one that transmits, so the TX interlock applies. */
+        if (!tx_subnet_cmd_ok(req, root, "screen touch")) return ESP_OK;
+        vt_finger_t f[2];
+        int fingers = 0;
+        cJSON *src[2] = { root, cJSON_GetObjectItem(root, "b") };
+        for (int i = 0; i < 2 && cJSON_IsObject(src[i]); i++) {
+            cJSON *x = cJSON_GetObjectItem(src[i], "x"), *y = cJSON_GetObjectItem(src[i], "y");
+            if (!cJSON_IsNumber(x) || !cJSON_IsNumber(y)) break;
+            cJSON *x2 = cJSON_GetObjectItem(src[i], "x2"), *y2 = cJSON_GetObjectItem(src[i], "y2");
+            int v[4] = { x->valueint, y->valueint,
+                         cJSON_IsNumber(x2) ? x2->valueint : x->valueint,
+                         cJSON_IsNumber(y2) ? y2->valueint : y->valueint };
+            for (int k = 0; k < 4; k++) {
+                int max = (k & 1) ? 719 : 1279;
+                v[k] = v[k] < 0 ? 0 : v[k] > max ? max : v[k];
+            }
+            f[fingers++] = (vt_finger_t){ v[0], v[1], v[2], v[3] };
+        }
+        cJSON *ms = cJSON_GetObjectItem(root, "ms");
+        if (!fingers || !virtual_touch_start(f, fingers, cJSON_IsNumber(ms) ? ms->valueint : 120)) {
+            cJSON_Delete(root);
+            httpd_resp_set_status(req, fingers ? "409 Conflict" : "400 Bad Request");
+            httpd_resp_sendstr(req, fingers ? "{\"ok\":false,\"err\":\"a touch is still running\"}"
+                                            : "{\"ok\":false,\"err\":\"x and y needed\"}");
+            return ESP_OK;
+        }
     } else if (action && strcmp(action, "js8_text") == 0) {
         /* Transmit free text. Deferred to the LVGL task exactly like cq_start
          * - js8_ftx_start() encodes and arms, and ft8_tx_arm() blocks briefly,
