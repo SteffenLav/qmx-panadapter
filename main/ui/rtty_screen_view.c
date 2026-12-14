@@ -869,6 +869,9 @@ static void apply_variant(void)
 /* F10/F11: WeFax and SSTV draw their own panel over this page. */
 static void wefax_panel(bool shown)
 {
+    /* The picture panel stops at the band plan; the pane's status line sits
+     * below that and showed through with the previous page's text. */
+    set_hidden(s_lbl_status, shown && (s_var == RTTY_VAR_SSTV || s_var == RTTY_VAR_WEFAX));
     /* the one that closes first restores the dial before the other reads it */
     if (s_var != RTTY_VAR_WEFAX) wefax_view_set(s_container, MID_W, MID_H - BANDPLAN_H, false);
     sstv_view_set(s_container, MID_W, MID_H - BANDPLAN_H, shown && s_var == RTTY_VAR_SSTV);

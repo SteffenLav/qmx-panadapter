@@ -6243,9 +6243,10 @@ static void rit_pill_sync(void)
     int rit_now = cat_get_rit_hz();
 
     bool want_hidden = (ui_mode_get() == UI_MODE_FT8) || s_drawer_open ||
-                       /* F10: WeFax covers this corner with its picture */
+                       /* WeFax, SSTV and NavTex put their own lists in this corner */
                        (ui_mode_get() == UI_MODE_RTTY &&
-                        (rtty_variant() == RTTY_VAR_WEFAX || rtty_variant() == RTTY_VAR_SSTV)) ||
+                        (rtty_variant() == RTTY_VAR_WEFAX || rtty_variant() == RTTY_VAR_SSTV ||
+                         rtty_variant() == RTTY_VAR_NAVTEX)) ||
                        reader_view_is_active() || help_triage_is_open() ||
                        any_modal_open();
 
