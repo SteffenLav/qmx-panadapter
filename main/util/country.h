@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,6 +17,15 @@ extern "C" {
 // ⚠ Stale until 2026-12-06: this said geo_coords was country-level only and
 // therefore the fallback. Since Uwe's 2026-09-18 table it is the finer one,
 // and treating it as the fallback showed EC6 (Balearic Is.) as "Spain".
+
+// USA, Alaska or Hawaii: the call prefix is not enough, because US licensees
+// keep their call when they move. WL7E with grid CM98 is in California and
+// counts as USA, not Alaska (Randy N4OPI, 2026-12-14). Tell this module each
+// call's grid; the two functions below then answer from the grid where it
+// lies in one US state only, and from the prefix otherwise.
+void country_note_grid(const char *call, const char *grid);
+// geo_coords_dxcc_for_call() with that correction applied.
+uint16_t country_dxcc_for_call(const char *call);
 
 // The full entity name, unshortened. NULL when neither table knows the call.
 // Use this, not dxcc_lookup(), wherever a station's country is shown.

@@ -466,6 +466,7 @@ static int gather_self_spots(self_spot_t *out, int max)
         snprintf(o->call, sizeof(o->call), "%.15s", psk[i].call);   // see the note above
         snprintf(o->mode, sizeof(o->mode), "%.7s", psk[i].mode);
         snprintf(o->grid, sizeof(o->grid), "%.6s", psk[i].grid);
+        country_note_grid(o->call, o->grid);
         o->freq_hz    = psk[i].freq_hz;
         o->snr_db     = psk[i].snr_db;
         o->heard_unix = psk[i].heard_unix;
@@ -485,6 +486,7 @@ static int gather_self_spots(self_spot_t *out, int max)
         snprintf(o->call, sizeof(o->call), "%.15s", wspr[i].call);   // see the note above
         snprintf(o->mode, sizeof(o->mode), "WSPR");
         snprintf(o->grid, sizeof(o->grid), "%.6s", wspr[i].grid);
+        country_note_grid(o->call, o->grid);
         o->freq_hz    = wspr[i].freq_hz;
         o->snr_db     = wspr[i].snr_db;
         o->heard_unix = wspr[i].heard_unix;

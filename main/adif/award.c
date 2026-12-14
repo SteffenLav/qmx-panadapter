@@ -1,4 +1,5 @@
 // DXCC worked / confirmed state for the FT8 roster - see award.h.
+#include "util/country.h"
 #include "award.h"
 
 #include <stddef.h>
@@ -160,7 +161,8 @@ bool award_tick(int64_t budget_us)
             buf[i].band[sizeof buf[i].band - 1] = '\0';
             buf[i].state[sizeof buf[i].state - 1] = '\0';
             buf[i].grid[sizeof buf[i].grid - 1] = '\0';
-            dx[i]   = geo_coords_dxcc_for_call(buf[i].call);
+            country_note_grid(buf[i].call, buf[i].grid);
+            dx[i]   = country_dxcc_for_call(buf[i].call);
             band[i] = award_band_index(buf[i].band);
             // OWN is never confirmed, so where the state came from does not matter.
             sub[i]  = award_idx_subdiv_of(dx[i], buf[i].call, buf[i].state, buf[i].grid, NULL);
@@ -195,7 +197,7 @@ award_state_t award_state_for_call(const char *call, int band, uint16_t *dxcc_ou
     if (dxcc_out) *dxcc_out = 0;
     if (!call || !call[0] || !s_own) return AWARD_UNKNOWN;
     award_tick(2000);   // 2 ms: the roster draws ~20 rows; this bounds it at 40 ms per redraw
-    uint16_t dx = geo_coords_dxcc_for_call(call);
+    uint16_t dx = country_dxcc_for_call(call);
     if (dxcc_out) *dxcc_out = dx;
     if (!dx) return AWARD_UNKNOWN;
     lock();
@@ -216,7 +218,7 @@ roster_tag_t award_roster_tag(const char *call, uint32_t dial_hz, bool band_mode
     bool ready = s_own_ready;
     unlock();
     if (!ready) return ROSTER_UNKNOWN;
-    uint16_t dx = geo_coords_dxcc_for_call(call);
+    uint16_t dx = country_dxcc_for_call(call);
     if (!dx) return ROSTER_UNKNOWN;
     int band = band_mode ? award_band_for_hz(dial_hz) : AWARD_BAND_ANY;
     lock();
@@ -259,7 +261,7 @@ roster_tag_t award_roster_sub_tag(const char *call, const char *grid, uint32_t d
     bool ref_ok = !s_ref_loaded || s_ref_has_sub;
     unlock();
     if (!ready || !ref_ok) return ROSTER_UNKNOWN;
-    uint16_t dx = geo_coords_dxcc_for_call(call);
+    uint16_t dx = country_dxcc_for_call(call);
     int g = dx ? subdiv_group_of_dxcc(dx) : -1;
     if (g < 0 || !(sub_groups & (1u << g))) return ROSTER_UNKNOWN;
     // The decode carries no STATE field: call, grid, then the callbook cache.
@@ -360,7 +362,7 @@ award_import_t *award_import_begin(unsigned cfm_flags)
 static void parse_window(award_import_t *im)
 {
     size_t used = 0;
-    award_idx_parse_part(&im->ix, im->win, im->have, im->flags, geo_coords_dxcc_for_call,
+    award_idx_parse_part(&im->ix, im->win, im->have, im->flags, country_dxcc_for_call,
                          &im->st, &used);
     memmove(im->win, im->win + used, im->have - used);
     im->have -= used;

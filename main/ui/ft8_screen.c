@@ -1,3 +1,4 @@
+#include "util/country.h"
 #include "ft8_screen.h"
 #include "feat/spot_alert.h"
 
@@ -381,6 +382,7 @@ void ft8_screen_record_decode(const char *text,
     ft8_screen_extract_grid(text, new_grid, FT8_GRID_MAX_LEN);
     if (new_grid[0]) {
         memcpy(e->last_grid, new_grid, FT8_GRID_MAX_LEN);
+        country_note_grid(e->call, e->last_grid);
     }
     e->heard_count++;
     /* Logged AFTER the give: a log line is the slowest thing in here (on a

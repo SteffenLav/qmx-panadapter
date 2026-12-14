@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdlib.h>
 
+#include "util/country.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -60,6 +61,7 @@ static inline void unlock(void) { if (s_mtx) xSemaphoreGive(s_mtx); }
 
 void wspr_spots_add(const wspr_spot_t *spot)
 {
+    if (spot) country_note_grid(spot->call, spot->grid);
     if (!s_ring || !spot) return;
     if (!lock()) return;
     s_ring[s_head] = *spot;

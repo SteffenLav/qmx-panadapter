@@ -9,6 +9,7 @@
 //           "Callsign not found"
 // HamQTH asks apps to credit it ("Data provided by HamQTH.com"): the web page
 // does, next to the account fields.
+#include "util/country.h"
 #include "state_lookup.h"
 #include "state_parse.h"
 
@@ -122,7 +123,7 @@ static int hook_subdiv(uint16_t dxcc, const char *call) { return cached_sub(dxcc
 
 static bool hook_state(const char *call, char *out, size_t out_sz)
 {
-    int sub = cached_sub(geo_coords_dxcc_for_call(call), call);
+    int sub = cached_sub(country_dxcc_for_call(call), call);
     if (sub < 0) return false;
     snprintf(out, out_sz, "%s", subdiv_code(sub));
     return true;
