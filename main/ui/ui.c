@@ -2349,7 +2349,7 @@ void ui_note_view_reframe(void)
 static void still_view_follow_dial(uint32_t prev_hz, uint32_t now_hz)
 {
     int64_t d = (int64_t)now_hz - (int64_t)prev_hz;
-    const bool jumped  = s_sv_jump_pending;
+    bool jumped        = s_sv_jump_pending;
     const bool reframe = s_sv_reframe_pending;
     s_sv_jump_pending = false;      /* consumed either way - a stale flag would
                                      * re-frame on some later ordinary tune */
@@ -2378,6 +2378,21 @@ static void still_view_follow_dial(uint32_t prev_hz, uint32_t now_hz)
     /* Hold the same absolute frequencies: baseband moved down by d, so the pan
      * moves down by d too. */
     sv_apply_pan_hz(s_sv_pan_hz - d);   /* in Hz - see sv_apply_pan_hz */
+
+    /* A large move that puts the WHOLE passband off the held view is a jump,
+     * marked or not. Mode-page presets, memories and external CAT tunes do not
+     * call ui_note_frequency_jump(), and the push policy below then left the
+     * passband at the screen edge with most of the screen outside the capture
+     * window (40 m, 7.040 -> 7.059: view 7.059-7.107, radio 7.023-7.071).
+     * 5 kHz floor: a fast VFO spin must still push, not re-frame. */
+    if (!jumped && (d >= 5000 || d <= -5000)) {
+        int32_t o_lo, o_hi;
+        compute_passband_edges_hz(&o_lo, &o_hi);
+        { int32_t rit = cat_get_rit_hz(); o_lo += rit; o_hi += rit; }
+        const int32_t o_span = (int32_t)((double)DSP_SAMPLE_RATE_HZ / (double)s_zoom_factor + 0.5);
+        const int64_t o_vlo  = s_sv_pan_hz - o_span / 2;   /* relative to the new dial */
+        jumped = (o_hi < o_vlo) || (o_lo > o_vlo + o_span);
+    }
 
     /* ⛔ A DELIBERATE JUMP RE-FRAMES ONLY IF THE TARGET WILL NOT FIT AS IT IS.
      *
