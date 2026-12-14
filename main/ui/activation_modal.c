@@ -342,18 +342,24 @@ static void spot_post_cb(lv_event_t *e)
     spot_box_close();
 }
 
+const char *activation_spot_values(char call[16], char ref[16], char mode[16], uint32_t *hz)
+{
+    settings_get_my_callsign(call, 16);
+    if (!call[0]) return "Set your callsign first";
+    if (!settings_get_activation_ref(ref, 16)) return "Start an activation first";
+    *hz = cat_get_frequency();
+    if (!*hz) return "No radio frequency to spot";
+    // RTTY, PSK31 and Olivia: spot the signal, the number Freq shows, not the dial.
+    if (ui_mode_get() == UI_MODE_RTTY) *hz += rtty_screen_view_mark_offset_hz();
+    snprintf(mode, 16, "%s", self_spot_mode(spot_page_mode(), cat_get_mode_str()));
+    return NULL;
+}
+
 static void spot_btn_cb(lv_event_t *e)
 {
     (void)e;
-    settings_get_my_callsign(s_spot_call, sizeof s_spot_call);
-    if (!s_spot_call[0]) { ui_toast("Set your callsign first"); return; }
-    if (!settings_get_activation_ref(s_spot_ref, sizeof s_spot_ref)) return;
-    s_spot_hz = cat_get_frequency();
-    if (!s_spot_hz) { ui_toast("No radio frequency to spot"); return; }
-    // RTTY, PSK31 and Olivia: spot the signal, the number Freq shows, not the dial.
-    if (ui_mode_get() == UI_MODE_RTTY) s_spot_hz += rtty_screen_view_mark_offset_hz();
-    snprintf(s_spot_mode, sizeof s_spot_mode, "%s",
-             self_spot_mode(spot_page_mode(), cat_get_mode_str()));
+    const char *why = activation_spot_values(s_spot_call, s_spot_ref, s_spot_mode, &s_spot_hz);
+    if (why) { ui_toast(why); return; }
     char line[96];
     snprintf(line, sizeof line, "%s   %s   %lu.%lu kHz   %s", s_spot_call, s_spot_ref,
              (unsigned long)(s_spot_hz / 1000), (unsigned long)((s_spot_hz % 1000) / 100),

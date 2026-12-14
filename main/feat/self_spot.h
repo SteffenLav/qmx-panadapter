@@ -10,3 +10,7 @@ const char *self_spot_post(const char *json);
 // gone at reboot. url must be http:// to a private address; "" restores POTA.
 bool self_spot_set_test_url(const char *url);
 bool self_spot_is_test(void);
+
+// The last post: still going, and what it ended with ("" until it has).
+bool self_spot_busy(void);
+const char *self_spot_result(void);

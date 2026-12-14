@@ -81,6 +81,7 @@
 #include "adif/cloudlog_upload.h" // cloudlog_upload_pending (#171)
 #include "util/net_guard.h"   // net_url_parse - save-time URL sanity only
 #include "tx_subnet.h"        // T206 TX interlock - off-subnet requests may not key
+#include "web_activation.h"
 #include "util/ip_guard.h"    // #307: a static IP must not lock the operator out
 #include "util/sock_probe.h"  // #313: how many LWIP sockets are left
 #include "util/sock_owners.h"  // #313: and WHO is holding them
@@ -2033,6 +2034,20 @@ static esp_err_t cmd_handler(httpd_req_t *req)
             httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "host: an IPv4 address or \"\"");
             return ESP_FAIL;
         }
+    } else if (action && (strcmp(action, "air_list") == 0 || strcmp(action, "places_list") == 0
+                          || strcmp(action, "air_tune") == 0 || strcmp(action, "self_spot") == 0)) {
+        /* A self-spot is public and goes out under the operator's callsign, so
+         * the TX interlock (when on) applies to posting one. */
+        if (strcmp(action, "self_spot") == 0 && cJSON_IsTrue(cJSON_GetObjectItem(root, "post"))
+            && !tx_subnet_cmd_ok(req, root, "self spot")) return ESP_OK;
+        cJSON *rj = web_activation_cmd(action, root);
+        cJSON_Delete(root);
+        char *rs = rj ? cJSON_PrintUnformatted(rj) : NULL;
+        cJSON_Delete(rj);
+        httpd_resp_set_type(req, "application/json");
+        esp_err_t e = httpd_resp_sendstr(req, rs ? rs : "{\"ok\":false,\"error\":\"out of memory\"}");
+        free(rs);
+        return e;
     } else if (action && strcmp(action, "self_spot_test") == 0) {     /* F03 bench hook */
         const char *url = cJSON_GetStringValue(cJSON_GetObjectItem(root, "url"));
         if (!url || !self_spot_set_test_url(url)) {

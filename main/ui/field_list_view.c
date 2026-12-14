@@ -43,7 +43,6 @@ static lv_obj_t *s_btn_col[COLS_MAX];
 static int       s_sort[2] = { AIR_AGE, PL_DIST };
 static bool      s_desc[2];
 
-static EXT_RAM_BSS_ATTR spot_t  s_spot[SPOTS_MAX];
 static EXT_RAM_BSS_ATTR air_t   s_air[AIR_MAX + SPOTS_MAX];
 static EXT_RAM_BSS_ATTR air_t   s_shown_air[ROWS_MAX];
 static EXT_RAM_BSS_ATTR place_t s_shown_place[ROWS_MAX];
@@ -83,6 +82,18 @@ static void tune_later_cb(lv_timer_t *t)
     spots_lane_tune(s_tune_later.call, s_tune_later.mode, s_tune_later.freq_hz);
 }
 
+void field_list_tune(const air_t *a)
+{
+    if (page_suits(a->mode)) {
+        spots_lane_tune(a->call, a->mode, a->freq_hz);
+    } else {
+        s_tune_later = *a;
+        s_tune_ticks = 12;                       /* 3 s */
+        ui_request_base_mode(false);
+        lv_timer_create(tune_later_cb, 250, NULL);
+    }
+}
+
 static void row_cb(lv_event_t *e)
 {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
@@ -91,15 +102,7 @@ static void row_cb(lv_event_t *e)
     if (s_places) {
         activation_modal_prefill(s_shown_place[i].sig, s_shown_place[i].ref);
     } else {
-        const air_t *a = &s_shown_air[i];
-        if (page_suits(a->mode)) {
-            spots_lane_tune(a->call, a->mode, a->freq_hz);
-        } else {
-            s_tune_later = *a;
-            s_tune_ticks = 12;                       /* 3 s */
-            ui_request_base_mode(false);
-            lv_timer_create(tune_later_cb, 250, NULL);
-        }
+        field_list_tune(&s_shown_air[i]);
     }
 }
 
@@ -295,20 +298,21 @@ static int place_cmp(const void *a, const void *b)
     return s_desc[1] ? -c : c;
 }
 
-// Programme spots from the fetch, plus the cluster spots the panadapter has.
-// The newest ROWS_MAX are picked first; a heading then orders those rows.
-static void fill_on_air(void)
+// Programme spots from the fetch, plus the cluster spots the panadapter has,
+// newest first. filter: 0 = all, 1..CAT_COUNT a programme, CAT_COUNT + 1 the
+// cluster only. out holds AIR_MAX + SPOTS_MAX.
+int field_list_air_rows(air_t *out, int filter)
 {
-    static const char *const mode[] = { "", "CW", "SSB", "DIGI" };
-    int cat = s_filter - 1;
-    bool cluster_only = s_filter == FILTERS - 1;
-    int n = cluster_only ? 0 : air_get(s_air, AIR_MAX, s_filter ? cat : -1);
-    if (!s_filter || cluster_only) {
-        int m = spots_get(s_spot, SPOTS_MAX);
+    int cat = filter - 1;
+    bool cluster_only = filter == FILTERS - 1;
+    int n = cluster_only ? 0 : air_get(out, AIR_MAX, filter ? cat : -1);
+    if (!filter || cluster_only) {
+        static EXT_RAM_BSS_ATTR spot_t spot[SPOTS_MAX];
+        int m = spots_get(spot, SPOTS_MAX);
         for (int i = 0; i < m; i++) {
-            const spot_t *s = &s_spot[i];
+            const spot_t *s = &spot[i];
             if (s->source != SPOT_SRC_CLUSTER) continue;
-            air_t *a = &s_air[n++];
+            air_t *a = &out[n++];
             memset(a, 0, sizeof *a);
             snprintf(a->call, sizeof a->call, "%.15s", s->call);
             snprintf(a->sig, sizeof a->sig, "Cluster");
@@ -317,7 +321,15 @@ static void fill_on_air(void)
             a->time = s->heard_unix;
         }
     }
-    qsort(s_air, (size_t)n, sizeof *s_air, newest_first);
+    qsort(out, (size_t)n, sizeof *out, newest_first);
+    return n;
+}
+
+// The newest ROWS_MAX are picked first; a heading then orders those rows.
+static void fill_on_air(void)
+{
+    static const char *const mode[] = { "", "CW", "SSB", "DIGI" };
+    int n = field_list_air_rows(s_air, s_filter);
     if (n > ROWS_MAX) n = ROWS_MAX;
     memcpy(s_shown_air, s_air, (size_t)n * sizeof *s_air);
     qsort(s_shown_air, (size_t)n, sizeof *s_shown_air, air_cmp);

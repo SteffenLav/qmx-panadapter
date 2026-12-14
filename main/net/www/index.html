@@ -2058,11 +2058,54 @@
         <input id="act-ref-in" type="text" placeholder="DL-0123" maxlength="15"
                style="flex:1; font-size:15px; padding:6px 8px; text-transform:uppercase;">
       </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+        <button type="button" id="act-air">On air now</button>
+        <button type="button" id="act-places">Places nearby</button>
+        <button type="button" id="act-spot" style="display:none">Spot me</button>
+      </div>
       <div id="act-err" style="color:#ff6a6a; font-size:13px; min-height:18px;"></div>
       <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:10px;">
         <button type="button" id="act-cancel">Close</button>
         <button type="button" id="act-stop" style="display:none">Stop activating</button>
         <button type="button" id="act-go">Start</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- "On air now" and "Places nearby". Mirrors ui/field_list_view.c; the rows
+       come from the device (air_list / places_list). -->
+  <div id="fl-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.72); z-index:1001;">
+    <div style="max-width:720px; margin:6vh auto; background:#161616; border:1px solid #494949; border-radius:10px; padding:16px 20px; color:#ddd; font-size:14px;">
+      <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
+        <strong id="fl-title" style="color:#ffa040; font-size:17px;"></strong>
+        <div style="flex:1"></div>
+        <select id="fl-filter" style="font-size:14px; padding:4px 8px;"></select>
+      </div>
+      <div style="max-height:62vh; overflow:auto;">
+        <table style="width:100%; border-collapse:collapse;">
+          <thead id="fl-head"></thead><tbody id="fl-rows"></tbody>
+        </table>
+      </div>
+      <div id="fl-note" style="color:var(--dim); font-size:13px; min-height:18px; margin-top:6px;"></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:10px;">
+        <button type="button" id="fl-update">Update</button>
+        <button type="button" id="fl-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Spot me. Mirrors the Tab5: shows the line, takes a comment, posts only on
+       the Post button. -->
+  <div id="spot-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.72); z-index:1001;">
+    <div style="max-width:520px; margin:18vh auto; background:#161616; border:1px solid #494949; border-radius:10px; padding:16px 20px; color:#ddd; font-size:14px;">
+      <strong id="spot-title" style="color:#ffa040; font-size:17px;"></strong>
+      <div id="spot-line" style="margin:12px 0; font-size:15px;"></div>
+      <input id="spot-comment" type="text" maxlength="80" placeholder="Comment (optional)"
+             style="width:100%; box-sizing:border-box; font-size:15px; padding:6px 8px;">
+      <div id="spot-note" style="color:var(--dim); font-size:13px; min-height:18px; margin-top:6px;"></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:10px;">
+        <button type="button" id="spot-cancel">Close</button>
+        <button type="button" id="spot-post">Post</button>
       </div>
     </div>
   </div>
@@ -12091,6 +12134,8 @@ function actOpen() {
       : "not running";
   document.getElementById('act-stop').style.display = running ? "" : "none";
   document.getElementById('act-go').textContent = running ? "Change reference" : "Start";
+  document.getElementById('act-spot').style.display = running ? "" : "none";
+  actPickedSig = "";
   document.getElementById('act-modal').style.display = "block";
 }
 
@@ -12098,10 +12143,13 @@ document.addEventListener('change', (e) => {
   if (e.target && e.target.id === 'act-type') actSyncHint();
 });
 
+let actPickedSig = "";           // programme name of a picked place under "Other"
+
 async function actSend(type, ref) {
   const r = await fetch("/api/cmd", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({action: "set_activation", type: type, ref: ref || ""})
+    body: JSON.stringify({action: "set_activation", type: type, ref: ref || "",
+                          sig: actPickedSig || undefined})
   });
   let j = {};
   try { j = await r.json(); } catch (e) {}
@@ -12137,6 +12185,162 @@ async function actSend(type, ref) {
   /* No explicit menu close: a click bubbling to document already closes all the
      bottom menus, which is how every other item in them behaves. */
   if (menu) menu.addEventListener('click', (e) => { e.preventDefault(); actOpen(); });
+})();
+
+/* ---- On air now / Places nearby / Spot me --------------------------------
+   Mirrors ui/field_list_view.c and the Tab5's Spot me box. */
+const fl = { places: false, rows: [], sort: null, desc: false, timer: null };
+const FL_AIR = [["hz", "Freq"], ["mode", "Mode"], ["call", "Call"], ["sig", "Type"],
+                ["ref", "Reference"], ["age", "Age"]];
+const FL_PLACE = [["km", "Distance"], ["sig", "Type"], ["ref", "Reference"], ["name", "Name"]];
+
+function flCell(r, key) {
+  if (key === "hz")  return (r.hz / 1000).toFixed(1);
+  if (key === "age") return r.age + " min";
+  if (key === "km")  return r.km + " km " + r.dir;
+  return r[key] || "";
+}
+
+function flDraw() {
+  const cols = fl.places ? FL_PLACE : FL_AIR;
+  const head = document.getElementById('fl-head');
+  const body = document.getElementById('fl-rows');
+  head.innerHTML = ""; body.innerHTML = "";
+  const hr = head.insertRow();
+  for (const [key, name] of cols) {
+    const th = document.createElement('th');
+    th.textContent = name + (fl.sort === key ? (fl.desc ? " \u25BC" : " \u25B2") : "");
+    th.style.cssText = "text-align:left; padding:4px 6px; cursor:pointer; border-bottom:1px solid #494949;";
+    th.onclick = () => {
+      fl.desc = fl.sort === key ? !fl.desc : false;
+      fl.sort = key;
+      flDraw();
+    };
+    hr.appendChild(th);
+  }
+  const rows = fl.rows.slice();
+  if (fl.sort) rows.sort((a, b) => {
+    const x = a[fl.sort], y = b[fl.sort];
+    const c = typeof x === "number" ? x - y : String(x).localeCompare(String(y));
+    return fl.desc ? -c : c;
+  });
+  for (const r of rows) {
+    const tr = body.insertRow();
+    tr.style.cssText = "cursor:pointer; border-bottom:1px solid #2a2a2a;";
+    for (const [key] of cols) {
+      const td = tr.insertCell();
+      td.textContent = flCell(r, key);        // textContent: names come from outside
+      td.style.padding = "6px";
+    }
+    tr.onclick = () => flPick(r);
+  }
+}
+
+async function flLoad(extra) {
+  const filter = parseInt(document.getElementById('fl-filter').value || "0", 10);
+  const j = await sendCmd(Object.assign(
+      { action: fl.places ? "places_list" : "air_list", filter: filter }, extra || {}));
+  if (!j || !j.ok || document.getElementById('fl-modal').style.display === "none") return;
+  const sel = document.getElementById('fl-filter');
+  if (!sel.options.length) {
+    sel.add(new Option("All", "0"));
+    j.cats.forEach((c, i) => sel.add(new Option(c, String(i + 1))));
+    if (!fl.places) sel.add(new Option("Cluster", String(j.cats.length + 1)));
+  }
+  fl.rows = j.rows;
+  document.getElementById('fl-title').textContent =
+      !fl.places ? "On air now" : j.grid ? "Places near " + j.grid : "Places nearby";
+  document.getElementById('fl-note').textContent =
+      j.note ? j.note
+      : j.rows.length ? "Tap a row: " + (fl.places ? "fill the Activation window" : "tune to that station")
+      : j.busy ? "Fetching..."
+      : fl.places ? "No places. Press Update (needs internet)." : "Nothing here right now.";
+  flDraw();
+  clearTimeout(fl.timer);
+  if (j.busy) fl.timer = setTimeout(() => flLoad(), 1000);
+}
+
+function flOpen(places) {
+  fl.places = places; fl.rows = []; fl.sort = null; fl.desc = false;
+  document.getElementById('fl-filter').innerHTML = "";
+  document.getElementById('fl-rows').innerHTML = "";
+  document.getElementById('fl-note').textContent = "";
+  document.getElementById('act-modal').style.display = "none";
+  document.getElementById('fl-modal').style.display = "block";
+  flLoad({ open: true });
+}
+
+function flClose() {
+  clearTimeout(fl.timer);
+  document.getElementById('fl-modal').style.display = "none";
+}
+
+async function flPick(r) {
+  flClose();
+  if (!fl.places) {
+    await sendCmd({ action: "air_tune", hz: r.hz, mode: r.m, call: r.call });
+    return;
+  }
+  actOpen();
+  if (lastAct && lastAct.type && lastAct.ref) {   // keeps its own reference
+    document.getElementById('act-err').textContent = "Stop the running activation first";
+    return;
+  }
+  document.getElementById('act-type').value = String(r.type);
+  actSyncHint();
+  document.getElementById('act-ref-in').value = r.ref;
+  actPickedSig = r.sig;
+}
+
+async function spotOpen() {
+  const j = await sendCmd({ action: "self_spot" }, { quiet: true });
+  if (!j || !j.ok) {
+    document.getElementById('act-err').textContent = (j && j.error) || "no answer";
+    return;
+  }
+  document.getElementById('act-modal').style.display = "none";
+  document.getElementById('spot-title').textContent =
+      j.test ? "Post this spot to the TEST server?" : "Post this spot to POTA?";
+  document.getElementById('spot-line').textContent =
+      j.call + "   " + j.ref + "   " + (j.hz / 1000).toFixed(1) + " kHz   " + j.mode;
+  document.getElementById('spot-note').textContent = "";
+  document.getElementById('spot-post').disabled = false;
+  document.getElementById('spot-modal').style.display = "block";
+}
+
+async function spotPost() {
+  const note = document.getElementById('spot-note');
+  const btn = document.getElementById('spot-post');
+  btn.disabled = true;
+  const j = await sendCmd({ action: "self_spot", post: true,
+                            comment: document.getElementById('spot-comment').value },
+                          { quiet: true });
+  if (!j || !j.ok) {
+    note.textContent = (j && j.error) || "no answer";
+    btn.disabled = false;
+    return;
+  }
+  note.textContent = "Sending...";
+  for (let i = 0; i < 20; i++) {
+    await new Promise(res => setTimeout(res, 1000));
+    const s = await sendCmd({ action: "self_spot", status: true }, { quiet: true });
+    if (s && !s.busy && s.result) { note.textContent = s.result; return; }
+  }
+  note.textContent = "No result yet - look at the Tab5";
+}
+
+(function wireFieldLists() {
+  const air = document.getElementById('act-air');
+  if (!air) return;
+  air.addEventListener('click', () => flOpen(false));
+  document.getElementById('act-places').addEventListener('click', () => flOpen(true));
+  document.getElementById('act-spot').addEventListener('click', spotOpen);
+  document.getElementById('fl-close').addEventListener('click', flClose);
+  document.getElementById('fl-update').addEventListener('click', () => flLoad({ update: true }));
+  document.getElementById('fl-filter').addEventListener('change', () => flLoad());
+  document.getElementById('spot-post').addEventListener('click', spotPost);
+  document.getElementById('spot-cancel').addEventListener('click',
+      () => document.getElementById('spot-modal').style.display = "none");
 })();
 
 /* ---- Log a contact (T108 parity) -----------------------------------------

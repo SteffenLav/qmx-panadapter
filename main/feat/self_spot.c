@@ -18,8 +18,11 @@ static const char *TAG = "self_spot";
 static char          s_test_url[96];
 static volatile bool s_busy;
 static int64_t       s_last_ok_us;
+static char          s_result[80];
 
 bool self_spot_is_test(void) { return s_test_url[0] != '\0'; }
+bool self_spot_busy(void) { return s_busy; }
+const char *self_spot_result(void) { return s_result; }
 
 bool self_spot_set_test_url(const char *url)
 {
@@ -67,6 +70,7 @@ static void post_task(void *arg)
     }
     ESP_LOGI(TAG, "%s", msg);
     ui_toast_ms(msg, 4000);
+    snprintf(s_result, sizeof s_result, "%s", msg);
     free(body);
     s_busy = false;
     vTaskDelete(NULL);
@@ -79,6 +83,7 @@ const char *self_spot_post(const char *json)
         return "Spotted less than 30 s ago";
     char *body = strdup(json);
     if (!body) return "Out of memory";
+    s_result[0] = '\0';
     s_busy = true;
     if (xTaskCreate(post_task, "self_spot", 8192, body, 3, NULL) != pdPASS) {
         s_busy = false;

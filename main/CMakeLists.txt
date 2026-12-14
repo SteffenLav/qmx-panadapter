@@ -196,6 +196,7 @@ idf_component_register(
         "feat/places_core.c"
         "feat/places.c"
         "ui/field_list_view.c"
+        "net/web_activation.c"
         "net/spots.c"
         "net/spot_sig.c"
         "ft8_hound.c"
