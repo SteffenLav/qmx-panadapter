@@ -12,6 +12,10 @@
 #define HUNT_ONE 1400.0f
 #endif
 #define MISSED_MAX 25       // manual start: this score ends the picture
+#define FAR_WIN_MS 60.0f    // a lost pulse is looked for this far either side
+#define LOST_DROP  4.0f     // power this far down (6 dB) with no pulse ...
+#define LOST_MS    2500.0f  // ... for this long: the sender is gone
+#define LOST_LINES 6
 
 const sstv_modedef_t sstv_modes[SSTV_NMODES] = {
     /*            name         VIS lines  scan     line     sync   sync at */
@@ -214,6 +218,30 @@ static bool hunt(sstv_t *s)
     return true;
 }
 
+/* Audio lost or added (10 ms, one USB or sound card block) moves every later
+ * pulse outside the 6 ms window above, and the picture stayed shifted to its
+ * end (2026-12-14). So a pulse that is missing twice is looked for much wider:
+ * the video never goes down to 1200 Hz. Two lines must agree before the line
+ * start jumps, so noise does not move the picture. */
+static void find_far(sstv_t *s, double expect)
+{
+    const float len = samples(s, sstv_modes[s->mode].sync_ms);
+    const int win = (int)samples(s, FAR_WIN_MS);
+    float best = 1e9f;
+    int best_d = 0;
+    for (int d = -win; d <= win && expect + d + len < (double)s->n; d++) {
+        float f = mean_hz(s, expect + d, len);
+        if (f < best) { best = f; best_d = d; }
+    }
+    if (best - s->off_hz > 1300.0f) { s->cand = 0; return; }
+    if (s->cand && abs(best_d - s->cand) <= (int)samples(s, 1.5f)) {
+        s->start += best_d;
+        s->cand = s->off_run = s->missed = 0;
+    } else {
+        s->cand = best_d;
+    }
+}
+
 static void sync_line(sstv_t *s)
 {
     const sstv_modedef_t *m = &sstv_modes[s->mode];
@@ -221,8 +249,17 @@ static void sync_line(sstv_t *s)
     const bool found = find_sync(s, s->start + samples(s, m->sync_at_ms), 6.0f, &best_d);
     /* Noise finds a "pulse" too often to count lines without one, but it finds
      * them anywhere in the window. A real one is where it is expected. */
-    if (found && abs(best_d) <= (int)samples(s, 1.5f)) s->missed -= s->missed > 3 ? 3 : s->missed;
-    else s->missed++;
+    s->synced = found && abs(best_d) <= (int)samples(s, 1.5f);
+    if (s->synced) {
+        s->missed -= s->missed > 3 ? 3 : s->missed;
+        s->off_run = s->cand = 0;
+    } else {
+        s->missed++;
+        if (++s->off_run >= 2) {
+            find_far(s, s->start + samples(s, m->sync_at_ms));
+            if (!s->off_run) return;                 // jumped: the start is set
+        }
+    }
     if (!s->missed) s->keep = s->line + 1;           // what follows may be noise
     if (!found) return;                              // no pulse: hold the period
     s->start += 0.4 * best_d;
@@ -230,6 +267,32 @@ static void sync_line(sstv_t *s)
     const double nominal = samples(s, m->line_ms);
     if (s->period > nominal * 1.002) s->period = nominal * 1.002;
     if (s->period < nominal * 0.998) s->period = nominal * 0.998;
+}
+
+static void picture_begin(sstv_t *s)
+{
+    s->off_run = s->cand = s->lost = s->pw_n = 0;
+    s->pw_sum = s->ref_pw = 0;
+    s->cut = s->synced = false;
+}
+
+/* The sender stopping is a sudden fall in power AND no more pulses. A fade
+ * keeps one of the two: a slow one takes the reference down with it, and a
+ * deep one that still carries pulses is a picture worth drawing. */
+static bool signal_gone(sstv_t *s)
+{
+    const float p = s->pw_n ? s->pw_sum / s->pw_n : 0;
+    s->pw_sum = 0;
+    s->pw_n = 0;
+    if (p * LOST_DROP >= s->ref_pw) {
+        s->lost = 0;
+        if (s->synced) s->ref_pw = s->ref_pw > 0 ? 0.7f * s->ref_pw + 0.3f * p : p;
+    } else if (!s->synced) {
+        s->lost++;
+    }
+    int need = (int)(LOST_MS / sstv_modes[s->mode].line_ms);
+    if (need < LOST_LINES) need = LOST_LINES;
+    return s->lost >= need;
 }
 
 static void decode_line(sstv_t *s, sstv_line_cb_t line_cb, void *user)
@@ -293,6 +356,8 @@ void sstv_feed(sstv_t *s, const float *re, const float *im, int n,
             fi += s->taps[k] * s->hist_im[s->hist_pos + k];
         }
 
+        s->pw_sum += fr * fr + fi * fi;
+        s->pw_n++;
         float dr = fr * s->prev_re + fi * s->prev_im;
         float di = fi * s->prev_re - fr * s->prev_im;
         s->prev_re = fr;
@@ -324,13 +389,17 @@ void sstv_feed(sstv_t *s, const float *re, const float *im, int n,
             s->period = samples(s, sstv_modes[m].line_ms);
             s->start = s->vis_at;
             if (m == SSTV_S1 || m == SSTV_S2) s->start += samples(s, 9.0f);
+            picture_begin(s);
             if (ev_cb) ev_cb(m, user);
         }
 
         if (s->hunt >= 0 && s->n >= s->hunt_at) {
             const uint32_t next = s->n + (uint32_t)samples(s, sstv_modes[s->hunt].line_ms);
             if (!hunt(s)) s->hunt_at = next;
-            else if (ev_cb) ev_cb(s->mode, user);
+            else {
+                picture_begin(s);
+                if (ev_cb) ev_cb(s->mode, user);
+            }
         }
 
         if (s->mode < 0) continue;
@@ -340,6 +409,15 @@ void sstv_feed(sstv_t *s, const float *re, const float *im, int n,
         if ((double)s->n < s->start + s->period + samples(s, ahead)) continue;
         decode_line(s, line_cb, user);
         s->start += s->period;
+        if (signal_gone(s)) {
+            int keep = s->line - s->lost + 1;        // the lines before it went
+            if (keep < 0) keep = 0;
+            if (!s->manual || keep < s->keep) s->keep = keep;
+            s->cut = true;
+            s->mode = -1;
+            if (ev_cb) ev_cb(-1, user);
+            continue;
+        }
         if (++s->line >= sstv_modes[s->mode].lines || (s->manual && s->missed >= MISSED_MAX)) {
             s->mode = -1;
             if (ev_cb) ev_cb(-1, user);

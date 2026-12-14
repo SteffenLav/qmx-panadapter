@@ -34,14 +34,18 @@ static double gauss(void)
 
 // Send audio frequency hz for ms milliseconds of the sender's clock.
 static long skip;
+static double amp = 1.0;
+// Faults in the picture: audio lost, the signal stops, or fades down.
+static int gap_line = -1, cut_line = -1, fade_line = -1;
+static double fade_step = 0;
 
 static void tone(double hz, double ms)
 {
     tx_t += ms / 1000.0 * (1.0 + clk);
     for (; tx_n < (long)(tx_t * FS); tx_n++) {
         phase += 2 * PI * (CENTRE + hz - 1900.0 + tune_err) / FS;
-        float re = (float)(cos(phase) + noise_sd * gauss());
-        float im = (float)(sin(phase) + noise_sd * gauss());
+        float re = (float)(amp * cos(phase) + noise_sd * gauss());
+        float im = (float)(amp * sin(phase) + noise_sd * gauss());
         if (skip > 0) { skip--; continue; }     // joined late
         sstv_feed(&s, &re, &im, 1, on_line, on_ev, 0);
     }
@@ -76,6 +80,9 @@ static void picture_tx(int mode)
     vis_tx(m->vis);
     if (mode == SSTV_S1 || mode == SSTV_S2) tone(1200, 9);
     for (int y = 0; y < m->lines; y++) {
+        if (y == cut_line) return;
+        if (y == gap_line) skip = (long)(FS * 0.010);
+        if (fade_line >= 0 && y >= fade_line) amp = amp - fade_step > 0.25 ? amp - fade_step : 0.25;
         int r[SSTV_W], g[SSTV_W], b[SSTV_W], yy[SSTV_W], c[SSTV_W];
         for (int x = 0; x < SSTV_W; x++) {
             int v[3];
@@ -188,6 +195,71 @@ static void run(int mode, double nsd, double off, double ppm)
     CHECK(e < (nsd > 0.05 ? 25 : 12));
 }
 
+// 10 ms of audio lost in line 70: the lines after it must be right again.
+static void run_gap(int mode)
+{
+    gap_line = 70;
+    CHECK(sstv_init(&s, (int)FS, (float)CENTRE));
+    memset(got, 0, sizeof got);
+    got_lines = started = done = 0;
+    phase = tx_t = 0; tx_n = 0; noise_sd = 0.05; tune_err = 0; clk = 0;
+    tone(1900, 200);
+    picture_tx(mode);
+    double sum = 0; long n = 0;
+    for (int y = 80; y < sstv_modes[mode].lines; y++) {
+        if (y % 64 < 2 || y % 64 > 61) continue;
+        for (int x = 0; x < SSTV_W; x++) {
+            if (x % 40 < 6 || x % 40 > 33) continue;
+            int v[3];
+            colour(x, y, v);
+            for (int c = 0; c < 3; c++, n++) sum += abs(got[y][3 * x + c] - v[c]);
+        }
+    }
+    printf("%-10s 10 ms lost at line 70: error after %.1f\n", sstv_modes[mode].name, sum / n);
+    CHECK(sum / n < 20);
+    gap_line = -1;
+}
+
+// The sender stops in line 130 and noise follows: the picture ends there.
+static void run_cut(int mode, double nsd)
+{
+    cut_line = 130;
+    CHECK(sstv_init(&s, (int)FS, (float)CENTRE));
+    memset(got, 0, sizeof got);
+    got_lines = started = done = 0;
+    phase = tx_t = 0; tx_n = 0; noise_sd = nsd; tune_err = 0; clk = 0;
+    tone(1900, 200);
+    picture_tx(mode);
+    long i = 0;
+    for (; i < (long)(FS * 20) && !done; i++) {
+        float re = (float)(nsd * gauss()), im = (float)(nsd * gauss());
+        sstv_feed(&s, &re, &im, 1, on_line, on_ev, 0);
+    }
+    printf("%-10s cut at line 130, noise %.2f: ended after %.1f s, kept %d\n",
+           sstv_modes[mode].name, nsd, i / FS, s.keep);
+    CHECK(done && s.cut);
+    CHECK(i < (long)(FS * 5));
+    CHECK(s.keep >= 126 && s.keep <= 134);
+    cut_line = -1;
+}
+
+// A fade to -12 dB, slow or at once, is not the end of a picture.
+static void run_fade(int mode, double step)
+{
+    fade_line = 70; fade_step = step;
+    CHECK(sstv_init(&s, (int)FS, (float)CENTRE));
+    memset(got, 0, sizeof got);
+    got_lines = started = done = 0;
+    phase = tx_t = 0; tx_n = 0; noise_sd = 0.05; tune_err = 0; clk = 0;
+    tone(1900, 200);
+    picture_tx(mode);
+    printf("%-10s fade, step %.3f: lines %d, done %d, cut %d\n",
+           sstv_modes[mode].name, step, got_lines, done, s.cut);
+    CHECK(done && !s.cut);
+    CHECK(got_lines == sstv_modes[mode].lines);
+    fade_line = -1; amp = 1.0;
+}
+
 // The transmit encoder and card, into the same decoder, as real audio. With a
 // file name the card is written there (PPM).
 static uint8_t card[SSTV_W * SSTV_H * 3];
@@ -260,6 +332,13 @@ int main(int argc, char **argv)
         sstv_feed(&s, &re, &im, 1, on_line, on_ev, 0);
     }
     CHECK(!started);
+    for (int m = 0; m < SSTV_NMODES; m++) {
+        run_gap(m);
+        run_cut(m, 0.05);
+        run_cut(m, 0.3);
+        run_fade(m, 0.005);
+        run_fade(m, 1.0);
+    }
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails != 0;
 }

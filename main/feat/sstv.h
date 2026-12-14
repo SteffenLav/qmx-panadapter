@@ -54,7 +54,14 @@ typedef struct {
     uint32_t hunt_at;             // next search for its sync pulses
     bool     manual;              // this picture started without a header
     int      missed;              // score of lines without a sync pulse
-    int      keep;                // manual: lines up to where the pulses held
+    int      keep;                // lines up to where the pulses / signal held
+    int      off_run;             // lines in a row with no pulse where expected
+    int      cand;                // last far pulse found, samples off
+    bool     synced;              // this line had its pulse where expected
+    float    pw_sum, ref_pw;      // filtered power: this line, and good lines
+    int      pw_n;
+    int      lost;                // lines in a row far below ref_pw, no pulse
+    bool     cut;                 // this picture ended because the signal went
     // a header matches over some milliseconds: the best fit of them counts
     int      vis_mode;            // -1: none pending
     float    vis_err, vis_off;

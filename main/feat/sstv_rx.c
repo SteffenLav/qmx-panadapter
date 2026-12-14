@@ -55,9 +55,10 @@ static void on_event(int mode, void *u)
         s_log_head = true;
     } else {
         s_receiving = false;
-        // A manual picture ends some 25 lines after the sender does: drop them.
+        // A manual picture ends some 25 lines after the sender does, and a cut
+        // one a few lines after the signal went: drop them.
         const int keep = s_s.keep & ~1;              // Robot 36 works in pairs
-        if (s_s.manual && keep < s_rows) {
+        if ((s_s.manual || s_s.cut) && keep < s_rows) {
             s_rows = keep;
             memset(s_pix[keep], 0, (size_t)(SSTV_H - keep) * sizeof s_pix[0]);
             s_gen++;                                 // the screen redraws
@@ -76,7 +77,10 @@ void sstv_rx_service(void)
                  s_log_manual ? "manual start" : "header", name ? name : "?",
                  (int)s_s.off_hz, (unsigned)s_log_stack);
     }
-    if (s_log_done) { s_log_done = false; ESP_LOGI(TAG, "picture complete, %d lines", s_rows); }
+    if (s_log_done) {
+        s_log_done = false;
+        ESP_LOGI(TAG, "%s, %d lines", s_s.cut ? "signal lost, picture ended" : "picture complete", s_rows);
+    }
 }
 
 void sstv_rx_feed(const float *re, const float *im, int n, float fs_hz, int nco_hz)
