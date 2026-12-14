@@ -19904,7 +19904,7 @@ static void drawer_build(void)
     // FT8 decode-list distance unit (km/miles). FT8-screen-only; kept visible
     // in FT8 mode via drawer_set_ft8_mode's keep[] list.
     {
-        lv_obj_t *sec = drawer_section(DRAWER_SEC_DISTANCE, y, 232);
+        lv_obj_t *sec = drawer_section(DRAWER_SEC_DISTANCE, y, 240);
         lv_obj_t *dist_lbl = lv_label_create(sec);
         lv_label_set_text(dist_lbl, "Distance in miles");
         lv_obj_set_style_text_color(dist_lbl, lv_color_hex(0xFFFFFF), 0);
@@ -19953,7 +19953,7 @@ static void drawer_build(void)
         lv_obj_center(udp_val);
         wsjtx_udp_modal_label(udp_val);
         lv_obj_add_event_cb(udp_btn, drawer_wsjtx_udp_cb, LV_EVENT_CLICKED, udp_val);
-        y += 232;
+        y += 240;
     }
     /* JS8 submode. Sits directly above Simulation mode, in the FT8 group,
      * visible only while the JS8 sub-mode is selected (drawer_sec_visible).
