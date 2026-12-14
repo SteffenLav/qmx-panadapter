@@ -4637,8 +4637,11 @@ const picTitle = (n) => {
   return m ? m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] + " UTC" : n;
 };
 
+let rttyVarName = "";   // "" = RTTY; psk31, olivia or a picture page
 function picSync(s) {
-  const v = (s.screen === "rtty" && s.rtty_var) || "";
+  rttyVarName = (s.screen === "rtty" && s.rtty_var) || "";
+  // Only the picture pages swap the panel; PSK31 and Olivia keep the text one.
+  const v = /^(sstv|wefax|navtex)$/.test(rttyVarName) ? rttyVarName : "";
   const rw = picEl("rtty-wrap"), rl = picEl("rtty-line");
   if (s.screen === "rtty") {
     if (rw) rw.style.display = v ? "none" : "";
@@ -9764,7 +9767,7 @@ async function tick() {
          wording it differently is how an operator decides neither is right. */
       const want = screen === "wspr" ? "MODE: WSPR"
                  : screen === "cw"   ? "MODE: CW"
-                 : screen === "rtty" ? "MODE: " + (picVar ? picVar.toUpperCase() : "RTTY")
+                 : screen === "rtty" ? "MODE: " + (rttyVarName ? rttyVarName.toUpperCase() : "RTTY")
                  : screen === "ft8"  ? (ft8Proto() === "JS8"
                                           ? js8SubmodeShort(lastJs8Submode)
                                           : "MODE: " + ft8Proto())

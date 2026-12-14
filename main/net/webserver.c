@@ -997,7 +997,8 @@ static esp_err_t status_handler(httpd_req_t *req)
     {
         const rtty_variant_t v = rtty_variant();
         cJSON_AddStringToObject(root, "rtty_var", v == RTTY_VAR_SSTV ? "sstv" :
-                                v == RTTY_VAR_WEFAX ? "wefax" : v == RTTY_VAR_NAVTEX ? "navtex" : "");
+                                v == RTTY_VAR_WEFAX ? "wefax" : v == RTTY_VAR_NAVTEX ? "navtex" :
+                                v == RTTY_VAR_PSK31 ? "psk31" : v == RTTY_VAR_OLIVIA ? "olivia" : "");
         cJSON_AddBoolToObject(root, "sstv_on", sstv_mode_enabled());
         cJSON_AddBoolToObject(root, "wefax_on", wefax_mode_enabled());
         cJSON_AddBoolToObject(root, "navtex_on", navtex_mode_enabled());
