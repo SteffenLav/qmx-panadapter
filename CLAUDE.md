@@ -22,6 +22,12 @@ qmx m                               # monitor only
 
 Exit monitor: `Ctrl+T` then `Ctrl+X`.
 
+## ⛔ Track rule (2026-12-15): everything goes to main
+
+Fixes AND features go to `main`. `feat/next` is retired (merged as `922932ed`).
+The few things that stay on private branches are in the memory file
+`feedback_follow_the_feature_track_rules.md`.
+
 ## ⛔⛔ NEVER START A RELEASE UNLESS HE SAYS "WRAP-UP"
 
 **The release process begins on the word "wrap-up" and on nothing else.** Not on
@@ -175,8 +181,8 @@ See [patches detail](../../../memory/project_standing_patches.md).
 
 ## "todo-table" — he asks for it by name, show exactly this
 
-There is ONE list for tasks and features: `TASKS.md` in the private feature
-worktree (see the memory index). `TODO.md` and `TODO-RTTY.md` are history only.
+There is ONE list for tasks and features: `TASKS.md` on the private `tasks` branch,
+worktree `C:\dev\qmx-panadapter-tasks`, pushed to `next-private`. `TODO.md` and `TODO-RTTY.md` are history only.
 Re-read it first and reconcile. A fresh table every time, never a replay.
 
 ⛔ **RECONCILE MEANS GREP THE CODE, in every branch that has unmerged work**,
