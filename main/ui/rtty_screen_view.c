@@ -218,7 +218,10 @@ static void refresh_buttons(void)
     char b[24];
     if (rtty_variant() == RTTY_VAR_PSK31) {          /* F37: 31 or 63 Bd */
         const bool f = psk31_mode_is_63();
-        lv_label_set_text(s_lbl_speed, f ? "63 Bd" : "31 Bd");
+        /* The button is a switch between two rates, so it shows both and brackets the active
+         * one. "PSK31/63" is about 134 px at this font, wider than the 130 px button, and
+         * LVGL 9 has no in-label colour, so brackets mark the rate. */
+        lv_label_set_text(s_lbl_speed, f ? "31 [63]" : "[31] 63");
         lv_obj_set_style_text_color(s_lbl_speed, lv_color_hex(0x5FD4FF), 0);
         lv_label_set_text(s_title, f ? "MODE: PSK63" : "MODE: PSK31");
         /* The 6 is wider than the 1: at -1 "MODE: PSK63" ran under the spectrum (QRP-Test, 12-15). */
