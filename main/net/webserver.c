@@ -4904,6 +4904,25 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         httpd_resp_sendstr(req, "{\"ok\":true,\"note\":\"see the log\"}");
         cJSON_Delete(root);   /* every early return owns root - 2026-11-11 sweep */
         return ESP_OK;
+    } else if (action && strcmp(action, "heap") == 0) {
+        /* Internal-heap reading for tools/heap_check.py. {"action":"heap","mark":true}
+         * restarts the low-water mark, so "min" then belongs to what ran after
+         * it and not to the whole boot. ⚠ The periodic HEAP log's min= follows
+         * the same mark. No largest-free-block here: that walks the heap with
+         * interrupts off. */
+        if (cJSON_IsTrue(cJSON_GetObjectItem(root, "mark"))) {
+            heap_caps_monitor_local_minimum_free_size_stop();   /* FAIL if not running: fine */
+            heap_caps_monitor_local_minimum_free_size_start();
+        }
+        char body[128];
+        snprintf(body, sizeof body, "{\"ok\":true,\"free\":%u,\"min\":%u,\"dma\":%u}",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA));
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, body);
+        cJSON_Delete(root);
+        return ESP_OK;
     } else if (action && strcmp(action, "stacks") == 0) {
         /* One-shot per-task stack headroom. Dev action, serial/diag log only -
            see task_stacks.h for why it must never go on a periodic path. */
