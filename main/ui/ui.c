@@ -17723,6 +17723,89 @@ static void drawer_refresh_checkboxes(void)
        control that does nothing. */
 }
 
+/* T227: the web settings page changes these too, and they were set ONLY in
+ * drawer_build(), so the drawer kept showing the value from boot. Measured on
+ * bench1 2026-12-15: web brightness 40, drawer still "Display brightness: 97%".
+ * Re-read on every open, like drawer_refresh_checkboxes(). Setting a slider or
+ * a dropdown from code does not fire VALUE_CHANGED, so nothing is written back. */
+static lv_obj_t *s_dd_freqsep  = NULL;
+static lv_obj_t *s_dd_tunesnap = NULL;
+
+static void drawer_refresh_display(void)
+{
+    SETTINGS_ON_HEAP(c);
+    settings_load_all(c);
+    char b[40];
+
+    if (s_slider_brightness) lv_slider_set_value(s_slider_brightness, c->brightness_pct, LV_ANIM_OFF);
+    if (s_lbl_brightness) {
+        snprintf(b, sizeof b, "Display brightness: %u%%", (unsigned)c->brightness_pct);
+        lv_label_set_text(s_lbl_brightness, b);
+    }
+    if (s_dropdown_sleep) {
+        uint32_t sel = 0;
+        for (uint32_t i = 0; i < sizeof(k_sleep_min_opts); i++)
+            if (k_sleep_min_opts[i] == c->display_sleep_min) { sel = i; break; }
+        lv_dropdown_set_selected(s_dropdown_sleep, sel);
+    }
+    if (s_slider_charge_limit_pct) lv_slider_set_value(s_slider_charge_limit_pct, c->charge_limit_pct, LV_ANIM_OFF);
+    if (s_lbl_charge_limit_pct) {
+        snprintf(b, sizeof b, "Stop charging at: %u%%", (unsigned)c->charge_limit_pct);
+        lv_label_set_text(s_lbl_charge_limit_pct, b);
+    }
+    if (s_dropdown_peak) {
+        for (size_t i = 0; i < sizeof(PEAK_STEPS) / sizeof(PEAK_STEPS[0]); i++)
+            if (PEAK_STEPS[i] == c->spec_peak_s) { lv_dropdown_set_selected(s_dropdown_peak, (uint32_t)i); break; }
+    }
+    if (s_dropdown_cmap && c->colormap_idx < 4) lv_dropdown_set_selected(s_dropdown_cmap, c->colormap_idx);
+    if (s_dd_freqsep) lv_dropdown_set_selected(s_dd_freqsep, c->freq_sep_style == 1 ? 1 : 0);
+    if (s_dd_tunesnap) {
+        uint16_t cur = settings_get_tune_snap_hz();
+        uint32_t sel = 2;                       /* 500 Hz, the build default */
+        for (uint32_t i = 0; i < sizeof(s_tune_snap_opts) / sizeof(s_tune_snap_opts[0]); i++)
+            if (s_tune_snap_opts[i] == cur) { sel = i; break; }
+        lv_dropdown_set_selected(s_dd_tunesnap, sel);
+    }
+    if (s_slider_wf_black) lv_slider_set_value(s_slider_wf_black, (int)(c->wf_black_db + 0.5f), LV_ANIM_OFF);
+    if (s_lbl_wf_black) {
+        snprintf(b, sizeof b, "Black level: %d dB", (int)(c->wf_black_db + 0.5f));
+        lv_label_set_text(s_lbl_wf_black, b);
+    }
+    if (s_slider_wf_contrast) lv_slider_set_value(s_slider_wf_contrast, (int)(c->wf_contrast_db + 0.5f), LV_ANIM_OFF);
+    if (s_lbl_wf_contrast) {
+        snprintf(b, sizeof b, "Contrast: %d dB", (int)(c->wf_contrast_db + 0.5f));
+        lv_label_set_text(s_lbl_wf_contrast, b);
+    }
+    if (s_dropdown_wf_window && c->wf_window <= 2) lv_dropdown_set_selected(s_dropdown_wf_window, c->wf_window);
+    if (s_dropdown_wf_speed)
+        lv_dropdown_set_selected(s_dropdown_wf_speed, (uint32_t)wf_rate_step_index(c->wf_rows_per_s));
+    /* Same class, the rows further down the drawer. */
+    if (s_dropdown_swrlim) {
+        uint8_t v = settings_get_swr_limit_x10();
+        uint16_t idx = 3;                        /* 3.0, as in drawer_build() */
+        if      (v == 0)  idx = 0;
+        else if (v <= 22) idx = 1;
+        else if (v <= 27) idx = 2;
+        else if (v <= 34) idx = 3;
+        else              idx = 4;
+        lv_dropdown_set_selected(s_dropdown_swrlim, idx);
+    }
+    if (s_dropdown_cwpeak) {
+        uint16_t cwp = settings_get_cw_peak_hz();
+        for (size_t i = 0; i < sizeof(CW_PEAK_STEPS) / sizeof(CW_PEAK_STEPS[0]); i++)
+            if (CW_PEAK_STEPS[i] == cwp) { lv_dropdown_set_selected(s_dropdown_cwpeak, (uint32_t)i); break; }
+    }
+    if (s_dropdown_porta)
+        lv_dropdown_set_selected(s_dropdown_porta, settings_get_port_a_mode() == PORT_A_MODE_UNIT_GPS ? 1 : 0);
+    if (s_dropdown_bpregion && c->bandplan_region <= 3)
+        lv_dropdown_set_selected(s_dropdown_bpregion, c->bandplan_region);
+    if (s_slider_ifcal) lv_slider_set_value(s_slider_ifcal, (int)c->cw_cal_hz, LV_ANIM_OFF);
+    if (s_lbl_ifcal) {
+        snprintf(b, sizeof b, "CW trim: %+d Hz", (int)c->cw_cal_hz);
+        lv_label_set_text(s_lbl_ifcal, b);
+    }
+}
+
 static void drawer_refresh_cw_profiles(void)
 {
     for (int i = 0; i < CW_PROFILE_COUNT; i++) {
@@ -19688,6 +19771,7 @@ static void drawer_build(void)
             settings_load_all(fcfg);
             lv_dropdown_set_selected(dd, fcfg->freq_sep_style == 1 ? 1 : 0);
         }
+        s_dd_freqsep = dd;
         lv_obj_add_event_cb(dd, drawer_dropdown_freqsep_cb, LV_EVENT_VALUE_CHANGED, NULL);
         /* ...the SLEEP opener, not the colour-map one. LVGL caps an option
            list's height by default, which puts a scrollbar on a list of TWO -
@@ -19722,6 +19806,7 @@ static void drawer_build(void)
                 if (s_tune_snap_opts[i] == cur) { sel = i; break; }
             lv_dropdown_set_selected(ts, sel);
         }
+        s_dd_tunesnap = ts;
         lv_obj_add_event_cb(ts, drawer_dropdown_tunesnap_cb, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(ts, drawer_dropdown_sleep_open_cb, LV_EVENT_CLICKED, NULL);
         y += 100;
@@ -20633,6 +20718,8 @@ static void drawer_open(void)
     drawer_refresh_js8_alt();
     /* ...and so is every other checkbox in here - see drawer_refresh_checkboxes. */
     drawer_refresh_checkboxes();
+    /* T227: the Display and waterfall rows, which the web page also changes. */
+    drawer_refresh_display();
     s_drawer_open = true;
     // Pull the QMX-wait prompt down now rather than waiting up to a second for its
     // own tick - it was drawing its headline straight across the open drawer.
