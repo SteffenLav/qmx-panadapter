@@ -23501,7 +23501,7 @@ static const ld_mode_t LD_MODES[LD_M_N] = {
     [LD_M_FT4]    = { "FT4",    FT4_ACCENT_HEX,          LD_DEST(UI_MODE_FT8, FT8_OP_MODE_FT4) },
     [LD_M_JS8]    = { "JS8",    JS8_ACCENT_HEX,          LD_DEST(UI_MODE_FT8, FT8_OP_MODE_JS8) },
     [LD_M_RTTY]   = { "RTTY",   UI_COLOR_MODE_RTTY_TEXT, LD_DEST(UI_MODE_RTTY, 0) },
-    [LD_M_PSK31]  = { "PSK31",  UI_COLOR_MODE_RTTY_TEXT, LD_DEST(UI_MODE_RTTY, 1) },
+    [LD_M_PSK31]  = { "PSK31[63]", UI_COLOR_MODE_RTTY_TEXT, LD_DEST(UI_MODE_RTTY, 1) },
     [LD_M_OLIVIA] = { "OLIVIA", UI_COLOR_MODE_RTTY_TEXT, LD_DEST(UI_MODE_RTTY, 2) },
     [LD_M_NAVTEX] = { "NAVTEX", UI_COLOR_MODE_PIC_TEXT,  LD_DEST(UI_MODE_RTTY, 4) },
     [LD_M_SSTV]   = { "SSTV",   UI_COLOR_MODE_PIC_TEXT,  LD_DEST(UI_MODE_RTTY, 5) },
@@ -23517,7 +23517,7 @@ static const ld_group_t LD_GROUPS[] = {
     { LD_M_PAN,    1, "PANADAPTER" },
     { LD_M_CW,     1, "CW" },
     { LD_M_FT8,    3, "FT8/FT4/JS8" },
-    { LD_M_RTTY,   3, "RTTY/PSK31/OLIVIA" },
+    { LD_M_RTTY,   3, "RTTY/PSK31[63]/OLIVIA" },
     { LD_M_NAVTEX, 3, "NAVTEX/SSTV/WEFAX" },
     { LD_M_WSPR,   1, "WSPR" },
 };
