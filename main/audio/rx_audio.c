@@ -3,6 +3,7 @@
 #include "feat/sstv_mode.h"
 #include "cat/cat.h"
 #include "rtty_rx.h"
+#include "feat/rx_rec.h"   // F17: recorder is a consumer of this chain
 
 #include <string.h>
 #include <stdlib.h>
@@ -1624,6 +1625,30 @@ static inline void webaud_push(const int16_t *out, int pairs)
     }
 }
 
+/* F17: recorder tap. Same 48k->12k decimation as the browser, both slots
+ * averaged to mono, handed to rx_rec_put() in blocks. Own filter state, so the
+ * browser and the recorder cannot disturb each other. */
+static webaud_decim_t s_rec_dec[2];
+static bool s_rec_dec_ready = false;
+static inline void rec_push(const int16_t *out, int pairs)
+{
+    if (!rx_rec_is_on()) { s_rec_dec_ready = false; return; }
+    if (!s_rec_dec_ready) {
+        webaud_decim_reset(&s_rec_dec[0]);
+        webaud_decim_reset(&s_rec_dec[1]);
+        s_rec_dec_ready = true;
+    }
+    int16_t blk[DSP_FFT_SIZE / WEBAUD_DECIM + 2];
+    int nb = 0;
+    for (int i = 0; i < pairs; i++) {
+        int16_t v0, v1;
+        bool got = webaud_decim_push(&s_rec_dec[0], (float)out[2 * i], &v0);
+        (void)webaud_decim_push(&s_rec_dec[1], (float)out[2 * i + 1], &v1);
+        if (got && nb < (int)(sizeof blk / sizeof blk[0])) blk[nb++] = (int16_t)(((int32_t)v0 + v1) / 2);
+    }
+    if (nb) rx_rec_put(blk, nb);
+}
+
 void rx_audio_web_set_enabled(bool en)
 {
     if (en == s_web_en) return;
@@ -1729,7 +1754,8 @@ static void rx_audio_task(void *arg)
          * plays nothing. It is NOT a listener for rx_audio_any_listener() -
          * the background feeds gate on someone hearing audio. */
         bool rtty = rtty_rx_is_on();
-        if ((!s_enabled || s_suspended) && !s_web_en && !rtty) {
+        bool rec  = rx_rec_is_on();   // F17: reads the chain like RTTY, plays nothing
+        if ((!s_enabled || s_suspended) && !s_web_en && !rtty && !rec) {
             if (active_prev) { dsp_rxaudio_forward_enable(false); active_prev = false; }
             // Fully asleep - zero wakeups, zero cost - until
             // rx_audio_set_enabled(true) gives this notification. This is the
@@ -1747,12 +1773,12 @@ static void rx_audio_task(void *arg)
          * it back on disconnect. Nothing is persisted, so a reboot restores
          * whatever he set. */
         bool codec_out = (s_enabled && s_codec_ready && !s_web_en);
-        rxaud_mode_t mode = (codec_out || s_web_en || rtty) ? mode_from_cat_str(cat_get_mode_str())
+        rxaud_mode_t mode = (codec_out || s_web_en || rtty || rec) ? mode_from_cat_str(cat_get_mode_str())
                                                             : RXAUD_MODE_NONE;
         /* The QMX streams the same I/Q in every mode, so RTTY needs no
          * particular one; in a mode the audio path does not demodulate
          * (DIGI) it runs on the USB setup, D=8 = 6 kHz. */
-        if (mode == RXAUD_MODE_NONE && rtty) mode = RXAUD_MODE_SSB;
+        if (mode == RXAUD_MODE_NONE && (rtty || rec)) mode = RXAUD_MODE_SSB;
         bool active = (mode != RXAUD_MODE_NONE);
 
         if (!active) {
@@ -2027,6 +2053,7 @@ static void rx_audio_task(void *arg)
             int64_t w0 = esp_timer_get_time();
             rxcap_push(s_out, DSP_FFT_SIZE);   /* record exactly what is played */
             webaud_push(s_out, DSP_FFT_SIZE);  /* ...and send the browser the same */
+            rec_push(s_out, DSP_FFT_SIZE);
             if (codec_out)
                 if (!s_aux_claimed)
                     esp_codec_dev_write(s_codec, s_out, DSP_FFT_SIZE * 2 * (int)sizeof(int16_t));
@@ -2804,6 +2831,7 @@ static void rx_audio_task(void *arg)
 
         rxcap_push(s_out, pairs);   /* record exactly what is played */
         webaud_push(s_out, pairs);  /* ...and send the browser the same */
+        rec_push(s_out, pairs);
         rxcap_auto_tick();          /* self-arm / self-dump, no host needed */
         /* ⛔ WITHOUT THE CODEC, THIS LOOP HAS NO PACER. The blocking write is
          * what holds the task to real time; dsp_rxaudio_read()'s 60 ms
@@ -2985,6 +3013,10 @@ void rx_audio_init(void)
     s_web_ring  = heap_caps_malloc(WEBAUD_RING_N * 2 * sizeof(int16_t), MALLOC_CAP_SPIRAM);
     webaud_decim_init(&s_web_dec[0], DSP_SAMPLE_RATE_HZ);
     webaud_decim_init(&s_web_dec[1], DSP_SAMPLE_RATE_HZ);
+    /* F17: the recorder has its own filter pair. Without this init the coefficients are zero
+     * and the recording is a valid WAV of pure silence (bench1, 2026-12-15, 13 min of zeros). */
+    webaud_decim_init(&s_rec_dec[0], DSP_SAMPLE_RATE_HZ);
+    webaud_decim_init(&s_rec_dec[1], DSP_SAMPLE_RATE_HZ);
     /* Deliberately NOT in the fatal list below: the speaker must not be
        lost because the browser's ring could not be allocated. */
     if (!s_web_ring) ESP_LOGW(TAG, "web-audio ring alloc failed; "

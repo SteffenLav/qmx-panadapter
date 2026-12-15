@@ -206,7 +206,8 @@ bool rtty_log_record(const char *call, const char *rst_sent, const char *rst_rcv
         .their_grid   = NULL,
         .freq_hz      = hz,
         .mode         = rtty_log_mode(),
-        .submode      = rtty_variant() == RTTY_VAR_OLIVIA ? olivia_mode_submode(om, sizeof om) : NULL,
+        .submode      = rtty_variant() == RTTY_VAR_OLIVIA ? olivia_mode_submode(om, sizeof om)
+                      : rtty_variant() == RTTY_VAR_PSK31 ? (psk31_mode_is_63() ? "PSK63" : "PSK31") : NULL,
         .rst_sent     = NZ(rst_sent),
         .rst_rcvd     = NZ(rst_rcvd),
         .qso_time     = time(NULL),

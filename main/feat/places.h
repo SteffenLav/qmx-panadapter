@@ -19,6 +19,8 @@ typedef struct {
 
 // Start a fetch. NULL if started, else why not.
 const char *places_update(void);      // places around the operator's grid
+const char *places_preload(const char *grid);   // F12: store an area on the card in advance
+void places_areas(char *out, size_t sz);         // F12: stored grids, comma separated
 const char *air_update(void);         // activators on all bands, last 30 minutes
 bool places_busy(void);
 // Copy the last result, cat -1 = all. Places come nearest first (*grid gets the

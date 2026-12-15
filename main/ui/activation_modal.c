@@ -21,6 +21,7 @@
 #include "adif/adif_log.h"
 #include "sched_modal.h"          // the Scheduled events button, below
 #include "field_list_view.h"
+#include "type_rail.h"
 #include "feat/self_spot.h"
 #include "feat/self_spot_msg.h"
 #include "feat/olivia_mode.h"
@@ -47,6 +48,8 @@ static const char *TAG = "activation";
  * 125 px, still enough; a ninth needs this number raised again. */
 #define ACT_PANEL_W   1240
 #define ACT_PANEL_PAD 24
+#define PANE_X   (TYPE_RAIL_W + 16)        /* same as the list window */
+#define PANE_W   (1248 - PANE_X)
 
 static lv_obj_t *s_modal   = NULL;
 static lv_obj_t *s_panel   = NULL;
@@ -56,7 +59,7 @@ static lv_obj_t *s_keyboard = NULL;
  * "not activating" and has no button. Sized from the table rather than
  * written out, so adding a programme there adds its button here. */
 #define ACT_BTN_MAX 24
-static lv_obj_t *s_btn_type[ACT_BTN_MAX];
+static lv_obj_t *s_rail = NULL, *s_card = NULL, *s_card_ic = NULL, *s_card_name = NULL;
 static lv_obj_t *s_lbl_count = NULL;
 static lv_obj_t *s_lbl_desc  = NULL;   /* what the chosen programme is */
 static lv_obj_t *s_btn_go = NULL, *s_lbl_go = NULL;
@@ -88,28 +91,37 @@ static void spot_box_close(void)
     if (s_keyboard) lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
 }
 
+static uint8_t type_of(const char *sig);
+
 static void modal_close(void)
 {
     spot_box_close();
     if (s_modal) lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
 }
 
-static void style_type_btn(lv_obj_t *btn, bool on)
+static uint32_t sel_color(int *idx_out)
 {
-    lv_obj_set_style_bg_color(btn, lv_color_hex(on ? UI_COLOR_PRIMARY : 0x333a42), 0);
-    lv_obj_set_style_border_color(btn, lv_color_hex(on ? 0xFFFFFF : 0x555555), 0);
-    lv_obj_set_style_border_width(btn, on ? 3 : 2, 0);
+    for (int c = 0; c < CAT_COUNT; c++)
+        if (type_of(places_cat_name[c]) == s_sel_type) { if (idx_out) *idx_out = c + 1; return type_rail_color(c + 1); }
+    if (idx_out) *idx_out = -1;
+    return 0x8e969e;
 }
 
 // Reflects the LIVE session, not the edit state: the count and the primary
 // button describe what is actually running right now.
 static void refresh(void)
 {
-    for (uint8_t t = 1; t < settings_activation_type_count() && t < ACT_BTN_MAX; t++)
-        if (s_btn_type[t]) style_type_btn(s_btn_type[t], s_sel_type == t);
-    if (s_btn_type[SETTINGS_ACT_OTHER])          // shows the chosen programme
-        lv_label_set_text(lv_obj_get_child(s_btn_type[SETTINGS_ACT_OTHER], 0),
-                          settings_activation_other_label());
+    int sel_idx;
+    uint32_t sc = sel_color(&sel_idx);
+    if (s_rail) type_rail_select(s_rail, sel_idx, false, false);
+    if (s_card) {
+        lv_obj_set_style_border_color(s_card, lv_color_hex(sc), 0);
+        lv_label_set_text(s_card_ic, sel_idx > 0 ? type_rail_icon(sel_idx) : type_rail_icon(CAT_COUNT));
+        lv_obj_set_style_text_color(s_card_ic, lv_color_hex(sc), 0);
+        lv_label_set_text(s_card_name, s_sel_type == SETTINGS_ACT_OTHER ? settings_activation_other_label()
+                                                                       : sel_idx > 0 ? places_cat_name[sel_idx - 1] : "");
+        lv_obj_set_style_text_color(s_card_name, lv_color_hex(sc), 0);
+    }
     /* The placeholder is the chosen programme's own reference format. A
      * single example covering seven schemes would be an example of none of
      * them, and the format is the part an operator gets wrong. */
@@ -183,9 +195,13 @@ static void refresh(void)
     }
 }
 
-static void type_btn_cb(lv_event_t *e)
+static void rail_cb(lv_event_t *e)
 {
-    s_sel_type = (uint8_t)(uintptr_t)lv_event_get_user_data(e);
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i < 1 || i > CAT_COUNT) return;
+    uint8_t t = type_of(places_cat_name[i - 1]);
+    if (!t) return;
+    s_sel_type = t;
     refresh();
 }
 
@@ -269,8 +285,8 @@ static void go_btn_cb(lv_event_t *e)
 /* ⭐ NEXT TO THE REFERENCE FIELD, because this is where the operator is when
  * planning - he has just picked a programme and is about to type a park.
  * "Which park is somebody already doing tonight" is the same thought. */
-static void on_air_btn_cb(lv_event_t *e) { (void)e; modal_close(); field_list_show_on_air(); }
-static void places_btn_cb(lv_event_t *e) { (void)e; modal_close(); field_list_show_places(settings_activation_sig_name_for(s_sel_type)); }
+static void on_air_btn_cb(lv_event_t *e) { (void)e; field_list_show_on_air(); }
+static void places_btn_cb(lv_event_t *e) { (void)e; field_list_show_places(settings_activation_sig_name_for(s_sel_type)); }
 
 static void sched_btn_cb(lv_event_t *e)
 {
@@ -438,56 +454,61 @@ static void modal_build(void)
     s_modal = lv_obj_create(scr);
     lv_obj_set_size(s_modal, LV_PCT(100), LV_PCT(100));
     lv_obj_set_pos(s_modal, 0, 0);
-    lv_obj_set_style_bg_color(s_modal, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(s_modal, UI_OPA_MODAL_SCRIM, 0);
+    lv_obj_set_style_bg_color(s_modal, lv_color_hex(0x1c2128), 0);
+    lv_obj_set_style_bg_opa(s_modal, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_modal, 0, 0);
     lv_obj_set_style_radius(s_modal, 0, 0);
     lv_obj_set_style_pad_all(s_modal, 0, 0);
     lv_obj_clear_flag(s_modal, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
 
+    /* Same frame as the Places / On air list (pad 16, rail at 0,0, pane at
+     * PANE_X), so choosing Places swaps only the right-hand side. */
     s_panel = lv_obj_create(s_modal);
-    lv_obj_set_size(s_panel, ACT_PANEL_W, 588);
-    lv_obj_align(s_panel, LV_ALIGN_TOP_MID, 0, 12);
-    lv_obj_set_style_bg_color(s_panel, lv_color_hex(0x1c2128), 0);
-    lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(s_panel, lv_color_hex(0x555555), 0);
-    lv_obj_set_style_border_width(s_panel, 2, 0);
-    lv_obj_set_style_radius(s_panel, 10, 0);
-    lv_obj_set_style_pad_all(s_panel, ACT_PANEL_PAD, 0);
+    lv_obj_set_size(s_panel, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_pos(s_panel, 0, 0);
+    lv_obj_set_style_bg_opa(s_panel, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(s_panel, 0, 0);
+    lv_obj_set_style_radius(s_panel, 0, 0);
+    lv_obj_set_style_pad_all(s_panel, 16, 0);
     lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_SCROLLABLE);
+
+    s_rail = type_rail_build(s_panel, rail_cb);
 
     lv_obj_t *title = lv_label_create(s_panel);
     lv_label_set_text(title, "Activation");
     lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_text_font(title, &lv_font_montserrat_32, 0);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, PANE_X, 0);
 
-    /* One button per kind of place, three rows of seven, in the same order as
-     * the filters of the two lists (places_cat_name[]). The label is the
-     * programme and, under it, what it covers. */
-    {
-        const int inner = ACT_PANEL_W - 2 * ACT_PANEL_PAD;
-        const int gap = 8, per_row = (CAT_COUNT + 2) / 3;
-        const int bw = (inner - gap * (per_row - 1)) / per_row;
-        for (int c = 0; c < CAT_COUNT; c++) {
-            uint8_t t = type_of(places_cat_name[c]);
-            if (!t || t >= ACT_BTN_MAX) continue;
-            char label[24];
-            snprintf(label, sizeof label, "%s%s%s", places_cat_name[c],
-                     places_cat_word[c][0] ? "\n" : "", places_cat_word[c]);
-            s_btn_type[t] = make_btn(s_panel, label, bw, 68, LV_ALIGN_TOP_LEFT,
-                                     (c % per_row) * (bw + gap), 52 + (c / per_row) * 76,
-                                     type_btn_cb, (void *)(uintptr_t)t, NULL);
-            lv_obj_set_style_text_align(lv_obj_get_child(s_btn_type[t], 0),
-                                        LV_TEXT_ALIGN_CENTER, 0);
-        }
-    }
+    /* What the chosen programme is. The stack below it sits low, next to the
+     * Close / Start row, with the title alone above it. */
+    s_card = lv_obj_create(s_panel);
+    lv_obj_set_size(s_card, PANE_W, 128);
+    lv_obj_align(s_card, LV_ALIGN_TOP_LEFT, PANE_X, 196);
+    lv_obj_set_style_bg_color(s_card, lv_color_hex(0x161d25), 0);
+    lv_obj_set_style_border_width(s_card, 6, 0);
+    lv_obj_set_style_border_side(s_card, LV_BORDER_SIDE_LEFT, 0);
+    lv_obj_set_style_radius(s_card, 6, 0);
+    lv_obj_set_style_pad_all(s_card, 0, 0);
+    lv_obj_clear_flag(s_card, LV_OBJ_FLAG_SCROLLABLE);
+    s_card_ic = lv_label_create(s_card);
+    lv_obj_set_style_text_font(s_card_ic, &font_ui_icons_48, 0);
+    lv_obj_align(s_card_ic, LV_ALIGN_LEFT_MID, 18, 0);
+    s_card_name = lv_label_create(s_card);
+    lv_obj_set_style_text_font(s_card_name, &lv_font_montserrat_32, 0);
+    lv_obj_align(s_card_name, LV_ALIGN_TOP_LEFT, 96, 12);
+    s_lbl_desc = lv_label_create(s_card);
+    lv_label_set_long_mode(s_lbl_desc, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_lbl_desc, PANE_W - 96 - 20);
+    lv_obj_align(s_lbl_desc, LV_ALIGN_TOP_LEFT, 96, 56);
+    lv_obj_set_style_text_font(s_lbl_desc, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(s_lbl_desc, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
+    lv_label_set_text(s_lbl_desc, "");
 
     s_ta_ref = lv_textarea_create(s_panel);
-    lv_obj_set_size(s_ta_ref, 300, 60);
-    /* Its own row now - the programme buttons take the full width above. */
-    lv_obj_align(s_ta_ref, LV_ALIGN_TOP_LEFT, 0, 280);
+    lv_obj_set_size(s_ta_ref, PANE_W, 72);
+    lv_obj_align(s_ta_ref, LV_ALIGN_TOP_LEFT, PANE_X, 340);
     lv_textarea_set_one_line(s_ta_ref, true);
     lv_textarea_set_max_length(s_ta_ref, 15);
     /* Set from the chosen programme in refresh(); this is only what shows
@@ -499,43 +520,52 @@ static void modal_build(void)
     lv_obj_add_event_cb(s_ta_ref, ta_focused_cb, LV_EVENT_CLICKED, NULL);  /* see ui_osk_show() */
 
     {
-        static const struct { const char *text; lv_event_cb_t cb; } k[] = {
-            { "Scheduled events", sched_btn_cb },
-            { "On air now",       on_air_btn_cb },     // F32
-            { "Places nearby",    places_btn_cb },     // F33
+        static const struct { const char *icon, *text; lv_event_cb_t cb; uint32_t bg, fg; } k[] = {
+            { TI_CALENDAR, "Scheduled", sched_btn_cb,  0x1d3a5c, 0x8fc4ff },
+            { "\xEF\x87\xA9", "On air now", on_air_btn_cb, 0x5a2a24, 0xff9a8c },     // F32
+            { TI_PIN, "Places nearby", places_btn_cb, 0x5a4410, 0xffc864 },             // F33
         };
+        const int gap = 10, bw = (PANE_W - 2 * gap) / 3;
         for (int i = 0; i < 3; i++) {
-            lv_obj_t *b = make_btn(s_panel, k[i].text, 280, 60,
-                                   LV_ALIGN_TOP_LEFT, 316 + i * 292, 280, k[i].cb, NULL, NULL);
-            lv_obj_set_style_bg_color(b, lv_color_hex(0x3a4149), 0);
-            lv_obj_set_style_border_color(b, lv_color_hex(0x5a6169), 0);
+            lv_obj_t *b = lv_btn_create(s_panel);
+            lv_obj_set_size(b, bw, 72);
+            lv_obj_align(b, LV_ALIGN_TOP_LEFT, PANE_X + i * (bw + gap), 428);
+            lv_obj_set_style_radius(b, 8, 0);
+            lv_obj_set_style_bg_color(b, lv_color_hex(k[i].bg), 0);
+            lv_obj_set_style_border_width(b, 0, 0);
+            lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_column(b, 10, 0);
+            lv_obj_add_event_cb(b, k[i].cb, LV_EVENT_CLICKED, NULL);
+            lv_obj_t *ic = lv_label_create(b);
+            lv_label_set_text(ic, k[i].icon);
+            lv_obj_set_style_text_font(ic, &font_ui_icons_28, 0);
+            lv_obj_set_style_text_color(ic, lv_color_hex(k[i].fg), 0);
+            lv_obj_t *l = lv_label_create(b);
+            lv_label_set_text(l, k[i].text);
+            lv_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
+            lv_obj_set_style_text_color(l, lv_color_hex(k[i].fg), 0);
         }
     }
 
-    s_lbl_desc = lv_label_create(s_panel);
-    lv_label_set_long_mode(s_lbl_desc, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(s_lbl_desc, ACT_PANEL_W - 2 * ACT_PANEL_PAD);
-    lv_obj_align(s_lbl_desc, LV_ALIGN_TOP_LEFT, 0, 352);
-    lv_obj_set_style_text_font(s_lbl_desc, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(s_lbl_desc, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
-    lv_label_set_text(s_lbl_desc, "");
-
     s_lbl_count = lv_label_create(s_panel);
+    lv_label_set_long_mode(s_lbl_count, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_lbl_count, PANE_W);
     lv_obj_set_style_text_font(s_lbl_count, &lv_font_montserrat_24, 0);
-    lv_obj_align(s_lbl_count, LV_ALIGN_TOP_LEFT, 0, 396);
+    lv_obj_align(s_lbl_count, LV_ALIGN_TOP_LEFT, PANE_X, 516);
     lv_label_set_text(s_lbl_count, "");
 
-    lv_obj_t *cancel_btn = make_btn(s_panel, "Close", 200, 72,
-                                    LV_ALIGN_BOTTOM_LEFT, 40, 0, cancel_btn_cb, NULL, NULL);
-    lv_obj_set_style_bg_color(cancel_btn, lv_color_hex(0x3a4149), 0);
-    lv_obj_set_style_border_color(cancel_btn, lv_color_hex(0x5a6169), 0);
+    lv_obj_t *cancel_btn = make_btn(s_panel, LV_SYMBOL_CLOSE "  Close", 200, 72,
+                                    LV_ALIGN_BOTTOM_LEFT, PANE_X, 0, cancel_btn_cb, NULL, NULL);
+    lv_obj_set_style_bg_color(cancel_btn, lv_color_hex(0x333a42), 0);
+    lv_obj_set_style_border_width(cancel_btn, 0, 0);
 
     s_btn_go = make_btn(s_panel, "Start activation", 340, 72,
-                        LV_ALIGN_BOTTOM_RIGHT, -40, 0, go_btn_cb, NULL, &s_lbl_go);
+                        LV_ALIGN_BOTTOM_RIGHT, 0, 0, go_btn_cb, NULL, &s_lbl_go);
 
     // F03: shown by refresh() only while a POTA activation runs.
     s_btn_spot = make_btn(s_panel, "Self-spot", 260, 72,
-                          LV_ALIGN_BOTTOM_MID, 0, 0, spot_btn_cb, NULL, NULL);
+                          LV_ALIGN_BOTTOM_LEFT, PANE_X + (PANE_W - 260) / 2, 0, spot_btn_cb, NULL, NULL);
     lv_obj_add_flag(s_btn_spot, LV_OBJ_FLAG_HIDDEN);
 
     // Physical keyboard: Enter -> the primary action, Esc -> close.
@@ -546,6 +576,7 @@ static void modal_build(void)
     lv_obj_set_size(s_keyboard, LV_PCT(100), 280);
     lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
     ui_theme_keyboard_attach_caps_cycle_upper(s_keyboard);
+    lv_obj_set_style_text_font(s_keyboard, &lv_font_montserrat_28, 0);   /* as Store-area / JS8 text */
     lv_obj_add_event_cb(s_keyboard, keyboard_event_cb, LV_EVENT_ALL, NULL);
     lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
 
@@ -555,6 +586,7 @@ static void modal_build(void)
 }
 
 void activation_modal_init(void) { modal_build(); }
+void activation_modal_hide(void) { modal_close(); }
 
 void activation_modal_show(void)
 {

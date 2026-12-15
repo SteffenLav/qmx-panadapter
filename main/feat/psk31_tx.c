@@ -7,6 +7,7 @@
 // radio goes back to DiGi afterwards.
 #include "psk31_tx.h"
 #include "psk31_tx_core.h"
+#include "psk31_mode.h"
 #include "olivia.h"
 #include "olivia_mode.h"
 #include "rtty_tx.h"
@@ -31,13 +32,15 @@ static const char *TAG = "psk31_tx";
 
 #define CHUNK_MS     10
 #define PEAK         0.5f          // -6 dBFS, the level measured in test P2
-#define IDLE_SYMS    (RTTY_TX_IDLE_S * 3125 / 100)   // 31.25 Bd
+#define IDLE_SYMS_31 (RTTY_TX_IDLE_S * 3125 / 100)   // 31.25 Bd
+#define IDLE_SYMS_63 (RTTY_TX_IDLE_S * 6250 / 100)   // F37: 62.5 Bd (same idle seconds)
 #define STOP_RETRIES 5
 #define RATE_DEFAULT 48000
 
 static EXT_RAM_BSS_ATTR psk31_txc_t s_core;     // guarded by s_lock
 static EXT_RAM_BSS_ATTR olivia_tx_t s_oliv;     // guarded by s_lock
 static bool s_is_oliv;                          // fixed for the whole over
+static bool s_is_63;                            // F37: likewise
 static olivia_mode_t s_om;
 static StaticSemaphore_t s_lock_mem;
 static SemaphoreHandle_t s_lock;
@@ -80,7 +83,9 @@ static void core_init(void)
         s_om = olivia_mode_get();
         olivia_tx_init(&s_oliv, RATE_DEFAULT, 1500.0f, s_om.tones, s_om.bw);
     } else {
+        s_is_63 = psk31_mode_is_63();
         psk31_txc_init(&s_core, RATE_DEFAULT, 1500.0f);
+        psk31_txc_set_fast(&s_core, s_is_63, RATE_DEFAULT, 1500.0f);
     }
 }
 static bool core_push(const char *text)
@@ -103,7 +108,7 @@ static int core_cancel(void)
 static void core_set_audio(int rate, float centre)
 {
     if (s_is_oliv) olivia_tx_set_audio(&s_oliv, rate, centre);
-    else psk31_txc_set_audio(&s_core, rate, centre);
+    else psk31_txc_set_audio(&s_core, rate, centre);   /* keeps .fast */
 }
 
 bool psk31_tx_keyed(void) { return s_keyed; }
@@ -133,7 +138,7 @@ static void on_char(char ch, void *user) { rtty_tx_echo_put(ch); }
 
 static int core_fill(float *out, int n)
 {
-    if (!s_is_oliv) return psk31_txc_fill(&s_core, out, n, IDLE_SYMS, on_char, NULL);
+    if (!s_is_oliv) return psk31_txc_fill(&s_core, out, n, s_is_63 ? IDLE_SYMS_63 : IDLE_SYMS_31, on_char, NULL);
     // Idle time in whole blocks: a block is 64 symbols of tones / bw seconds.
     const int blk_ms = 64 * 1000 * s_om.tones / s_om.bw;
     return olivia_tx_fill(&s_oliv, out, n, (RTTY_TX_IDLE_S * 1000 + blk_ms - 1) / blk_ms,

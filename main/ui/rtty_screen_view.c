@@ -9,6 +9,7 @@
 #include "esp_attr.h"   // EXT_RAM_BSS_ATTR
 #include "rtty_screen_view.h"
 #include "feat/psk31_mode.h"
+#include "feat/psk31_tx.h"
 #include "feat/olivia_mode.h"
 #include "wefax_view.h"
 #include "sstv_view.h"
@@ -202,6 +203,8 @@ static void style_toggle(lv_obj_t *b, lv_obj_t *l, const char *txt, bool on)
     lv_label_set_text(l, txt);
 }
 
+static lv_obj_t *s_title;   /* F37: refresh_buttons sets PSK31 / PSK63; defined with the rest below */
+
 static void refresh_buttons(void)
 {
     rtty_rx_cfg_t c;
@@ -213,6 +216,15 @@ static void refresh_buttons(void)
     style_toggle(s_btn_afc, s_lbl_afc_btn, "AFC", c.afc);
     style_toggle(s_btn_sq, s_lbl_sq, "Squelch", c.squelch);
     char b[24];
+    if (rtty_variant() == RTTY_VAR_PSK31) {          /* F37: 31 or 63 Bd */
+        const bool f = psk31_mode_is_63();
+        lv_label_set_text(s_lbl_speed, f ? "63 Bd" : "31 Bd");
+        lv_obj_set_style_text_color(s_lbl_speed, lv_color_hex(0x5FD4FF), 0);
+        lv_label_set_text(s_title, f ? "MODE: PSK63" : "MODE: PSK31");
+        /* The 6 is wider than the 1: at -1 "MODE: PSK63" ran under the spectrum (QRP-Test, 12-15). */
+        lv_obj_set_style_text_letter_space(s_title, f ? -3 : -1, 0);
+        return;
+    }
     if (rtty_variant() == RTTY_VAR_OLIVIA) {
         const olivia_mode_t m = olivia_mode_get();
         snprintf(b, sizeof b, "%d/%d", m.tones, m.bw);
@@ -332,6 +344,12 @@ static void speed_open_cb(lv_event_t *e)
 {
     (void)e;
     if (s_speed_modal) return;
+    if (rtty_variant() == RTTY_VAR_PSK31) {          /* F37: this button is PSK31 / PSK63 */
+        if (psk31_tx_keyed()) return;                /* the over in progress keeps its rate */
+        psk31_mode_set_63(!psk31_mode_is_63());
+        refresh_buttons();
+        return;
+    }
     s_speed_modal = lv_obj_create(lv_layer_top());
     lv_obj_set_size(s_speed_modal, LV_PCT(100), LV_PCT(100));
     lv_obj_set_pos(s_speed_modal, 0, 0);
@@ -813,11 +831,11 @@ static void apply_variant(void)
     const bool psk = s_var == RTTY_VAR_PSK31, ol = s_var == RTTY_VAR_OLIVIA;
     const bool nav = s_var == RTTY_VAR_NAVTEX;   /* F09: receive only */
     const bool one = psk || ol || nav;  /* no M/S tone pair, no Reverse */
-    lv_label_set_text(s_title, psk ? "MODE: PSK31" : ol ? "MODE: OLIVIA"
+    lv_label_set_text(s_title, psk ? (psk31_mode_is_63() ? "MODE: PSK63" : "MODE: PSK31") : ol ? "MODE: OLIVIA"
                                : nav ? "MODE:\nNAVTEX" : "MODE: RTTY");
     /* At 48 pt "MODE: PSK31" is 326 px and "MODE: OLIVIA" 350 px, in a 320 px
      * pane: tighten, not shrink. */
-    lv_obj_set_style_text_letter_space(s_title, ol ? -3 : psk ? -1 : 0, 0);
+    lv_obj_set_style_text_letter_space(s_title, ol ? -3 : psk ? (psk31_mode_is_63() ? -3 : -1) : 0, 0);
     lv_obj_set_x(s_title, one ? 2 : 14);
 
     /* Box children in build order: M label, track, bar; S label, track, bar;
@@ -846,7 +864,7 @@ static void apply_variant(void)
     lv_obj_set_pos(c[8], bx, cy + 6);
     lv_obj_set_pos(c[9], bx + (int)((psk ? 0.45f : ol || nav ? 0.2f : 0.48f) * s_bar_w) - 1, cy + 2);
 
-    set_hidden(s_btn_speed, psk || nav); /* Olivia: tones/bandwidth */
+    set_hidden(s_btn_speed, nav);   /* Olivia: tones/bandwidth; PSK: 31/63 Bd (F37) */
     set_hidden(s_btn_rev, one);
     set_hidden(s_btn_afc, ol || nav);   /* the Olivia search is always on */
     set_hidden(s_btn_sq, nav);

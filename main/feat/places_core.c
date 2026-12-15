@@ -54,6 +54,18 @@ void places_bbox(double lat, double lon, char *out, size_t sz)
     snprintf(out, sz, "%.2f,%.2f,%.2f,%.2f", lon - HALF_DEG, s, lon + HALF_DEG, n);
 }
 
+bool places_area_name(const char *grid, char *out, size_t sz)
+{
+    if (!grid || sz < 7) return false;
+    size_t n = 0;
+    for (const char *c = grid; *c && n < 6; c++, n++) {
+        if (!((*c >= '0' && *c <= '9') || (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z'))) return false;
+        out[n] = (char)((*c >= 'a' && *c <= 'z') ? *c - 32 : *c);
+    }
+    out[n] = '\0';
+    return n >= 4;
+}
+
 const char *places_compass(float deg)
 {
     static const char *const k[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };

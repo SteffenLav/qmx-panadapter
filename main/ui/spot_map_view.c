@@ -41,6 +41,7 @@
 #include "util/geo_coords.h"    // per-prefix coordinates for placing a station
 #include "util/country.h"       // country_display() - the ONE country-name rule, shared with the FT8/WSPR lists
 #include "util/format_freq.h"
+#include "feat/sunline.h"      // F21: grey line + NCDXF beacon schedule
 #include "storage/settings.h"
 #include "cat.h"                // cat_get_frequency() - the header's own info line
 #include "adif/adif_log.h"      // adif_log_band_for_freq() - the ONE band table, see its own comment
@@ -382,6 +383,7 @@ static void refresh_own_position(void)
 // layout path under test is the SAME one real spots take - no parallel
 // "test mode" rendering to drift out of step with it.
 static volatile bool s_test_spots_en = false;
+static void beacon_tab_update(void);   // F21, defined with its tab
 static void refresh_now(void);   // fwd - defined below, needed by the toggle right here
 
 void spot_map_view_set_test_spots(bool on)
@@ -1208,6 +1210,38 @@ static int32_t s_map_cache_req_w = 0, s_map_cache_req_h = 0;
 // to tick.
 static int64_t s_map_cache_retry_after_us = 0;
 
+/* F21: grey line. Darken every cache pixel on the night side of the terminator.
+ * Per COLUMN, not per pixel: sunline_terminator_lat() gives the boundary
+ * latitude for one longitude, project() turns it into a row, and the rows
+ * from there to the pole are halved in brightness. 1140 columns, one atan
+ * each. The inverse of project() for x is done here because zoom and pan
+ * scale about the anchor (see project()). A clock that is not set yet
+ * (before 2020) draws no shade: a wrong terminator is worse than none. */
+static void map_shade_night(const lv_area_t *local)
+{
+    time_t now = time(NULL);
+    if (now < 1577836800 || !s_map_cache_buf) return;
+    float slat, slon;
+    sunline_subsolar((int64_t)now, &slat, &slon);
+    int32_t cw = s_map_cache_w, ch = s_map_cache_h;
+    float ax = ((s_have_me ? (float)s_my_lon : 0.0f) + 180.0f) / 360.0f;
+    for (int32_t x = 0; x < cw; x++) {
+        float wx = ((float)x + 0.5f) / (float)cw;
+        if (s_map_zoom > 1.0f) wx = ax + (wx - ax - s_map_pan_dx) / s_map_zoom;
+        float lon = wx * 360.0f - 180.0f;
+        bool south;
+        float tl = sunline_terminator_lat(slat, slon, lon, &south);
+        int32_t yt = project(local, cw, ch, lon, tl).y;
+        int32_t y0 = south ? yt : 0, y1 = south ? ch - 1 : yt;
+        if (y0 < 0) y0 = 0;
+        if (y1 > ch - 1) y1 = ch - 1;
+        for (int32_t y = y0; y <= y1; y++) {
+            uint16_t *px = (uint16_t *)(s_map_cache_buf + (size_t)y * s_map_cache_stride) + x;
+            *px = (uint16_t)((*px >> 1) & 0x7BEF);
+        }
+    }
+}
+
 static void map_cache_rebuild(void)
 {
     if (!s_map_bg_obj || !s_map_obj) return;
@@ -1306,6 +1340,7 @@ static void map_cache_rebuild(void)
     lv_canvas_fill_bg(s_map_bg_obj, lv_color_hex(0x0a0d10), LV_OPA_COVER);
     lv_area_t local = { 0, 0, s_map_cache_w - 1, s_map_cache_h - 1 };
     map_render_coast(&local);
+    map_shade_night(&local);
     lv_obj_invalidate(s_map_bg_obj);   // the buffer was written behind LVGL's back
     s_map_dirty = false;
     // Temporary-but-harmless: rare (zoom/pan only) and the number that
@@ -2008,6 +2043,83 @@ static void update_conditions_tables(const band_conditions_t *c)
     }
 }
 
+/* ---- F21: NCDXF/IARU beacon clock tab ------------------------------------
+ * Five rows, one per beacon band. Each row shows who is on air NOW and the
+ * seconds left in the 10 s slot; a tap tunes the radio to the band's beacon
+ * frequency. Rows are buttons 88 px high (about 7.5 mm), the label columns are
+ * fixed width so the numbers do not jump when a call sign changes. */
+#define BCN_ROW_H 88
+static lv_obj_t *s_bcn_row[NCDXF_BANDS];
+static lv_obj_t *s_bcn_call[NCDXF_BANDS], *s_bcn_place[NCDXF_BANDS], *s_bcn_secs[NCDXF_BANDS];
+
+static void bcn_row_cb(lv_event_t *e)
+{
+    int band = (int)(intptr_t)lv_event_get_user_data(e);
+    if (band < 0 || band >= NCDXF_BANDS) return;
+    cat_set_frequency(ncdxf_khz[band] * 1000u);   // RX only: the retune keys nothing
+}
+
+static void build_beacon_tab(lv_obj_t *tab)
+{
+    lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(tab, 16, 0);
+    lv_obj_set_style_pad_row(tab, 10, 0);
+    lv_obj_clear_flag(tab, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *title = lv_label_create(tab);
+    lv_label_set_text(title, "NCDXF beacons on air now - tap a band to tune");
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(title, lv_color_hex(UI_COLOR_ACCENT_GOLD), 0);
+
+    for (int b = 0; b < NCDXF_BANDS; b++) {
+        lv_obj_t *r = lv_button_create(tab);
+        s_bcn_row[b] = r;
+        lv_obj_set_size(r, lv_pct(100), BCN_ROW_H);
+        lv_obj_set_style_bg_color(r, lv_color_hex(UI_COLOR_SURFACE_RAISED), 0);
+        lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(r, 20, 0);
+        lv_obj_add_event_cb(r, bcn_row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)b);
+
+        char f[24];
+        snprintf(f, sizeof f, "%u.%03u", (unsigned)(ncdxf_khz[b] / 1000), (unsigned)(ncdxf_khz[b] % 1000));
+        lv_obj_t *lf = lv_label_create(r);
+        lv_label_set_text(lf, f);
+        lv_obj_set_width(lf, 150);
+        lv_obj_set_style_text_font(lf, &lv_font_montserrat_28, 0);
+
+        s_bcn_call[b] = lv_label_create(r);
+        lv_obj_set_width(s_bcn_call[b], 170);
+        lv_obj_set_style_text_font(s_bcn_call[b], &lv_font_montserrat_28, 0);
+        lv_obj_set_style_text_color(s_bcn_call[b], lv_color_hex(UI_COLOR_ACCENT_GOLD), 0);
+
+        s_bcn_place[b] = lv_label_create(r);
+        lv_obj_set_width(s_bcn_place[b], 230);
+        lv_obj_set_style_text_font(s_bcn_place[b], &lv_font_montserrat_24, 0);
+
+        s_bcn_secs[b] = lv_label_create(r);
+        lv_obj_set_width(s_bcn_secs[b], 70);
+        lv_obj_set_style_text_font(s_bcn_secs[b], &lv_font_montserrat_24, 0);
+        lv_obj_set_style_text_color(s_bcn_secs[b], lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
+    }
+}
+
+static void beacon_tab_update(void)
+{
+    if (!s_tabview || lv_tabview_get_tab_active(s_tabview) != 3) return;   // BCN is the 4th tab
+    int64_t now = (int64_t)time(NULL);
+    for (int b = 0; b < NCDXF_BANDS; b++) {
+        int left = 0;
+        const ncdxf_beacon_t *bc = ncdxf_beacon(ncdxf_on_air(now, b, &left));
+        if (!bc || !s_bcn_call[b]) continue;
+        char t[16];
+        snprintf(t, sizeof t, "%d s", left);
+        lv_label_set_text(s_bcn_call[b], bc->call);
+        lv_label_set_text(s_bcn_place[b], bc->place);
+        lv_label_set_text(s_bcn_secs[b], t);
+    }
+}
+
 static void build_conditions_tab(lv_obj_t *tab)
 {
     lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_ROW);
@@ -2140,6 +2252,7 @@ static void tabview_changed_cb(lv_event_t *e)
     (void)e;
     if (!s_tabview) return;
     uint32_t active = lv_tabview_get_tab_active(s_tabview);
+    beacon_tab_update();   // F21: fill the BCN rows now, not at the next 1 s tick
 
     /* ⛔ NO SWIPE OFF THE MAP. The whole map page is a pan surface, so a drag
      * across it is nearly always someone moving the map - and a tabview changes
@@ -2810,6 +2923,13 @@ static void refresh_timer_cb(lv_timer_t *t)
         int64_t m = (int64_t)time(NULL) / 60;
         if (m != s_last_age_min) { s_last_age_min = m; if (s_map_obj) lv_obj_invalidate(s_map_obj); }
     }
+    // F21: the terminator moves 1 deg in 4 minutes; re-render every 5.
+    {
+        static int64_t s_last_shade = -1;
+        int64_t m5 = (int64_t)time(NULL) / 300;
+        if (m5 != s_last_shade) { s_last_shade = m5; map_mark_dirty(); }
+    }
+    beacon_tab_update();
 
     static EXT_RAM_BSS_ATTR rbn_self_spot_t rbn[100];   // NOT internal .bss - see the note above gather_self_spots()
     int rn = rbn_self_spots_get(rbn, 100);
@@ -3278,6 +3398,10 @@ void spot_map_view_init(lv_obj_t *parent)
     // geomagnetic) - and short enough to sit on one line like MAP/LIST.
     lv_obj_t *tab_cond = lv_tabview_add_tab(tv, "PROP");
     build_conditions_tab(tab_cond);
+
+    // F21: fourth tab, after PROP. BCN = beacons (the 140 px bar fits 3-4 letters).
+    lv_obj_t *tab_bcn = lv_tabview_add_tab(tv, "BCN");
+    build_beacon_tab(tab_bcn);
 
     // Tab bar colouring, to match the rest of the app's palette rather than
     // LVGL's stock grey - lv_tabview_add_tab() builds each tab as a plain

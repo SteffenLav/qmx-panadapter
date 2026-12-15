@@ -14,6 +14,8 @@
 // list on screen and the age line says how old it is.
 
 #include "sched_modal.h"
+#include "type_rail.h"
+#include <strings.h>
 #include "net/spots.h"
 #include "wifi.h"
 #include "ui_theme.h"
@@ -30,9 +32,8 @@ static const char *TAG = "sched_modal";
 /* Sized like the Activation window for the same reason - the longest row has
  * to fit at the body font, and the screen is 1280 wide. No keyboard here, so
  * the panel runs nearly the full height. */
-#define SCHED_PANEL_W   1100
-#define SCHED_PANEL_H   650
-#define SCHED_PAD       24
+#define PANE_X          (TYPE_RAIL_W + 16)   /* same frame as the Activation and Places windows */
+#define PANE_W          (1248 - PANE_X)
 /* 8 rows FIT; the list holds twice that and scrolls. 53 of 60 upstream
  * records are in progress at any moment, so a non-scrolling pane showed one
  * screenful of NOW and nothing to plan around - the sort now puts upcoming
@@ -41,25 +42,25 @@ static const char *TAG = "sched_modal";
  * a few seconds at a time. */
 #define SCHED_ROWS      16
 #define SCHED_ROW_H     48
-#define SCHED_LIST_H    (8 * SCHED_ROW_H)
+#define SCHED_LIST_H    (9 * SCHED_ROW_H)
 
 /* Column x, relative to the panel's content box. The IN column is right
  * aligned against the content width. */
 #define COL_START       0
-#define COL_WHAT        166
-/* ⛔ SOURCE ENDS BEFORE IN STARTS. At 786 with a 200 px label it ran to 986
- * while IN begins at inner-170 = 882, so the two columns were drawn over
- * each other - "WA7BNM Contest..." and "1h 17m" in the same pixels on the
- * bench. 640 + 200 = 840 leaves a clear gap. Any change to one of these
- * three numbers has to be checked against the other two. */
-#define COL_SRC         640
-#define COL_SRC_W       200
+#define COL_WHAT        120
+#define COL_SRC         560
+#define COL_SRC_W       160
+#define COL_IN_W        130
+/* ⛔ Three columns share 922 px: WHAT ends at SRC - 16, SRC ends at 720, IN
+ * starts at PANE_W - COL_IN_W = 792. Change one, check the other two. */
 
 enum { FILT_ALL = 0, FILT_CONTEST, FILT_ACTIVATION };
 
 static lv_obj_t *s_modal = NULL;
 static lv_obj_t *s_panel = NULL;
 static lv_obj_t *s_btn_filt[3];
+static lv_obj_t *s_rail = NULL;
+static int       s_prog = 0;      /* rail: 0 = any, else a programme (1..CAT_COUNT) */
 static lv_obj_t *s_lbl_age = NULL;
 static lv_obj_t *s_row_start[SCHED_ROWS];
 static lv_obj_t *s_row_what[SCHED_ROWS];
@@ -109,6 +110,7 @@ static void row_clear(int i)
 static void refresh(void)
 {
     for (int i = 0; i < 3; i++) style_filt_btn(s_btn_filt[i], s_filter == i);
+    if (s_rail) type_rail_select(s_rail, s_prog, true, false);
 
     /* Age, or what is happening instead. Three states and they are different
      * facts: never fetched, fetching now, and this is N minutes old. */
@@ -130,6 +132,7 @@ static void refresh(void)
     for (int i = 0; i < n && row < SCHED_ROWS; i++) {
         if (s_filter == FILT_CONTEST    && !ev[i].is_contest) continue;
         if (s_filter == FILT_ACTIVATION &&  ev[i].is_contest) continue;
+        if (s_prog && (ev[i].is_contest || strcasecmp(ev[i].src, places_cat_name[s_prog - 1]))) continue;
 
         bool running = ev[i].start_unix && ev[i].start_unix <= now;
 
@@ -227,6 +230,15 @@ static void filt_cb(lv_event_t *e)
     refresh();
 }
 
+static void rail_cb(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    s_prog = i >= 1 && i <= CAT_COUNT ? i : 0;
+    if (s_prog && s_filter == FILT_CONTEST) s_filter = FILT_ALL;   /* a programme is an activation */
+    if (s_list) lv_obj_scroll_to_y(s_list, 0, LV_ANIM_OFF);
+    refresh();
+}
+
 static void close_cb(lv_event_t *e)
 {
     (void)e;
@@ -285,88 +297,79 @@ static void modal_build(void)
     s_modal = lv_obj_create(scr);
     lv_obj_set_size(s_modal, LV_PCT(100), LV_PCT(100));
     lv_obj_set_pos(s_modal, 0, 0);
-    lv_obj_set_style_bg_color(s_modal, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(s_modal, UI_OPA_MODAL_SCRIM, 0);
+    lv_obj_set_style_bg_color(s_modal, lv_color_hex(0x1c2128), 0);
+    lv_obj_set_style_bg_opa(s_modal, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(s_modal, 0, 0);
     lv_obj_set_style_radius(s_modal, 0, 0);
-    lv_obj_set_style_pad_all(s_modal, 0, 0);
+    lv_obj_set_style_pad_all(s_modal, 16, 0);
     lv_obj_clear_flag(s_modal, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
+    s_panel = s_modal;
 
-    s_panel = lv_obj_create(s_modal);
-    lv_obj_set_size(s_panel, SCHED_PANEL_W, SCHED_PANEL_H);
-    lv_obj_align(s_panel, LV_ALIGN_TOP_MID, 0, 30);
-    lv_obj_set_style_bg_color(s_panel, lv_color_hex(0x1c2128), 0);
-    lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(s_panel, lv_color_hex(0x555555), 0);
-    lv_obj_set_style_border_width(s_panel, 2, 0);
-    lv_obj_set_style_radius(s_panel, 10, 0);
-    lv_obj_set_style_pad_all(s_panel, SCHED_PAD, 0);
-    lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_SCROLLABLE);
+    s_rail = type_rail_build(s_modal, rail_cb);
 
-    const int inner = SCHED_PANEL_W - 2 * SCHED_PAD;
-
-    lv_obj_t *title = lv_label_create(s_panel);
+    lv_obj_t *title = lv_label_create(s_modal);
     lv_label_set_text(title, "Scheduled events");
     lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_text_font(title, &lv_font_montserrat_32, 0);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, PANE_X, 0);
 
     static const struct { const char *lbl; int w; int x; } filt[3] = {
-        { "All",         150, 0   },
-        { "Contests",    190, 158 },
-        { "Activations", 230, 356 },
+        { "All",         120, 0   },
+        { "Contests",    170, 130 },
+        { "Activations", 210, 310 },
     };
     for (int i = 0; i < 3; i++)
-        s_btn_filt[i] = mk_btn(s_panel, filt[i].lbl, filt[i].w, 56,
-                               LV_ALIGN_TOP_LEFT, filt[i].x, 46,
+        s_btn_filt[i] = mk_btn(s_modal, filt[i].lbl, filt[i].w, 50,
+                               LV_ALIGN_TOP_LEFT, PANE_X + filt[i].x, 46,
                                filt_cb, (void *)(intptr_t)i);
 
-    s_lbl_age = mk_label(s_panel, inner - 320, 62, 320,
+    s_lbl_age = mk_label(s_modal, PANE_X + PANE_W - 300, 62, 300,
                          &lv_font_montserrat_20, UI_COLOR_TEXT_MUTED, true);
 
     /* Column headings, so "WA7BNM" in the third column reads as a source and
      * not as part of the event's name. */
-    lv_label_set_text(mk_label(s_panel, COL_START, 118, 160, &lv_font_montserrat_20, 0x7A7A7A, false), "START");
-    lv_label_set_text(mk_label(s_panel, COL_WHAT,  118, 400, &lv_font_montserrat_20, 0x7A7A7A, false), "EVENT");
-    lv_label_set_text(mk_label(s_panel, COL_SRC,   118, COL_SRC_W, &lv_font_montserrat_20, 0x7A7A7A, false), "SOURCE");
-    lv_label_set_text(mk_label(s_panel, inner - 160, 118, 160, &lv_font_montserrat_20, 0x7A7A7A, true), "IN");
+    const int hy = 108;
+    lv_label_set_text(mk_label(s_modal, PANE_X + COL_START + 8, hy, 110, &lv_font_montserrat_20, 0x7A7A7A, false), "START");
+    lv_label_set_text(mk_label(s_modal, PANE_X + COL_WHAT,  hy, 400, &lv_font_montserrat_20, 0x7A7A7A, false), "EVENT");
+    lv_label_set_text(mk_label(s_modal, PANE_X + COL_SRC,   hy, COL_SRC_W, &lv_font_montserrat_20, 0x7A7A7A, false), "SOURCE");
+    lv_label_set_text(mk_label(s_modal, PANE_X + PANE_W - COL_IN_W - 8, hy, COL_IN_W, &lv_font_montserrat_20, 0x7A7A7A, true), "IN");
 
     /* The rows live in their own scrollable box so the ones below the fold are
-     * reachable with a finger. Transparent and borderless - it is a viewport,
-     * not a panel inside a panel. */
-    s_list = lv_obj_create(s_panel);
-    lv_obj_set_size(s_list, inner, SCHED_LIST_H);
-    lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, 0, 146);
-    lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, 0);
+     * reachable with a finger. */
+    s_list = lv_obj_create(s_modal);
+    lv_obj_set_size(s_list, PANE_W, 8 * SCHED_ROW_H + 8);
+    lv_obj_set_pos(s_list, PANE_X, 134);
+    lv_obj_set_style_bg_color(s_list, lv_color_hex(0x12161c), 0);
     lv_obj_set_style_border_width(s_list, 0, 0);
     lv_obj_set_style_pad_all(s_list, 0, 0);
+    lv_obj_set_style_pad_hor(s_list, 8, 0);
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_AUTO);
 
     for (int i = 0; i < SCHED_ROWS; i++) {
-        int y = i * SCHED_ROW_H;
-        s_row_start[i] = mk_label(s_list, COL_START, y, 160,
+        int y = 6 + i * SCHED_ROW_H;
+        s_row_start[i] = mk_label(s_list, COL_START, y, 110,
                                   &lv_font_montserrat_24, UI_COLOR_TEXT_SECONDARY, false);
         s_row_what[i]  = mk_label(s_list, COL_WHAT,  y, COL_SRC - COL_WHAT - 16,
                                   &lv_font_montserrat_24, UI_COLOR_TEXT, false);
-        s_row_src[i]   = mk_label(s_list, COL_SRC,   y, COL_SRC_W,
+        s_row_src[i]   = mk_label(s_list, COL_SRC,   y + 3, COL_SRC_W,
                                   &lv_font_montserrat_20, 0x9AD0FF, false);
-        s_row_in[i]    = mk_label(s_list, inner - 170, y, 170,
+        s_row_in[i]    = mk_label(s_list, PANE_W - 16 - COL_IN_W, y, COL_IN_W,
                                   &lv_font_montserrat_24, UI_COLOR_TEXT_SECONDARY, true);
     }
 
-    s_lbl_empty = mk_label(s_panel, COL_START, 200, inner,
+    s_lbl_empty = mk_label(s_modal, PANE_X + 8, 260, PANE_W - 16,
                            &lv_font_montserrat_24, UI_COLOR_TEXT_SECONDARY, false);
 
-    lv_obj_t *close = mk_btn(s_panel, "Close", 200, 72, LV_ALIGN_BOTTOM_LEFT, 40, 0,
+    lv_obj_t *close = mk_btn(s_modal, LV_SYMBOL_CLOSE "  Close", 200, 72, LV_ALIGN_BOTTOM_RIGHT, 0, 0,
                              close_cb, NULL);
-    lv_obj_set_style_bg_color(close, lv_color_hex(0x3a4149), 0);
-    lv_obj_set_style_border_color(close, lv_color_hex(0x5a6169), 0);
-    lv_obj_t *rf = mk_btn(s_panel, "Refresh", 240, 72, LV_ALIGN_BOTTOM_RIGHT, -40, 0,
+    lv_obj_set_style_bg_color(close, lv_color_hex(0x333a42), 0);
+    lv_obj_set_style_border_width(close, 0, 0);
+    lv_obj_t *rf = mk_btn(s_modal, LV_SYMBOL_REFRESH "  Refresh", 200, 72, LV_ALIGN_BOTTOM_RIGHT, -216, 0,
                           refresh_cb, NULL);
-    lv_obj_set_style_bg_color(rf, lv_color_hex(UI_COLOR_PRIMARY), 0);
-    lv_obj_set_style_border_color(rf, lv_color_hex(0x5a9fd5), 0);
+    lv_obj_set_style_bg_color(rf, lv_color_hex(UI_COLOR_SUCCESS), 0);
+    lv_obj_set_style_border_width(rf, 0, 0);
 
     s_tick = lv_timer_create(tick_cb, 10000, NULL);
     s_tick_ms = 10000;

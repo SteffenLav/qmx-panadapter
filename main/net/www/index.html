@@ -1610,6 +1610,7 @@
       <select id="rtty-baud" title="Speed, baud">
         <option value="45.45">45.45 Bd</option><option value="50">50 Bd</option><option value="75">75 Bd</option><option value="100">100 Bd</option>
       </select>
+      <select id="rtty-psk" title="PSK speed" style="display:none;"><option value="31">PSK31</option><option value="63">PSK63</option></select>
       <select id="rtty-shift" title="Shift, Hz">
         <option value="170">170 Hz</option><option value="200">200 Hz</option><option value="425">425 Hz</option>
         <option value="450">450 Hz</option><option value="850">850 Hz</option>
@@ -1873,12 +1874,15 @@
       <div class="bot-menu" id="reset-menu">
         <a href="#" id="prop-btn" title="Who has heard YOU lately, from PSK Reporter - receivers, distance, bearing and the signal report they gave you">Who has heard me (24 h)</a>
         <a href="/ss.bmp" id="ss-link" target="_blank" title="Opens in a new tab straight away - quickest way to just look at the screen">Tab5 screenshot</a> <a href="#" id="ss-save" title="Saves a PNG file - slower, but the format forums and apps accept">(save PNG)</a>
+        <a href="#" id="wl-live-link" title="Tell your Cloudlog or Wavelog server which frequency and mode the radio is on, so its radio box and log form follow the dial. One way: Wavelog does not tune the radio. Uses the server and API key set under Cloudlog upload.">Wavelog live: <span id="wl-live-state">?</span></a>
         <a href="#" id="psk31-link" title="PSK31: adds a MODE: PSK31 button to the Tab5 mode drawer.">PSK31: <span id="psk31-state">?</span></a>
         <a href="#" id="olivia-link" title="Olivia: adds Olivia to the Tab5 mode drawer.">Olivia: <span id="olivia-state">?</span></a>
         <a href="#" id="sstv-link" title="SSTV: adds SSTV to the Tab5 mode drawer.">SSTV: <span id="sstv-state">?</span></a>
         <a href="#" id="wefax-link" title="WeFax: adds WeFax to the Tab5 mode drawer.">WeFax: <span id="wefax-state">?</span></a>
         <a href="#" id="navtex-link" title="NavTex: adds NavTex to the Tab5 mode drawer.">NavTex: <span id="navtex-state">?</span></a>
         <a href="#" id="server-mode-link" title="Stop the Tab5 drawing its screen and running its speaker, and keep serving this page. Measured: it hands back about half of core 0 and a fifth of core 1. A touch on the Tab5 ends it.">Server mode: <span id="server-mode-state">off</span></a>
+        <a href="#" id="rxrec-link" title="Record the demodulated receiver audio to a WAV file on the microSD card (12 kHz mono). Press again to stop.">Record RX audio: <span id="rxrec-state">?</span></a>
+        <a href="#" id="places-area-link" title="Fetch the parks, summits and other places around a grid square and keep them on the microSD card, so the Places list works for that area without internet.">Store places for a grid</a>
         <a href="#" id="reboot-link" title="Restart the Tab5 now. Receiving stops for about ten seconds. Until now this was only reachable after a firmware update.">Reboot the Tab5</a>
         <a href="#" id="poweroff-link" class="danger" title="Shut the Tab5 down. The radio is put back into receive FIRST, so a transmission in progress cannot be left keyed. It does NOT come back on its own - someone has to press the button, or cut and restore its power.">Power off the Tab5</a>
         <a href="#" id="reset-settings-link" class="danger" title="Reset all app settings + memory channels to defaults (keeps the QSO log and WiFi). Clears a stuck stored value without an esptool full-erase. Reboots.">Reset settings</a>
@@ -3805,6 +3809,29 @@ function adifImportMessage(j) {
   });
 });
 
+/* F43: Wavelog live link switch. The device holds the state; this only asks. */
+(function () {
+  const link = document.getElementById("wl-live-link");
+  const out = document.getElementById("wl-live-state");
+  if (!link || !out) return;
+  async function cmd(body) {
+    const r = await fetch("/api/cmd", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({ action: "wavelog_live" }, body))
+    });
+    const j = await r.json();
+    out.textContent = j.on ? (j.error ? "on - " + j.error : "on") : "off";
+    return j;
+  }
+  cmd({}).catch(function () {});
+  setInterval(function () { if (out.textContent !== "off") cmd({}).catch(function () {}); }, 15000);
+  link.addEventListener("click", function (e) {
+    e.preventDefault();
+    cmd({ on: out.textContent === "off" || out.textContent === "?" })
+      .catch(function () { alert("No answer from the Tab5."); });
+  });
+})();
+
 /* Selective NVS reset: clears stuck persisted state without an esptool
    full-chip erase. Two scopes, each preserving the other + the QSO log. */
 (function () {
@@ -4053,6 +4080,37 @@ function adifImportMessage(j) {
         alert("No answer from the Tab5.");
       }
     }); }
+
+  /* F17 recorder and F12 stored areas. Same /api/cmd actions the Tab5 buttons use. */
+  { const rr = document.getElementById("rxrec-link"), rs = document.getElementById("rxrec-state");
+    const post = async (o) => (await fetch("/api/cmd", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) })).json();
+    const show = (j) => { if (rs && j && typeof j.on === "boolean")
+        rs.textContent = j.on ? "ON, " + j.seconds + " s" : "off"; };
+    if (rr) {
+      post({ action: "rx_rec" }).then(show).catch(() => {});
+      rr.addEventListener("click", async function (e) {
+        e.preventDefault();
+        try {
+          const st = await post({ action: "rx_rec" });
+          const j = await post({ action: "rx_rec", on: !st.on });
+          show(j);
+          if (j && j.on === false && j.seconds > 0 && j.dropped > 0)
+            alert("Saved, but " + j.dropped + " samples were lost because the card was too slow.");
+        } catch (err) { alert("No answer from the Tab5."); }
+      });
+    }
+    const pa = document.getElementById("places-area-link");
+    if (pa) pa.addEventListener("click", async function (e) {
+      e.preventDefault();
+      const g = prompt("Grid square to store (4 or 6 characters, e.g. JO65):", "");
+      if (!g) return;
+      try {
+        const j = await post({ action: "places_preload", grid: g.trim() });
+        alert(j.error ? j.error : "Storing " + g.trim().toUpperCase() + ". Takes about 30 s. On the card: " + (j.stored || "-"));
+      } catch (err) { alert("No answer from the Tab5."); }
+    });
+  }
 
   { const rb = document.getElementById("reboot-link");
     if (rb) rb.addEventListener("click", (e) => { e.preventDefault(); plainRestart(); }); }
@@ -9002,6 +9060,12 @@ function rttyRender(r) {
   }
   const sel = (id, v) => { const e = document.getElementById(id); if (e && document.activeElement !== e) e.value = String(v); };
   sel("rtty-baud", r.baud === 45.45 ? "45.45" : Math.round(r.baud || 45.45));
+  /* F37: on the PSK page the baud/shift/Auto/Reverse controls mean nothing; one PSK31/PSK63 choice replaces them. */
+  [["rtty-baud", r.psk], ["rtty-shift", r.psk], ["rtty-auto", r.psk], ["rtty-rev", r.psk]].forEach((p) => {
+    const e = document.getElementById(p[0]); if (e) e.style.display = p[1] ? "none" : "";
+  });
+  { const e = document.getElementById("rtty-psk"); if (e) e.style.display = r.psk ? "" : "none"; }
+  sel("rtty-psk", r.psk63 ? "63" : "31");
   sel("rtty-shift", Math.round(r.shift || 170));
   if (typeof r.call === "string") sel("rtty-call", r.call);
   const tog = (id, on) => { const e = document.getElementById(id); if (e) e.classList.toggle("on", !!on); };
@@ -9092,6 +9156,8 @@ async function rttySend(body, poll = true) {
   const c = (id, key) => { const e = document.getElementById(id);
     if (e) e.addEventListener("change", () => set({ [key]: parseFloat(e.value) })); };
   c("rtty-baud", "baud"); c("rtty-shift", "shift"); c("rtty-oliv", "oliv");
+  { const e = document.getElementById("rtty-psk");
+    if (e) e.addEventListener("change", () => set({ psk63: e.value === "63" })); }
 
   /* ⛔ KEYS THE RADIO: every one of these is a click or a key press. */
   document.querySelectorAll("#rtty-tx-btns button[data-macro]").forEach((bt) =>

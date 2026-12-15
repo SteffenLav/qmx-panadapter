@@ -91,6 +91,47 @@ int main(void)
     memset(big, 'a', sizeof big - 1);
     CHECK(!psk31_txc_push(&tx, big) && psk31_txc_queued(&tx) == 0);
 
+    // F37: PSK63. TX at twice the symbol rate, decoded by the 62.5 Bd receiver.
+    // Also at 6 dB-ish noise and a 3 Hz tuning error, and the PSK31 receiver
+    // must NOT decode it.
+    {
+        const char *t63 = "CQ CQ de OZ1LAV pse k\n";
+        psk31_txc_init(&tx, FS, TONE);
+        psk31_txc_set_fast(&tx, true, FS, TONE);
+        CHECK(psk31_txc_push(&tx, t63));
+        psk31_txc_end(&tx);
+        n = 0;
+        do { got_n = psk31_txc_fill(&tx, audio + n, 480, 94, NULL, NULL); n += got_n; } while (got_n == 480);
+        CHECK(n % 768 == 0);                  // whole symbols, 768 samples each
+        printf("PSK63 over: %.2f s\n", (double)n / FS);
+        static psk31_t r63;
+        for (int pass = 0; pass < 3; pass++) {
+            ngot = 0; memset(got, 0, sizeof got);
+            float off = pass == 1 ? 3.0f : 0.0f;
+            CHECK(psk31_init_baud(&r63, FS, TONE + off, PSK63_BAUD));
+            srand(7);
+            for (int i = 0; i < n; i += 480) {
+                float x[480];
+                int m = n - i < 480 ? n - i : 480;
+                for (int k = 0; k < m; k++) {
+                    float nz = pass == 2 ? ((rand() / (float)RAND_MAX) - 0.5f) * 2.0f * 0.9f : 0.0f;
+                    x[k] = audio[i + k] + nz;
+                }
+                psk31_feed(&r63, x, zero, m, on_rx, NULL);
+            }
+            printf("PSK63 pass %d: %s", pass, got);
+            if (pass < 2) CHECK(strstr(got, t63) != NULL);
+            else CHECK(strstr(got, "OZ1LAV") != NULL);
+        }
+        CHECK(!psk31_init_baud(&r63, 6001, TONE, PSK63_BAUD));
+        // A 31.25 Bd receiver on the 62.5 Bd signal must not print the text.
+        ngot = 0; memset(got, 0, sizeof got);
+        CHECK(psk31_init(&rx, FS, TONE));
+        for (int i = 0; i < n; i += 480)
+            psk31_feed(&rx, audio + i, zero, n - i < 480 ? n - i : 480, on_rx, NULL);
+        CHECK(strstr(got, "OZ1LAV") == NULL);
+    }
+
     printf("%s\n", fails ? "FAILED" : "OK");
     return fails != 0;
 }

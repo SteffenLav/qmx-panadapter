@@ -24,6 +24,7 @@ typedef struct {
     int      pre, post, idle;
     int      phase;                 // 0 preamble, 1 data, 2 postamble, 3 ramp, 4 done
     // modulator
+    bool     fast;                  // F37: PSK63, twice the symbol rate
     int      sps, n;                // samples per symbol, position in it
     float    prev, cur;             // envelope at both ends of the symbol
     float    osc_re, osc_im, step_re, step_im;
@@ -34,6 +35,8 @@ typedef void (*psk31_txc_char_cb_t)(char c, void *user);
 
 // rate_hz must be a multiple of 125 (8000, 48000...).
 void psk31_txc_init(psk31_txc_t *c, int rate_hz, float tone_hz);
+// F37: PSK63. Call after init and before the first fill.
+void psk31_txc_set_fast(psk31_txc_t *c, bool fast, int rate_hz, float tone_hz);
 // Rate and tone once the device is open; keeps the queue. Before any fill.
 void psk31_txc_set_audio(psk31_txc_t *c, int rate_hz, float tone_hz);
 int  psk31_txc_cancel(psk31_txc_t *c);      // drops the queue, returns how many

@@ -7,7 +7,7 @@
 
 #define NS "psk31"
 
-static int s_en = -1, s_sel = -1;    // -1: not read yet
+static int s_en = -1, s_sel = -1, s_63 = -1;    // -1: not read yet
 
 static int load(const char *key, uint8_t def)
 {
@@ -36,6 +36,20 @@ static void load_all(void)
     if (s_en >= 0) return;
     s_sel = load("sel", 0);
     s_en = load("en", 1);
+    s_63 = load("b63", 0);
+}
+
+bool psk31_mode_is_63(void)
+{
+    load_all();
+    return s_63;
+}
+
+void psk31_mode_set_63(bool on)
+{
+    if (psk31_mode_is_63() == on) return;
+    s_63 = on;
+    store("b63", on);
 }
 
 bool psk31_mode_enabled(void)

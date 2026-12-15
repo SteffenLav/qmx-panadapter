@@ -19,10 +19,18 @@ static void set_step(psk31_t *p)
 
 bool psk31_init(psk31_t *p, int fs_hz, float centre_hz)
 {
-    if (fs_hz < 500 || fs_hz % 500) return false;
+    return psk31_init_baud(p, fs_hz, centre_hz, PSK31_BAUD);
+}
+
+bool psk31_init_baud(psk31_t *p, int fs_hz, float centre_hz, float baud)
+{
+    // The rate after decimation is 16 samples per symbol: 500 Hz or 1000 Hz.
+    const int low = baud > 40.0f ? 1000 : 500;
+    if (fs_hz < low || fs_hz % low) return false;
     memset(p, 0, sizeof *p);
+    p->baud = low == 1000 ? PSK63_BAUD : PSK31_BAUD;
     p->fs = (float)fs_hz;
-    p->decim = fs_hz / 500;
+    p->decim = fs_hz / low;
     p->centre_hz = centre_hz;
     p->osc_re = 1.0f;
     float sum = 0;
@@ -78,7 +86,7 @@ static void symbol(psk31_t *p, float re, float im, psk31_char_cb_t cb, void *use
     else if (p->open && p->quality < SQL_CLOSE) p->open = false;
 
     if (p->open && !p->no_afc) {
-        float err_hz = 0.5f * atan2f(si, sr) / (2.0f * PI_F) * PSK31_BAUD;
+        float err_hz = 0.5f * atan2f(si, sr) / (2.0f * PI_F) * p->baud;
         p->afc_hz += AFC_GAIN * err_hz;
         if (p->afc_hz > AFC_MAX_HZ) p->afc_hz = AFC_MAX_HZ;
         if (p->afc_hz < -AFC_MAX_HZ) p->afc_hz = -AFC_MAX_HZ;

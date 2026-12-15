@@ -3,7 +3,7 @@
 //
 // Input is complex baseband at fs_hz; the signal sits at centre_hz. Real audio
 // can be fed as (x, 0). fs_hz must be a multiple of 500 (6000, 8000, 12000,
-// 48000).
+// 48000); of 1000 for PSK63.
 //
 // Chain: mix to DC -> average down to 16 samples per symbol -> Hann matched
 // filter over two symbols -> symbol clock from the envelope peak ->
@@ -14,12 +14,14 @@
 #include <stdint.h>
 
 #define PSK31_BAUD 31.25f
+#define PSK63_BAUD 62.5f              // F37: same Varicode, twice the symbol rate
 #define PSK31_SPS  16                 // samples per symbol after decimation
 #define PSK31_TAPS (2 * PSK31_SPS)
 
 typedef struct {
     // set by psk31_init
     int   decim;
+    float baud;                       // 31.25 or 62.5
     float fs, centre_hz;
     float taps[PSK31_TAPS];
     // mixer
@@ -53,5 +55,8 @@ typedef void (*psk31_char_cb_t)(char c, void *user);
 float psk31_level_db(const psk31_t *p);
 
 bool psk31_init(psk31_t *p, int fs_hz, float centre_hz);
+// F37: baud is PSK31_BAUD or PSK63_BAUD. fs_hz must be a multiple of 16 * baud
+// (500 Hz for PSK31, 1000 Hz for PSK63).
+bool psk31_init_baud(psk31_t *p, int fs_hz, float centre_hz, float baud);
 void psk31_feed(psk31_t *p, const float *re, const float *im, int n,
                 psk31_char_cb_t cb, void *user);

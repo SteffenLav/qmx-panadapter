@@ -55,6 +55,7 @@
 #include "js8_sim.h"
 #include "net/pskreporter.h"
 #include "wsjtx_udp.h"
+#include "adif/wavelog_radio.h"
 #include "net/spots.h"
 #include "feat/spot_alert.h"
 #include "net/qrz_coords.h"
@@ -849,6 +850,7 @@ void app_main(void)
     js8_sim_init();
     pskreporter_init();
     wsjtx_udp_init();      /* F01: off until a host is set */
+    wavelog_radio_init();  /* F43: off until switched on */
     // spots_init() alone now starts POTA, SOTA, RBN and DX-cluster fetching -
     // the latter two moved onto spothole.app 2026-11-06 (rbn_init()/
     // dxcluster_init() and their telnet clients are gone, see spots.h).

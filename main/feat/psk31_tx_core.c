@@ -16,12 +16,18 @@ void psk31_txc_init(psk31_txc_t *c, int rate_hz, float tone_hz)
 
 void psk31_txc_set_audio(psk31_txc_t *c, int rate_hz, float tone_hz)
 {
-    c->sps = rate_hz * 4 / 125;             // rate / 31.25
+    c->sps = rate_hz * (c->fast ? 2 : 4) / 125;   // rate / 62.5, or / 31.25
     c->n = c->sps;                          // forces the first symbol
     c->osc_re = 1.0f;
     c->osc_im = 0.0f;
     c->step_re = cosf(2.0f * TX_PI * tone_hz / rate_hz);
     c->step_im = sinf(2.0f * TX_PI * tone_hz / rate_hz);
+}
+
+void psk31_txc_set_fast(psk31_txc_t *c, bool fast, int rate_hz, float tone_hz)
+{
+    c->fast = fast;
+    psk31_txc_set_audio(c, rate_hz, tone_hz);
 }
 
 int psk31_txc_cancel(psk31_txc_t *c)

@@ -24,6 +24,14 @@ int main(void)
     CHECK(!strcmp(f, "Abk\xc3\xa6r S\xc3\xb8 C ?!"));      // kept, unaccented, other script
     places_fold(f, sizeof f, "H\xc3\x83\xc2\xb8llviken \xc3\x83\xe2\x80\xa6s");  // twice
     CHECK(!strcmp(f, "H\xc3\xb8llviken \xc3\x85s"));
+    char an[8];
+    CHECK(places_area_name("jo65dm", an, sizeof an) && !strcmp(an, "JO65DM"));
+    CHECK(places_area_name("JO65", an, sizeof an) && !strcmp(an, "JO65"));
+    CHECK(places_area_name("JO65dm55", an, sizeof an) && !strcmp(an, "JO65DM"));   // cut to 6
+    CHECK(!places_area_name("JO6", an, sizeof an));                                // too short
+    CHECK(!places_area_name("../..", an, sizeof an));                              // no path
+    CHECK(!places_area_name("JO65/x", an, sizeof an));
+    CHECK(!places_area_name("", an, sizeof an) && !places_area_name(NULL, an, sizeof an));
     CHECK(places_category("POTA") == CAT_POTA);
     CHECK(places_category("WCA") == CAT_WCA);
     CHECK(places_category("WWBOTA") == CAT_WWBOTA);

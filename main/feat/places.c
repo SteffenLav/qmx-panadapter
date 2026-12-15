@@ -3,6 +3,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <dirent.h>
+#include <ctype.h>
+#include <strings.h>
+#include <sys/stat.h>
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
@@ -22,7 +26,8 @@ static const char *TAG = "places";
 #define REFS_URL   "https://spothole.app/api/v3/refs?bbox=%s"
 #define SPOTS_URL  "https://spothole.app/api/v3/spots?max_age=1800&limit=200&activity=%s"
 #define OBJ_CAP    8192
-#define CACHE_PATH "/sdcard/qmx-panadapter/places.txt"
+#define CACHE_PATH "/sdcard/qmx-panadapter/places.txt"      // the list on show (older firmware wrote only this)
+#define AREA_DIR   "/sdcard/qmx-panadapter/places"           // F12: one file per grid, loaded in advance
 
 typedef struct { place_t p[CAT_COUNT][PLACES_PER_CAT]; int n[CAT_COUNT]; } cats_t;
 
@@ -51,40 +56,95 @@ static void cats_add(cats_t *c, const place_t *p)
     places_insert(c->p[k], &c->n[k], PLACES_PER_CAT, p);
 }
 
+// F12: a list is kept per grid square so an area can be fetched at home and
+// read in the field with no internet. The file name is the grid, upper case,
+// at most 6 characters. km and bearing in it are measured from the centre of
+// that grid, which is the point the list was fetched around.
+static bool area_path(const char *grid, char *out, size_t sz)
+{
+    char g[8];
+    if (!places_area_name(grid, g, sizeof g)) return false;
+    snprintf(out, sz, "%s/%s.txt", AREA_DIR, g);
+    return true;
+}
+
 // Card only, never SPIFFS: a write there risks qso.adi on a power cut.
-static void cache_save(void)
+static void write_file(const char *path, const char *grid, const cats_t *c)
+{
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    fprintf(f, "%s\n", grid);
+    for (int k = 0; k < CAT_COUNT; k++)
+        for (int i = 0; i < c->n[k]; i++) {
+            const place_t *p = &c->p[k][i];
+            fprintf(f, "%s\t%s\t%.2f\t%.0f\t%s\n", p->sig, p->ref, p->km, p->deg, p->name);
+        }
+    fclose(f);
+}
+
+static void cache_save(const char *grid, const cats_t *c, bool shown)
 {
     if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) return;
-    FILE *f = fopen(CACHE_PATH, "w");
-    if (f) {
-        fprintf(f, "%s\n", s_grid);
-        for (int c = 0; c < CAT_COUNT; c++)
-            for (int i = 0; i < s_cats->n[c]; i++) {
-                const place_t *p = &s_cats->p[c][i];
-                fprintf(f, "%s\t%s\t%.2f\t%.0f\t%s\n", p->sig, p->ref, p->km, p->deg, p->name);
-            }
-        fclose(f);
+    char ap[64];
+    if (area_path(grid, ap, sizeof ap)) {
+        mkdir("/sdcard/qmx-panadapter", 0775);
+        mkdir(AREA_DIR, 0775);
+        write_file(ap, grid, c);
     }
+    if (shown) write_file(CACHE_PATH, grid, c);
     sd_archive_unlock();
+}
+
+// Fill c from one file; its grid goes to grid_out. False when it is not there.
+static bool read_file(const char *path, cats_t *c, char *grid_out, size_t gsz)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    char line[160];
+    if (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        snprintf(grid_out, gsz, "%.9s", line);
+    }
+    memset(c, 0, sizeof *c);
+    while (fgets(line, sizeof line, f)) {
+        place_t p = {0};
+        if (sscanf(line, "%9[^\t]\t%15[^\t]\t%f\t%f\t%71[^\r\n]",
+                   p.sig, p.ref, &p.km, &p.deg, p.name) >= 4)
+            cats_add(c, &p);
+    }
+    fclose(f);
+    return true;
 }
 
 static void cache_load(void)
 {
     if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) return;
-    FILE *f = fopen(CACHE_PATH, "r");
-    if (f) {
-        char line[160];
-        if (fgets(line, sizeof line, f)) {
-            line[strcspn(line, "\r\n")] = '\0';
-            snprintf(s_grid, sizeof s_grid, "%.9s", line);
+    read_file(CACHE_PATH, s_cats, s_grid, sizeof s_grid);
+    sd_archive_unlock();
+}
+
+// The operator moved (grid changed by hand or by GPS): show the list that was
+// loaded in advance for the new grid, if the card has one. Called with s_lock.
+static void follow_my_grid(void)
+{
+    char mine[10];
+    settings_get_my_grid(mine, sizeof mine);
+    size_t l = strlen(s_grid) < 6 ? strlen(s_grid) : 6;       // a stored 4-character square covers all of it
+    if (strlen(mine) < 4 || (l >= 4 && !strncasecmp(mine, s_grid, l))) return;
+    if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) return;
+    char path[64];
+    char try4[5];
+    snprintf(try4, sizeof try4, "%.4s", mine);
+    // exact grid first, then its 4-character square
+    for (int pass = 0; pass < 2; pass++) {
+        if (!area_path(pass ? try4 : mine, path, sizeof path)) continue;
+        cats_t *tmp = heap_caps_calloc(1, sizeof *tmp, MALLOC_CAP_SPIRAM);
+        if (tmp && read_file(path, tmp, s_grid, sizeof s_grid)) {
+            *s_cats = *tmp;
+            free(tmp);
+            break;
         }
-        while (fgets(line, sizeof line, f)) {
-            place_t p = {0};
-            if (sscanf(line, "%9[^\t]\t%15[^\t]\t%f\t%f\t%71[^\r\n]",
-                       p.sig, p.ref, &p.km, &p.deg, p.name) >= 4)
-                cats_add(s_cats, &p);
-        }
-        fclose(f);
+        free(tmp);
     }
     sd_archive_unlock();
 }
@@ -97,6 +157,7 @@ int places_get(place_t *out, int max, int cat, char *grid, size_t grid_sz)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     for (int c = 0; c < CAT_COUNT; c++) total += s_cats->n[c];
     if (!total && !s_busy) cache_load();
+    if (!s_busy) follow_my_grid();
     for (int c = 0; c < CAT_COUNT; c++) {
         if (cat >= 0 && c != cat) continue;
         for (int i = 0; i < s_cats->n[c]; i++) places_insert(out, &n, max, &s_cats->p[c][i]);
@@ -125,6 +186,7 @@ static const char *str_of(const cJSON *o, const char *k)
 
 typedef struct {
     bool    air;
+    bool    area;       // F12: fetched for another grid, stored on the card only
     char    grid[10];
     double  lat, lon;
     cats_t *cats;       // being built
@@ -241,12 +303,14 @@ static void places_fetch_task(void *arg)
                 s_air_n = j->n;
                 s_air_at = (int64_t)time(NULL);
             } else {
-                *s_cats = *j->cats;
-                snprintf(s_grid, sizeof s_grid, "%s", j->grid);
+                if (!j->area) {
+                    *s_cats = *j->cats;
+                    snprintf(s_grid, sizeof s_grid, "%s", j->grid);
+                }
             }
             xSemaphoreGive(s_lock);
-            if (!j->air) cache_save();              // only this task changes the list
-            snprintf(msg, sizeof msg, j->air ? "%d on the air" : "%d places found", j->n);
+            if (!j->air) cache_save(j->grid, j->cats, !j->area);   // only this task changes the list
+            snprintf(msg, sizeof msg, j->air ? "%d on the air" : j->area ? "%d places stored" : "%d places found", j->n);
         } else if (status && status != 200) {
             snprintf(msg, sizeof msg, "Not updated: HTTP %d", status);
         } else {
@@ -296,4 +360,45 @@ const char *air_update(void)
     if (!j) return "Out of memory";
     j->air = true;
     return start(j);
+}
+
+// F12: fetch the places around any grid and keep them on the card, so the list
+// is there when the radio is somewhere with no internet. The list on show does
+// not change; it follows the operator's grid (follow_my_grid).
+const char *places_preload(const char *grid)
+{
+    if (!init_once()) return "Out of memory";
+    if (s_busy) return "Already updating";
+    char path[64];
+    if (!grid || !area_path(grid, path, sizeof path)) return "Grid must be 4 or 6 characters";
+    if (!sd_archive_is_mounted()) return "No card";
+    job_t *j = heap_caps_calloc(1, sizeof *j, MALLOC_CAP_SPIRAM);
+    if (!j) return "Out of memory";
+    snprintf(j->grid, sizeof j->grid, "%.6s", grid);
+    for (char *c = j->grid; *c; c++) *c = (char)toupper((unsigned char)*c);
+    if (!maidenhead_to_latlon(j->grid, &j->lat, &j->lon)) {
+        free(j);
+        return "Not a grid locator";
+    }
+    j->area = true;
+    return start(j);
+}
+
+// Names of the grids stored on the card, comma separated, for the web UI.
+void places_areas(char *out, size_t sz)
+{
+    out[0] = '\0';
+    if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) return;
+    DIR *d = opendir(AREA_DIR);
+    if (d) {
+        struct dirent *e;
+        size_t n = 0;
+        while ((e = readdir(d)) && n + 10 < sz) {
+            char *dot = strrchr(e->d_name, '.');
+            if (!dot || strcmp(dot, ".txt") || dot - e->d_name > 6) continue;
+            n += (size_t)snprintf(out + n, sz - n, "%s%.*s", n ? "," : "", (int)(dot - e->d_name), e->d_name);
+        }
+        closedir(d);
+    }
+    sd_archive_unlock();
 }

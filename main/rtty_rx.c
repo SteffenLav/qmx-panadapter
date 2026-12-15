@@ -395,9 +395,12 @@ static void psk31_path(const float *re, const float *im, int n, float fs_hz, int
     static uint32_t have_seq;
     static float have_fs;
     static int have_nco;
-    if (!run || s_running || seq != have_seq || fs_hz != have_fs || nco_hz != have_nco) {
-        have_seq = seq; have_fs = fs_hz; have_nco = nco_hz;
-        run = psk31_init(&s_psk, (int)fs_hz, (float)(s_run_cfg.offset_hz - nco_hz));
+    static bool have_63;
+    const bool is63 = psk31_mode_is_63();      /* F37 */
+    if (!run || s_running || seq != have_seq || fs_hz != have_fs || nco_hz != have_nco || is63 != have_63) {
+        have_seq = seq; have_fs = fs_hz; have_nco = nco_hz; have_63 = is63;
+        run = psk31_init_baud(&s_psk, (int)fs_hz, (float)(s_run_cfg.offset_hz - nco_hz),
+                              is63 ? PSK63_BAUD : PSK31_BAUD);
         s_running = false;          /* RTTY's Auto and restart logic stay idle */
         if (!run) return;
         s_psk.no_afc = !s_run_cfg.afc;

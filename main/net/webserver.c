@@ -1,3 +1,5 @@
+#include "feat/rx_rec.h"
+#include "feat/places.h"
 #include "adif_log.h"     // ADIF_BENCH_FILL
 #if ADIF_BENCH_FILL
 #include "esp_spiffs.h"
@@ -79,6 +81,7 @@
 #include "adif/qrz_upload.h"  // qrz_upload_pending
 #include "adif/eqsl_upload.h" // eqsl_upload_pending
 #include "adif/cloudlog_upload.h" // cloudlog_upload_pending (#171)
+#include "adif/wavelog_radio.h"  // F43
 #include "util/net_guard.h"   // net_url_parse - save-time URL sanity only
 #include "tx_subnet.h"        // T206 TX interlock - off-subnet requests may not key
 #include "web_activation.h"
@@ -102,6 +105,7 @@
 #include "rtty_log.h"          // /api/cmd "rtty_log" / "rtty_contest" - R030
 #include "manual_log_modal.h" // manual_log_mode, the Tab5's own rule
 #include "feat/psk31_mode.h"  // F06
+#include "feat/psk31_tx.h"    // F37: psk31_tx_keyed
 #include "feat/olivia_mode.h"
 #include "feat/wefax_rx.h" // F08
 #include "feat/sstv_tx.h"
@@ -4061,6 +4065,44 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, body);
         return ESP_OK;
+    } else if (action && strcmp(action, "places_preload") == 0) {
+        /* F12: store the places around a grid on the card, for use with no
+         * internet. {"action":"places_preload","grid":"JO65"}; the answer
+         * lists the grids already stored. Nothing here keys the radio. */
+        const char *g = cJSON_GetStringValue(cJSON_GetObjectItem(root, "grid"));
+        const char *why = g ? places_preload(g) : NULL;
+        char areas[200];
+        places_areas(areas, sizeof areas);
+        char body[320];
+        snprintf(body, sizeof body, "{\"ok\":%s,\"started\":%s,\"busy\":%s,\"error\":\"%s\",\"stored\":\"%s\"}",
+                 (!g || !why) ? "true" : "false", (g && !why) ? "true" : "false",
+                 places_busy() ? "true" : "false", why ? why : "", areas);
+        cJSON_Delete(root);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, body);
+        return ESP_OK;
+    } else if (action && strcmp(action, "rx_rec") == 0) {
+        /* F17: record the demodulated RX audio to the card (WAV, 12 kHz mono).
+         *   {"action":"rx_rec","on":true}   start     {"on":false} stop
+         *   {"action":"rx_rec"}             status only
+         * Receive only; nothing here keys the radio. dropped and
+         * max_write_ms are the card-write measurement (P3). */
+        cJSON *on = cJSON_GetObjectItem(root, "on");
+        bool ok = true;
+        if (cJSON_IsBool(on)) { if (cJSON_IsTrue(on)) ok = rx_rec_start(); else rx_rec_stop(); }
+        cJSON_Delete(root);
+        rx_rec_status_t st;
+        rx_rec_status(&st);
+        char body[256];
+        snprintf(body, sizeof body,
+                 "{\"ok\":%s,\"on\":%s,\"seconds\":%lu,\"bytes\":%lu,\"dropped\":%lu,"
+                 "\"max_write_ms\":%lu,\"ring_peak\":%lu,\"file\":\"%s\"}",
+                 ok ? "true" : "false", st.on ? "true" : "false", (unsigned long)st.seconds,
+                 (unsigned long)st.bytes, (unsigned long)st.dropped, (unsigned long)st.max_write_ms,
+                 (unsigned long)st.max_fill, st.name);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, body);
+        return ESP_OK;
     } else if (action && strcmp(action, "rxcap") == 0) {
         /* Record what the codec is actually PLAYING, so the artefact can be
            looked at instead of inferred from counters (2026-09-06). One shot:
@@ -4108,6 +4150,8 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         if (cJSON_IsNumber(j = cJSON_GetObjectItem(root, "oliv")) &&
             j->valueint >= 0 && j->valueint < olivia_nmodes)
             olivia_mode_set_index(j->valueint);
+        /* F37: "psk63":true|false picks 62.5 or 31.25 Bd on the PSK page; the Tab5's 31/63 button. */
+        if (cJSON_IsBool(j = cJSON_GetObjectItem(root, "psk63")) && !psk31_tx_keyed()) psk31_mode_set_63(cJSON_IsTrue(j));
         if (touched) rtty_rx_apply(&c);
         rtty_rx_service();   /* RTTY can run with only the web page open - see rtty_rx.h */
         /* "tune_hz": the web page's click on the waterfall - the SAME function
@@ -4167,6 +4211,8 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         cJSON_AddBoolToObject(o, "afc", st.cfg.afc);
         cJSON_AddBoolToObject(o, "squelch", st.cfg.squelch);
         cJSON_AddBoolToObject(o, "auto", st.cfg.auto_mode);
+        cJSON_AddBoolToObject(o, "psk", rtty_variant() == RTTY_VAR_PSK31);   /* F37 */
+        cJSON_AddBoolToObject(o, "psk63", psk31_mode_is_63());
         if (st.auto_run) {   /* R028 estimator internals - development */
             cJSON *d = cJSON_AddObjectToObject(o, "auto_dbg");
             cJSON_AddBoolToObject(d, "shift_ok", st.auto_shift_ok);
@@ -4950,6 +4996,22 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         cJSON_Delete(root);
         char body[64];
         snprintf(body, sizeof(body), "{\"ok\":true,\"on\":%s}", olivia_mode_enabled() ? "true" : "false");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, body);
+        return ESP_OK;
+    } else if (action && strcmp(action, "wavelog_live") == 0) {
+        /* F43: {"action":"wavelog_live","on":true} sends the dial frequency and
+         * mode to Cloudlog / Wavelog (api/radio). Without "on" it only reports.
+         * One way: nothing is tuned from Wavelog. */
+        cJSON *j = cJSON_GetObjectItem(root, "on");
+        if (cJSON_IsBool(j)) wavelog_radio_set_enabled(cJSON_IsTrue(j));
+        cJSON_Delete(root);
+        wavelog_radio_status_t st;
+        wavelog_radio_status(&st);
+        char body[200];
+        snprintf(body, sizeof body,
+                 "{\"ok\":true,\"on\":%s,\"sent\":%d,\"status\":%d,\"hz\":%u,\"mode\":\"%s\",\"error\":\"%s\"}",
+                 wavelog_radio_enabled() ? "true" : "false", st.sent, st.last_status, st.hz, st.mode, st.error);
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, body);
         return ESP_OK;

@@ -13,5 +13,10 @@ void psk31_mode_set_enabled(bool on);
 bool psk31_mode_active(void);
 void psk31_mode_select(bool psk31);
 
+// F37: 62.5 Bd instead of 31.25 Bd. Kept across reboots; the RX restarts on a
+// change and the next TX over uses it.
+bool psk31_mode_is_63(void);
+void psk31_mode_set_63(bool on);
+
 // The band's PSK31 calling frequency (dial, USB); 0 if the band has none.
 uint32_t psk31_mode_dial_hz(uint32_t band_hz);

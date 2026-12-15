@@ -28,6 +28,10 @@ typedef struct {
 
 // "west,south,east,north" around a point, inside Spothole's 2 degree limit.
 void places_bbox(double lat, double lon, char *out, size_t sz);
+// F12: file name for an area stored on the card: the grid in upper case, 4 to 6
+// letters and digits, nothing else (a grid is typed by a person). False if it
+// is not usable; nothing may reach a file path unchecked.
+bool places_area_name(const char *grid, char *out, size_t sz);
 // "N", "NE", ... for a bearing.
 const char *places_compass(float deg);
 // Keep the list sorted by distance: insert p into list[0..*n), cap entries.

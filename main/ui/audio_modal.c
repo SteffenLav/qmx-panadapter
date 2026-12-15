@@ -15,6 +15,7 @@
 #include "ui.h"
 #include "audio/rx_audio.h"
 #include "cat/cat.h"
+#include "feat/rx_rec.h"
 #include "storage/settings.h"
 #include "esp_log.h"
 #include <stdio.h>
@@ -71,6 +72,7 @@ _Static_assert(AM_PANEL_H <= 700, "audio panel is too tall for the display");
 
 static lv_obj_t *s_modal = NULL, *s_panel = NULL;
 static lv_obj_t *s_btn_mute = NULL, *s_lbl_mute = NULL;
+static lv_obj_t *s_btn_rec = NULL,  *s_lbl_rec = NULL;   /* F17 */
 static lv_obj_t *s_sl_vol = NULL,  *s_lbl_vol = NULL;
 static lv_obj_t *s_sl_af = NULL,   *s_lbl_af = NULL;
 static lv_obj_t *s_lbl_note = NULL;
@@ -109,6 +111,15 @@ static void refresh(void)
                                   lv_color_hex(muted ? 0xA02828 : 0x3a4149), 0);
         lv_obj_set_style_border_color(s_btn_mute,
                                       lv_color_hex(muted ? 0xD04848 : 0x5a6169), 0);
+    }
+
+    /* F17: red while the card is being written, like Mute, because a
+     * recording that is running unseen fills the card. */
+    if (s_btn_rec) {
+        bool on = rx_rec_is_on();
+        lv_label_set_text(s_lbl_rec, on ? "Stop rec" : "Record");
+        lv_obj_set_style_bg_color(s_btn_rec, lv_color_hex(on ? 0xA02828 : 0x3a4149), 0);
+        lv_obj_set_style_border_color(s_btn_rec, lv_color_hex(on ? 0xD04848 : 0x5a6169), 0);
     }
 
     uint8_t vol = rx_audio_get_volume();
@@ -248,6 +259,14 @@ static void mute_cb(lv_event_t *e)
 {
     (void)e;
     rx_audio_set_muted(!rx_audio_is_muted());
+    refresh();
+}
+
+static void rec_cb(lv_event_t *e)
+{
+    (void)e;
+    if (rx_rec_is_on()) { rx_rec_stop(); ui_toast("Recording saved"); }
+    else if (!rx_rec_start()) ui_toast("Cannot record: no SD card");
     refresh();
 }
 
@@ -457,11 +476,14 @@ static void modal_build(void)
      * the AGC row drift to within 10 px of these two: the two rows were
      * measured from opposite ends of the panel, so neither number knew about
      * the other. Both halves span AM_W between them, like every other row. */
-    s_btn_mute = make_btn(s_panel, "Mute", AM_BTN2_W, AM_BTN_BOT_H,
+    s_btn_mute = make_btn(s_panel, "Mute", AM_BTN3_W, AM_BTN_BOT_H,
                           LV_ALIGN_TOP_LEFT, 0, AM_Y_BOTTOM,
                           mute_cb, &s_lbl_mute);
-    lv_obj_t *close = make_btn(s_panel, "Close", AM_BTN2_W, AM_BTN_BOT_H,
-                               LV_ALIGN_TOP_LEFT, AM_BTN2_W + AM_BTN_GAP,
+    s_btn_rec = make_btn(s_panel, "Record", AM_BTN3_W, AM_BTN_BOT_H,
+                         LV_ALIGN_TOP_LEFT, AM_BTN3_W + AM_BTN_GAP,
+                         AM_Y_BOTTOM, rec_cb, &s_lbl_rec);
+    lv_obj_t *close = make_btn(s_panel, "Close", AM_BTN3_W, AM_BTN_BOT_H,
+                               LV_ALIGN_TOP_LEFT, 2 * (AM_BTN3_W + AM_BTN_GAP),
                                AM_Y_BOTTOM, close_cb, NULL);
     lv_obj_set_style_bg_color(close, lv_color_hex(0x3a4149), 0);
     lv_obj_set_style_border_color(close, lv_color_hex(0x5a6169), 0);

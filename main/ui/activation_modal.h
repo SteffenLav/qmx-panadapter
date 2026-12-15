@@ -16,6 +16,7 @@
 
 void activation_modal_init(void);
 void activation_modal_show(void);
+void activation_modal_hide(void);   // the lists above it close back into the window
 // Open the window with a programme and reference filled in (F33). The operator
 // still presses Start.
 void activation_modal_prefill(const char *sig, const char *ref);
