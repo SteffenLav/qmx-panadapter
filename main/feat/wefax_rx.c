@@ -25,6 +25,11 @@ static EXT_RAM_BSS_ATTR uint8_t s_half[WEFAX_W];
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile int s_rows, s_shift;
 static volatile bool s_new, s_receiving, s_save;
+/* A start tone or phasing was heard for this page. Without one the rows are
+ * noise: bench1 on 7880 kHz with no station saved a 616-row noise BMP every
+ * 10 minutes overnight (16 files, 2026-12-15, 'receiving' false throughout,
+ * no start tone in the log). A full page is only SAVED when this is set. */
+static volatile bool s_seen;
 static volatile uint32_t s_gen;
 static volatile float s_level;
 static volatile int s_auto;      // slant measured from phasing, ppm to add
@@ -47,7 +52,7 @@ static void on_line(const uint8_t line[WEFAX_W], void *u)
     uint8_t *row = s_pix[s_rows];
     for (int i = 0; i < WEFAX_W; i++) row[i] = (uint8_t)((s_half[i] + line[i]) / 2);
     s_rows++;
-    if (s_rows == WEFAX_ROWS) s_save = true;
+    if (s_rows == WEFAX_ROWS && s_seen) s_save = true;   // noise just wraps
 }
 
 // ⛔ on_event runs on the audio task (4 KB stack): it only queues.
@@ -72,12 +77,15 @@ static void on_event(wefax_event_t ev, void *u)
     (void)u;
     if (ev == WEFAX_EV_START) {
         s_receiving = true;
+        s_seen = true;
         s_new = true;
     } else if (ev == WEFAX_EV_STOP) {
         s_receiving = false;
         if (s_rows > 30) s_save = true;
+        s_seen = false;
     }
     if (ev == WEFAX_EV_SLANT) {
+        s_seen = true;
         s_auto = (int)lroundf(s_w.slant_ppm);
         s_log_ph = s_w.ph_n;
         s_log_ppm = s_auto;
@@ -116,7 +124,7 @@ void wefax_rx_feed(const float *re, const float *im, int n, float fs_hz, float c
     s_level = 0.9f * s_level + 0.1f * (q > 1 ? 1 : q);
 }
 
-void wefax_rx_new(void) { s_new = true; s_receiving = false; s_save = false; }
+void wefax_rx_new(void) { s_new = true; s_receiving = false; s_save = false; s_seen = false; }
 
 // Move one row's content left by px, wrapping.
 static void rotate_row(int y, int px)
