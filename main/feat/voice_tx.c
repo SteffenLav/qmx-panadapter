@@ -3,6 +3,7 @@
 #include "voice_tx.h"
 
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -36,6 +37,8 @@ typedef struct { int16_t *s; int n, rate, peak; } clip_t;   // mono, PSRAM
 static volatile int  s_slot = -1;
 static volatile bool s_stop, s_listening;
 static clip_t        s_clip;
+#include "voice_resample.inc"
+static EXT_RAM_BSS_ATTR float s_vr[VR_PHASES + 1][VR_TAPS];
 static char          s_err[96];
 
 const char *voice_tx_name(int slot)
@@ -223,6 +226,8 @@ static void over_task(void *arg)
         snprintf(err, sizeof err, "key-down command failed");
         goto out;
     }
+    // Cut just under the lower of the two Nyquist rates.
+    vr_init(s_vr, step > 1.0f ? 0.47f / step : 0.47f);
     float pwr = -1, swr = -1;
     bool rekeyed = false;
     long pos = 0;
@@ -230,9 +235,10 @@ static void over_task(void *arg)
         for (int i = 0; i < frames; i++, pos++) {
             float v = 0;
             if (pos < total) {
-                float x = pos * step;
-                int k = (int)x;
-                if (k + 1 < s_clip.n) v = s_clip.s[k] + (x - k) * (s_clip.s[k + 1] - s_clip.s[k]);
+                // Exact position: a float position loses the fraction late in a long message.
+                int64_t x = (int64_t)pos * s_clip.rate;
+                int k = (int)(x / rate);
+                if (k + 1 < s_clip.n) v = vr_at(s_vr, s_clip.s, s_clip.n, k, (float)(x % rate) / rate);
             }
             int32_t q = (int32_t)(v * scale);
             for (int c = 0; c < ch; c++)
