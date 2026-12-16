@@ -36,7 +36,6 @@ static const char *TAG = "qmx_term";
  * QMX manual insists on. Two minutes is longer than anyone reads one menu for,
  * and every screen poll counts as activity - so it only fires when the far end
  * really has gone away. */
-#define QMX_TERM_IDLE_MS 600000   /* 2 min until 2026-12-16: too short mid-test */
 
 /* Opening the second port is retried before the failure is blamed on the radio's
  * serial-port setting (#198). Deliberately short: a radio that only has one port
@@ -582,15 +581,6 @@ static void idle_task(void *arg)
                      (unsigned long)(s_rx_bytes - s_runkey_rx));
             log_rx_tail("after run key");
         }
-        if ((esp_timer_get_time() - s_last_activity_us) / 1000 < QMX_TERM_IDLE_MS) continue;
-
-        ESP_LOGW(TAG, "no activity for %d s - closing the terminal session so the "
-                      "radio is not left in terminal mode", QMX_TERM_IDLE_MS / 1000);
-        if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(5000)) == pdTRUE) {
-            close_locked();
-            xSemaphoreGive(s_lock);
-        }
-        break;
     }
     s_idle_task = NULL;
     psram_task_park();   /* park, not vTaskDelete: a PSRAM stack we own leaks on delete (2026-11-11, tools/check_psram_tasks.py) */

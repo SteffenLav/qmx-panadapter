@@ -28,10 +28,10 @@ bool qmx_term_open(void);
  * warns against. It reads the screen to find the item instead of sending a
  * fixed number of cursor keys, so it still works if the menu changes.
  *
- * A session also closes ITSELF after ten minutes with no activity. That is not
- * housekeeping: a browser tab can close, WiFi can drop, a laptop can go flat,
- * and the watchdog is then the only thing left that can walk the radio out of
- * terminal mode. Every screen read and keystroke counts as activity. */
+ * There is NO idle timeout (removed 2026-12-16 at the operator's demand: it cut
+ * off tests in progress). A session ends only on close or disconnect, so a
+ * browser that vanishes leaves the radio in its menus until someone opens Radio
+ * menus again and closes it. */
 void qmx_term_close(void);
 
 bool qmx_term_is_open(void);

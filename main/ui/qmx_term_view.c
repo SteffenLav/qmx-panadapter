@@ -432,7 +432,7 @@ static void poll_cb(lv_timer_t *t)
     }
 
     if (!qmx_term_is_open()) {
-        /* The device's own idle watchdog closed it. Say which, or the screen
+        /* Closed from the web, or the radio disconnected. Say so, or the screen
          * simply freezing looks like a fault. */
         set_state("session closed", 0xFFA040);
         return;
