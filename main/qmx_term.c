@@ -61,6 +61,12 @@ static cdc_acm_dev_hdl_t s_dev;
 static ansi_term_t      *s_scr;          /* PSRAM: ~4 KB of cells */
 static bool              s_open;
 static int64_t           s_last_activity_us;
+/* SSB Calibration "R"/"O" does not start from here but does from PuTTY, cause
+ * unknown (2026-12-16; holding the CAT poll did not fix it). Note when a run key
+ * goes out, then log what came back, to separate "the radio sent nothing" from
+ * "we got bytes and drew nothing". */
+static int64_t           s_runkey_us;
+static uint32_t          s_runkey_rx;
 static volatile int64_t  s_last_rx_us;
 static TaskHandle_t      s_idle_task;
 
@@ -570,6 +576,12 @@ static void idle_task(void *arg)
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(2000));
         if (!s_open) break;
+        if (s_runkey_us && esp_timer_get_time() - s_runkey_us > 6000000) {
+            s_runkey_us = 0;
+            ESP_LOGI(TAG, "run key: %lu bytes received in the next 6 s",
+                     (unsigned long)(s_rx_bytes - s_runkey_rx));
+            log_rx_tail("after run key");
+        }
         if ((esp_timer_get_time() - s_last_activity_us) / 1000 < QMX_TERM_IDLE_MS) continue;
 
         ESP_LOGW(TAG, "no activity for %d s - closing the terminal session so the "
@@ -867,7 +879,13 @@ bool qmx_term_key_checked(const char *name, char *err, size_t err_len)
          * deleting, which is a text field behaving differently and proved nothing.
          */
         else if (!strcmp(name, "bksp"))   ok = tx("\x7f", 1);   /* 0x7F - see above */
-        else if (name[1] == '\0')         ok = tx(name, 1);   /* a literal character */
+        else if (name[1] == '\0') {                          /* a literal character */
+            if (strchr("rRoO", name[0])) {
+                s_runkey_rx = s_rx_bytes;
+                s_runkey_us = s_last_activity_us;
+            }
+            ok = tx(name, 1);
+        }
         else ESP_LOGW(TAG, "unknown key '%s'", name);
     }
     xSemaphoreGive(s_lock);
