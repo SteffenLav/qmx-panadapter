@@ -6353,6 +6353,17 @@ function wf8Colour(t) {
   return [0,1,2].map(k => s[i][k] + f * (s[i+1][k] - s[i][k]));
 }
 
+/* A marker as wide as the signal (FT8 50 Hz, FT4 83 Hz), translucent with
+   solid edges, as on the Tab5. */
+function wf8Band(ctx, hz, col, cells, H) {
+  const k = cells / (WF8_HI - WF8_LO);
+  const x = (hz - WF8_LO) * k;
+  const w = (slotAnchor && slotAnchor.slotMs < 10000 ? 83 : 50) * k;
+  ctx.fillStyle = col;
+  ctx.globalAlpha = 0.3; ctx.fillRect(x, 0, w, H);
+  ctx.globalAlpha = 1;   ctx.fillRect(x, 0, 1, H); ctx.fillRect(x + w - 1, 0, 1, H);
+}
+
 async function wf8Poll() {
   const shown = (id) => { const e = document.getElementById(id); return !!e && e.offsetParent !== null; };
   const tone = document.getElementById("tone-modal").style.display !== "none";
@@ -6399,6 +6410,7 @@ function toneWfDraw() {
   const ctx = cv.getContext("2d");
   const W = cv.width, H = cv.height, cells = W - 34;
   ctx.fillStyle = "#080e28"; ctx.fillRect(0, 0, W, H);
+  ctx.imageSmoothingEnabled = false;
   ctx.drawImage(wf8Hist, 0, 0, WF8_N, WF8_ROWS, 0, 0, cells, H);
   wf8Tabs.forEach((even, i) => {
     ctx.fillStyle = even ? TONE_EO_EVEN : TONE_EO_ODD;
@@ -6407,7 +6419,7 @@ function toneWfDraw() {
   const mark = (hz, col) => {
     if (!hz || hz < WF8_LO || hz > WF8_HI) return;
     ctx.fillStyle = col;
-    ctx.fillRect((hz - WF8_LO) * cells / (WF8_HI - WF8_LO) - 1, 0, 2, H);
+    wf8Band(ctx, hz, col, cells, H);
   };
   if (toneState) { mark(toneState.partner_hz, TONE_COL_PARTNER); mark(toneSel, TONE_COL_PICK); }
 }
@@ -6422,7 +6434,7 @@ function eoDraw() {
   const ctx = cv.getContext("2d");
   const W = cv.width, H = cv.height, TAB = 6, cells = W - TAB;
   ctx.fillStyle = "#080e28"; ctx.fillRect(0, 0, W, H);
-  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingEnabled = false;
   ctx.drawImage(wf8Hist, 0, 0, WF8_N, WF8_ROWS, 0, 0, cells, H);
   wf8Tabs.forEach((even, i) => {
     ctx.fillStyle = even ? TONE_EO_EVEN : TONE_EO_ODD;
@@ -6431,7 +6443,7 @@ function eoDraw() {
   const mark = (hz, col) => {
     if (!hz || hz < WF8_LO || hz > WF8_HI) return;
     ctx.fillStyle = col;
-    ctx.fillRect((hz - WF8_LO) * cells / (WF8_HI - WF8_LO) - 1, 0, 2, H);
+    wf8Band(ctx, hz, col, cells, H);
   };
   if (eoState) { mark(eoState.partner_hz, TONE_COL_PARTNER); mark(eoState.tone_hz, TONE_COL_PICK); }
   ctx.fillStyle = "#9db0bd"; ctx.font = "11px system-ui,sans-serif";

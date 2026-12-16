@@ -19,3 +19,8 @@ uint32_t ft8_wf_seq(void);
 uint32_t ft8_wf_oldest(void);
 bool     ft8_wf_row(uint32_t seq, uint8_t *flags, uint8_t *levels);
 uint16_t ft8_wf_colour(uint8_t level);     // RGB565
+
+/* Occupied bandwidth of one signal, upward from its tone: the marker width. */
+int  ft8_wf_signal_hz(void);
+/* A translucent band with solid edges, so the signal under it stays visible. */
+void ft8_wf_style_marker(lv_obj_t *m, uint32_t colour);

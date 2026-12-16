@@ -299,7 +299,7 @@ static void refresh_view(void)
         if (s_sel_hold)
             snprintf(nb, sizeof(nb), "Every CQ and reply goes out on %d Hz", s_sel_hz);
         else
-            snprintf(nb, sizeof(nb), "TX moves to whichever slot is free");
+            snprintf(nb, sizeof(nb), "TX takes any free slot");
         lv_label_set_text(s_hold_note, nb);
     }
 
@@ -319,8 +319,9 @@ static void wf_marker(lv_obj_t *m, int hz)
     if (!m) return;
     if (hz < FT8_TX_TONE_MIN_HZ) { lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN); return; }
     lv_obj_remove_flag(m, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_x(m, (hz - FT8_TX_TONE_MIN_HZ) * s_wf_w /
-                    (FT8_TX_TONE_MAX_HZ - FT8_TX_TONE_MIN_HZ));
+    const int span = FT8_TX_TONE_MAX_HZ - FT8_TX_TONE_MIN_HZ;
+    lv_obj_set_x(m, (hz - FT8_TX_TONE_MIN_HZ) * s_wf_w / span);
+    lv_obj_set_width(m, ft8_wf_signal_hz() * s_wf_w / span);
 }
 
 static void wf_paint(void)
@@ -517,7 +518,10 @@ static void add_axis_label(lv_obj_t *parent, int hz, int strip_w, int y)
     // label so it reads as centred on its tick rather than starting at it.
     int frac = ((hz - FT8_TX_TONE_MIN_HZ) * strip_w)
                / (FT8_TX_TONE_MAX_HZ - FT8_TX_TONE_MIN_HZ);
-    lv_obj_set_pos(l, frac - 22, y);
+    int x = frac - 22;
+    if (hz == FT8_TX_TONE_MIN_HZ) x = 0;
+    if (hz == FT8_TX_TONE_MAX_HZ) x = strip_w - 48;
+    lv_obj_set_pos(l, x, y);
 }
 
 static void modal_build(void)
@@ -537,7 +541,7 @@ static void modal_build(void)
     lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
 
     s_panel = lv_obj_create(s_modal);
-    lv_obj_set_size(s_panel, 1140, 700);   // = strip_w + 2*pad; see the geometry note above
+    lv_obj_set_size(s_panel, 1240, 700);   // strip_w + 2*pad + border
     lv_obj_align(s_panel, LV_ALIGN_CENTER, 0, 0);
     lv_obj_set_style_bg_color(s_panel, lv_color_hex(0x1c2128), 0);
     lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
@@ -545,6 +549,7 @@ static void modal_build(void)
     lv_obj_set_style_border_width(s_panel, 2, 0);
     lv_obj_set_style_radius(s_panel, 10, 0);
     lv_obj_set_style_pad_all(s_panel, 24, 0);
+    lv_obj_set_style_pad_hor(s_panel, 72, 0);   // room for EVEN/ODD right of the strip
     lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *title = lv_label_create(s_panel);
@@ -620,19 +625,13 @@ static void modal_build(void)
         }
     }
 
-    // E / O letters on the strip's right edge, one per row, dark-backed so they
-    // stay readable over whatever colour the last cells take.
+    // EVEN / ODD right of the strip, one per row, so no cell is covered.
     for (int row = 0; row < 2; row++) {
-        lv_obj_t *tag = lv_label_create(s_strip);
-        lv_obj_set_style_text_font(tag, &lv_font_montserrat_14, 0);
+        lv_obj_t *tag = lv_label_create(s_panel);
+        lv_obj_set_style_text_font(tag, &lv_font_montserrat_18, 0);
         lv_obj_set_style_text_color(tag, lv_color_hex(row ? 0xFFA040 : 0x8AB4F8), 0);
-        lv_obj_set_style_bg_color(tag, lv_color_hex(0x000000), 0);
-        lv_obj_set_style_bg_opa(tag, LV_OPA_70, 0);
-        lv_obj_set_style_pad_hor(tag, 3, 0);
-        lv_obj_set_style_radius(tag, 2, 0);
-        lv_obj_clear_flag(tag, LV_OBJ_FLAG_CLICKABLE);
         lv_label_set_text(tag, row ? "ODD" : "EVEN");
-        lv_obj_align(tag, LV_ALIGN_RIGHT_MID, -3, row ? (STRIP_H / 4) - 1 : -(STRIP_H / 4) + 1);
+        lv_obj_set_pos(tag, strip_w + 8, 70 + (row ? STRIP_H / 2 + 2 : 4));
     }
 
     // Selection pointer. Lives on the PANEL (not the strip) so it can sit just
@@ -678,12 +677,8 @@ static void modal_build(void)
         lv_obj_add_event_cb(s_wf, strip_touch_cb, LV_EVENT_PRESS_LOST, NULL);
         for (int i = 0; i < 2; i++) {
             lv_obj_t *m = lv_obj_create(s_wf);
-            lv_obj_remove_style_all(m);
-            lv_obj_set_size(m, 2, TWF_H);
-            lv_obj_set_style_bg_color(m, lv_color_hex(i ? COL_PICK : COL_PARTNER), 0);
-            lv_obj_set_style_bg_opa(m, LV_OPA_80, 0);
-            lv_obj_remove_flag(m, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN);
+            ft8_wf_style_marker(m, i ? COL_PICK : COL_PARTNER);
+            lv_obj_set_height(m, TWF_H);
             if (i) s_wf_mine = m; else s_wf_partner = m;
         }
     }
@@ -799,16 +794,24 @@ static void modal_build(void)
     lv_obj_set_style_text_color(s_freelist, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
     lv_obj_set_style_text_font(s_freelist, &lv_font_montserrat_20, 0);
     lv_obj_set_style_text_align(s_freelist, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(s_freelist, LV_ALIGN_TOP_LEFT, 0, 520);
+    lv_obj_align(s_freelist, LV_ALIGN_TOP_LEFT, 0, 516);
 
-    s_hint = lv_label_create(s_panel);
+    // The verdict sits between Cancel (200 wide) and Apply (320 wide), centred
+    // on that gap; the box keeps a two-line message centred on the buttons.
+    lv_obj_t *hint_box = lv_obj_create(s_panel);
+    lv_obj_remove_style_all(hint_box);
+    lv_obj_set_size(hint_box, strip_w - 200 - 320 - 24, 72);
+    lv_obj_align(hint_box, LV_ALIGN_BOTTOM_LEFT, 200 + 12, 0);
+    lv_obj_remove_flag(hint_box, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(hint_box, LV_OBJ_FLAG_SCROLLABLE);
+    s_hint = lv_label_create(hint_box);
     lv_label_set_text(s_hint, "");
     lv_label_set_long_mode(s_hint, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(s_hint, strip_w);
+    lv_obj_set_width(s_hint, LV_PCT(100));
     lv_obj_set_style_text_font(s_hint, &lv_font_montserrat_28, 0);
     lv_obj_set_style_text_color(s_hint, lv_color_hex(UI_COLOR_TEXT_MUTED), 0);
     lv_obj_set_style_text_align(s_hint, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(s_hint, LV_ALIGN_TOP_LEFT, 0, 546);
+    lv_obj_center(s_hint);
 
     s_cancel_btn = lv_btn_create(s_panel);
     lv_obj_set_size(s_cancel_btn, 200, 72);

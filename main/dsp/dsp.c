@@ -323,6 +323,18 @@ void dsp_sim_audio_drop(uint32_t ms, uint32_t every_s)
     s_simdrop_ms         = (every_s > 0) ? ms : 0;
 }
 
+bool dsp_ft8_audio_tail(float *dst, int n)
+{
+    const uint32_t head = s_pre_head;
+    if (!s_ft8_pre || !s_ft8_in_mode || n <= 0 || head < (uint32_t)n) return false;
+    uint32_t pos   = (head - (uint32_t)n) % FT8_PRE_CAP;
+    uint32_t first = FT8_PRE_CAP - pos;
+    if (first > (uint32_t)n) first = (uint32_t)n;
+    memcpy(dst, &s_ft8_pre[pos], first * sizeof(float));
+    if ((uint32_t)n > first) memcpy(dst + first, &s_ft8_pre[0], (n - first) * sizeof(float));
+    return true;
+}
+
 /* Append `n` zeros to the pre-ring. Producer side only (fft_task). */
 static void pre_ring_append_zeros(uint32_t n)
 {

@@ -5,10 +5,13 @@
  * (GET /api/wf) show the same picture. The web spectrum stream is paused on the
  * FT8 page to protect the slot timing, so the page cannot make its own rows.
  *
- * No DSP of its own: it samples the spectrum fft_task already publishes about
- * five times a second in FT8 mode, holds the maximum, and emits a row. */
+ * Its own 2048-point FFT of the 12 kHz FT8 audio: 5.9 Hz bins, 170 ms, about
+ * one FT8 symbol. The panadapter spectrum it sampled before is 1024 points at
+ * 48 kHz (47 Hz bins), which drew a 50 Hz signal some 200 Hz wide. No
+ * smoothing: a row is the maximum of the FFTs taken during it. */
 #include "ui/ft8_wf.h"
 
+#include <math.h>
 #include <string.h>
 #include <sys/time.h>
 
@@ -16,6 +19,7 @@
 #include "esp_log.h"
 
 #include "dsp/dsp.h"
+#include "fft/kiss_fftr.h"
 #include "ft8_tx.h"
 #include "ft8_qso.h"
 #include "ft8_test.h"      // ft8_op_mode_slot_ms
@@ -29,13 +33,18 @@
 #define TICK_MS   150
 #define HZ_LO     FT8_TX_TONE_MIN_HZ
 #define HZ_HI     FT8_TX_TONE_MAX_HZ
-#define BIN_HZ    (48000.0f / DSP_FFT_SIZE)
+#define NFFT      2048
+#define BIN_HZ    (12000.0f / NFFT)
 
 static const char *TAG = "ft8_wf";
 
 static lv_obj_t *s_cv, *s_mine, *s_partner;
 static uint16_t *s_px;          // PSRAM, the canvas buffer
-static float    *s_spec;        // PSRAM, last spectrum
+static float    *s_audio;       // PSRAM, NFFT samples
+static float    *s_win;         // PSRAM, Hann window
+static float    *s_spec;        // PSRAM, last spectrum in dB, NFFT/2+1 bins
+static kiss_fft_cpx *s_bins;    // PSRAM
+static kiss_fftr_cfg s_fft;     // PSRAM
 static float    *s_hold;        // PSRAM, max-hold per column for the row in progress
 static uint32_t  s_stride_px;
 static int64_t   s_row_start_ms;
@@ -77,15 +86,18 @@ static void clear_hold(void)
 
 static void accumulate(void)
 {
-    if (dsp_get_spectrum(s_spec) != ESP_OK) return;
-    // Baseband: the QMX puts the dial at +12 kHz; the line-in jack is plain audio.
-    const float base = dsp_source_is_real() ? 0.0f : 12000.0f;
+    if (!dsp_ft8_audio_tail(s_audio, NFFT)) return;
+    for (int i = 0; i < NFFT; i++) s_audio[i] *= s_win[i];
+    kiss_fftr(s_fft, s_audio, s_bins);
+    for (int i = 0; i <= NFFT / 2; i++)
+        s_spec[i] = 10.0f * log10f(s_bins[i].r * s_bins[i].r + s_bins[i].i * s_bins[i].i + 1e-12f);
+    // A column takes the strongest bin inside it, so no tone falls between two.
+    const float col_hz = (float)(HZ_HI - HZ_LO) / WF_CELLS;
     for (int x = 0; x < WF_CELLS; x++) {
-        float hz = HZ_LO + (x + 0.5f) * (HZ_HI - HZ_LO) / WF_CELLS;
-        float b  = (base + hz) / BIN_HZ;
-        int i = (int)b;
-        float v = s_spec[i] + (b - i) * (s_spec[i + 1] - s_spec[i]);
-        if (v > s_hold[x]) s_hold[x] = v;
+        int i0 = (int)((HZ_LO + x * col_hz) / BIN_HZ);
+        int i1 = (int)((HZ_LO + (x + 1) * col_hz) / BIN_HZ);
+        for (int i = i0; i <= i1 && i <= NFFT / 2; i++)
+            if (s_spec[i] > s_hold[x]) s_hold[x] = s_spec[i];
     }
     s_have = true;
 }
@@ -151,11 +163,30 @@ bool ft8_wf_row(uint32_t seq, uint8_t *flags, uint8_t *levels)
     return true;
 }
 
+int ft8_wf_signal_hz(void)
+{
+    const int slot_ms = ft8_op_mode_slot_ms();
+    return (slot_ms > 0 && slot_ms < 10000) ? 83 : 50;   // FT4 : FT8
+}
+
+void ft8_wf_style_marker(lv_obj_t *m, uint32_t colour)
+{
+    lv_obj_remove_style_all(m);
+    lv_obj_set_style_bg_color(m, lv_color_hex(colour), 0);
+    lv_obj_set_style_bg_opa(m, LV_OPA_30, 0);
+    lv_obj_set_style_border_color(m, lv_color_hex(colour), 0);
+    lv_obj_set_style_border_width(m, 1, 0);
+    lv_obj_set_style_border_side(m, LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT, 0);
+    lv_obj_remove_flag(m, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void place_marker(lv_obj_t *m, int hz)
 {
     if (hz < HZ_LO || hz > HZ_HI) { lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN); return; }
     lv_obj_remove_flag(m, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_x(m, (hz - HZ_LO) * WF_CELLS / (HZ_HI - HZ_LO) - 1);
+    lv_obj_set_x(m, (hz - HZ_LO) * WF_CELLS / (HZ_HI - HZ_LO));
+    lv_obj_set_width(m, (ft8_wf_signal_hz() * WF_CELLS + (HZ_HI - HZ_LO) / 2) / (HZ_HI - HZ_LO));
 }
 
 static void tick_cb(lv_timer_t *t)
@@ -198,12 +229,8 @@ static void tick_cb(lv_timer_t *t)
 static lv_obj_t *make_marker(uint32_t colour)
 {
     lv_obj_t *m = lv_obj_create(s_cv);
-    lv_obj_remove_style_all(m);
-    lv_obj_set_size(m, 2, WF_H);
-    lv_obj_set_style_bg_color(m, lv_color_hex(colour), 0);
-    lv_obj_set_style_bg_opa(m, LV_OPA_80, 0);
-    lv_obj_remove_flag(m, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN);
+    ft8_wf_style_marker(m, colour);
+    lv_obj_set_height(m, WF_H);
     return m;
 }
 
@@ -212,13 +239,22 @@ void ft8_wf_create(lv_obj_t *parent, int x, int y)
     const uint32_t stride = lv_draw_buf_width_to_stride(WF_W, LV_COLOR_FORMAT_RGB565);
     s_stride_px = stride / sizeof(uint16_t);
     s_px   = heap_caps_aligned_calloc(64, 1, (size_t)stride * WF_H, MALLOC_CAP_SPIRAM);
-    s_spec = heap_caps_malloc(DSP_FFT_SIZE * sizeof(float), MALLOC_CAP_SPIRAM);
+    s_audio = heap_caps_malloc(NFFT * sizeof(float), MALLOC_CAP_SPIRAM);
+    s_win   = heap_caps_malloc(NFFT * sizeof(float), MALLOC_CAP_SPIRAM);
+    s_spec  = heap_caps_malloc((NFFT / 2 + 1) * sizeof(float), MALLOC_CAP_SPIRAM);
+    s_bins  = heap_caps_malloc((NFFT / 2 + 1) * sizeof(kiss_fft_cpx), MALLOC_CAP_SPIRAM);
+    size_t fft_len = 0;
+    kiss_fftr_alloc(NFFT, 0, NULL, &fft_len);
+    void *fft_mem = heap_caps_malloc(fft_len, MALLOC_CAP_SPIRAM);
+    if (fft_mem) s_fft = kiss_fftr_alloc(NFFT, 0, fft_mem, &fft_len);
     s_hold = heap_caps_malloc(WF_CELLS * sizeof(float), MALLOC_CAP_SPIRAM);
     s_ring = heap_caps_calloc(FT8_WF_ROWS, ROW_BYTES, MALLOC_CAP_SPIRAM);
-    if (!s_px || !s_spec || !s_hold || !s_ring) {
+    if (!s_px || !s_audio || !s_win || !s_spec || !s_bins || !s_fft || !s_hold || !s_ring) {
         ESP_LOGE(TAG, "no PSRAM for the FT8 waterfall");
         return;
     }
+    for (int i = 0; i < NFFT; i++)
+        s_win[i] = 0.5f - 0.5f * cosf(6.2831853f * i / (NFFT - 1));
     clear_hold();
 
     s_cv = lv_canvas_create(parent);

@@ -211,3 +211,7 @@ float dsp_get_zoom_residual(void);
 // stays valid and unmodified until the next call to this function from the
 // same caller (fft_task never writes to a buffer once it's been handed out).
 const float *dsp_get_zoom_spectrum(void);
+
+/* The newest `n` samples of the continuous 12 kHz FT8 audio (the pre-ring).
+ * false while there is no such audio. Any task; the FT8 waterfall uses it. */
+bool dsp_ft8_audio_tail(float *dst, int n);
