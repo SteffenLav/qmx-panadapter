@@ -2,6 +2,7 @@
  * into the radio's USB sound card, TQ1 to key, TQ0 to stop. */
 #include "voice_tx.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -32,6 +33,35 @@ static const char *TAG = "voice_tx";
 #define AF_HI        3000
 
 typedef struct { int16_t *s; int n, rate, peak; } clip_t;   // mono, PSRAM
+
+/* The radio passes USB audio to the transmitter without a voice filter. Measured
+ * 2026-12-16 off air: the unfiltered clip, with the images of the linear
+ * resampling, put -21 dB at 3-6 kHz and -17 dB at 6-11 kHz. So the band limit
+ * is made here: 8th order Butterworth, four biquads at the USB audio rate. */
+#define LP_HZ 2800.0f
+typedef struct { float b0, a1, a2, z1, z2; } biquad_t;
+
+static void lowpass_init(biquad_t f[4], int rate)
+{
+    static const float q[4] = { 0.5098f, 0.6013f, 0.9000f, 2.5629f };
+    const float w = 2.0f * 3.14159265f * LP_HZ / (float)rate, c = cosf(w);
+    for (int i = 0; i < 4; i++) {
+        const float alpha = sinf(w) / (2.0f * q[i]), a0 = 1.0f + alpha;
+        f[i] = (biquad_t){ .b0 = (1.0f - c) / 2.0f / a0, .a1 = -2.0f * c / a0,
+                           .a2 = (1.0f - alpha) / a0 };
+    }
+}
+
+static float lowpass(biquad_t f[4], float x)
+{
+    for (int i = 0; i < 4; i++) {          // b1 = 2*b0, b2 = b0
+        const float y = f[i].b0 * x + f[i].z1;
+        f[i].z1 = 2.0f * f[i].b0 * x - f[i].a1 * y + f[i].z2;
+        f[i].z2 = f[i].b0 * x - f[i].a2 * y;
+        x = y;
+    }
+    return x;
+}
 
 static volatile int  s_slot = -1;
 static volatile bool s_stop, s_listening;
@@ -226,6 +256,8 @@ static void over_task(void *arg)
     float pwr = -1, swr = -1;
     bool rekeyed = false;
     long pos = 0;
+    biquad_t lp[4];
+    lowpass_init(lp, rate);
     for (long n = 0; pos < total && !s_stop; n++) {
         for (int i = 0; i < frames; i++, pos++) {
             float v = 0;
@@ -234,7 +266,10 @@ static void over_task(void *arg)
                 int k = (int)x;
                 if (k + 1 < s_clip.n) v = s_clip.s[k] + (x - k) * (s_clip.s[k + 1] - s_clip.s[k]);
             }
-            int32_t q = (int32_t)(v * scale);
+            v = lowpass(lp, v) * scale;
+            /* The filter can overshoot; PEAK leaves 6 dB, so this never acts
+             * on speech. It keeps the cast defined. */
+            int32_t q = (int32_t)fmaxf(-2147483000.0f, fminf(2147483000.0f, v));
             for (int c = 0; c < ch; c++)
                 memcpy(&pcm[(i * ch + c) * bytes], (const uint8_t *)&q + (4 - bytes), bytes);
         }
@@ -256,6 +291,7 @@ static void over_task(void *arg)
                     }
                     pos = 0;
                     n = -1;
+                    lowpass_init(lp, rate);
                     continue;
                 }
                 pwr = p; swr = s;
