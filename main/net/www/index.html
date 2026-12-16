@@ -15065,6 +15065,8 @@ function termFit() { fit80("term-screen"); }
 
 window.addEventListener("resize", termFit);
 
+let termGone = false;
+
 async function termPoll() {
   try {
     const j = await (await fetch("/api/term", { cache: "no-store" })).json();
@@ -15074,11 +15076,17 @@ async function termPoll() {
       // the cause.
       if (termOpen) {
         termOpen = false;
+        termGone = true;
         document.getElementById("term-state").textContent = "session closed by the radio";
         termShowErr("The session was closed from somewhere else, or the radio "
                   + "disconnected. Close and reopen to carry on.");
       }
       return;
+    }
+    if (termGone) {            /* another window reopened it: drop the notice */
+      termGone = false;
+      termOpen = true;
+      termShowErr("");
     }
     document.getElementById("term-state").textContent = "connected";
     if (j.seq !== termSeq) { termSeq = j.seq; termRender(j); }
@@ -15119,6 +15127,7 @@ async function termOpenModal() {
   document.getElementById("term-screen").innerHTML = "";
   document.getElementById("term-state").textContent = "connecting...";
   termShowErr("");
+  termGone = false;
   termSeq = -1;
   pauseWs();
   const r = await termSend("open");

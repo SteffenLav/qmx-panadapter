@@ -113,9 +113,9 @@ static void ensure_locks(void)
  * driver's own ESP_ERROR_CHECK called abort(). Serial-captured, cdc_acm_host.c
  * line 717.
  *
- * Dropping a chunk when the lock is momentarily held is harmless: readers hold
- * it for microseconds, and the QMX repaints the whole screen on every keystroke
- * anyway, so anything missed is overwritten within one key. */
+ * A dropped chunk is NOT harmless (bench1 2026-12-16: 3 chunks, 1018 bytes,
+ * lost while a calibration screen was drawing, and the radio does not repaint
+ * by itself). So wait a short, bounded time for the lock; drop only past that. */
 /* Per-session RX record, for the log (2026-11-30). The menus fault Randy N4OPI
  * reported could not be explained from the screen model alone: "all 24 rows
  * blank" says nothing about whether the radio sent nothing, sent a clear-screen,
@@ -149,7 +149,7 @@ static bool on_rx(const uint8_t *data, size_t len, void *arg)
     s_rx_bytes += len;
     s_rx_chunks++;
     for (size_t i = 0; i < len; i++) s_rx_tail[(s_rx_tail_n++) % sizeof(s_rx_tail)] = data[i];
-    if (s_scr && s_scr_lock && xSemaphoreTake(s_scr_lock, 0) == pdTRUE) {
+    if (s_scr && s_scr_lock && xSemaphoreTake(s_scr_lock, pdMS_TO_TICKS(30)) == pdTRUE) {
         ansi_term_feed(s_scr, data, len);
         if (!s_drawn && screen_has_text_locked()) s_drawn = true;
         xSemaphoreGive(s_scr_lock);
