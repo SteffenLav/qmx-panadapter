@@ -29,7 +29,6 @@
 #define WF_W      288
 #define WF_H      FT8_WF_ROWS
 #define WF_CELLS  FT8_WF_COLS
-#define WF_TAB    (WF_W - WF_CELLS)   // parity tab at the right edge
 #define TICK_MS   150
 #define HZ_LO     FT8_TX_TONE_MIN_HZ
 #define HZ_HI     FT8_TX_TONE_MAX_HZ
@@ -138,10 +137,10 @@ static void emit_row(int parity)
     s_seq++;
 
     const uint16_t line = lv_color_to_u16(lv_color_hex(0x8890a0));
-    const uint16_t tab  = lv_color_to_u16(lv_color_hex(parity == 0 ? UI_COLOR_PRIMARY_BORDER : 0xE09040));
-    for (int x = 0; x < WF_CELLS; x++)
-        s_px[x] = (edge && (x & 7) < 3) ? line : ft8_wf_colour(row[1 + x]);
-    for (int x = WF_CELLS; x < WF_W; x++) s_px[x] = tab;
+    // Signals use the full width: no parity tab here (it disturbed the picture).
+    // The web page draws its own from the row flags.
+    for (int x = 0; x < WF_W; x++)
+        s_px[x] = (edge && (x & 7) < 3) ? line : ft8_wf_colour(row[1 + x * WF_CELLS / WF_W]);
     lv_obj_invalidate(s_cv);
 }
 
@@ -185,8 +184,8 @@ static void place_marker(lv_obj_t *m, int hz)
 {
     if (hz < HZ_LO || hz > HZ_HI) { lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN); return; }
     lv_obj_remove_flag(m, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_x(m, (hz - HZ_LO) * WF_CELLS / (HZ_HI - HZ_LO));
-    lv_obj_set_width(m, (ft8_wf_signal_hz() * WF_CELLS + (HZ_HI - HZ_LO) / 2) / (HZ_HI - HZ_LO));
+    lv_obj_set_x(m, (hz - HZ_LO) * WF_W / (HZ_HI - HZ_LO));
+    lv_obj_set_width(m, (ft8_wf_signal_hz() * WF_W + (HZ_HI - HZ_LO) / 2) / (HZ_HI - HZ_LO));
 }
 
 static void tick_cb(lv_timer_t *t)
