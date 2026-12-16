@@ -13015,6 +13015,9 @@ function setFlatten(v) {
 updateFlatBtn();
 document.getElementById("flatbtn").addEventListener("click", () => setFlatten(!specFlatten));
 document.addEventListener("keypress", (e) => {
+  /* Not while typing: an "f" in a CW, RTTY or log field switched Flat off
+     and saved it on the Tab5 (2026-12-16). */
+  if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
   if (e.key === "f" || e.key === "F") setFlatten(!specFlatten);
 });
 
