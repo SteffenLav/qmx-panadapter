@@ -15069,13 +15069,14 @@ async function termPoll() {
   try {
     const j = await (await fetch("/api/term", { cache: "no-store" })).json();
     if (!j.open) {
-      // The device closed it - almost always the idle watchdog. Say which,
-      // because "the screen stopped updating" is otherwise a mystery.
+      // The device closed it: the idle watchdog, a close from somewhere else,
+      // or the radio went away. The reply does not say which, so name none as
+      // the cause.
       if (termOpen) {
         termOpen = false;
         document.getElementById("term-state").textContent = "session closed by the radio";
-        termShowErr("The session timed out after two minutes with nothing happening, "
-                  + "so the Tab5 handed the radio back. Close and reopen to carry on.");
+        termShowErr("The Tab5 ended the session. It does that after 10 minutes with no "
+                  + "window watching, or if another window closed it. Close and reopen to carry on.");
       }
       return;
     }

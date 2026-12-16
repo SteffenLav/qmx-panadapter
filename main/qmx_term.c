@@ -36,7 +36,7 @@ static const char *TAG = "qmx_term";
  * QMX manual insists on. Two minutes is longer than anyone reads one menu for,
  * and every screen poll counts as activity - so it only fires when the far end
  * really has gone away. */
-#define QMX_TERM_IDLE_MS 120000
+#define QMX_TERM_IDLE_MS 600000   /* 2 min until 2026-12-16: too short mid-test */
 
 /* Opening the second port is retried before the failure is blamed on the radio's
  * serial-port setting (#198). Deliberately short: a radio that only has one port
