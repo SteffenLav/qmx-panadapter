@@ -1,3 +1,4 @@
+#include <errno.h>
 #include "rx_rec.h"
 #include <stdio.h>
 #include <string.h>
@@ -81,7 +82,7 @@ static void rec_task(void *arg)
         if (ms > s_max_wr_ms) s_max_wr_ms = ms;
         s_r = (r + (uint32_t)wr) % RING_N;
         s_bytes += (uint32_t)wr * 2;
-        if (wr != n) { ESP_LOGE(TAG, "short write (card full?)"); ok = false; }
+        if (wr != n) { int e = errno; ESP_LOGE(TAG, "short write: %u of %u samples, errno %d (%s)", (unsigned)wr, (unsigned)n, e, strerror(e)); ok = false; }
         if (s_bytes >= MAX_BYTES) { ESP_LOGW(TAG, "file size limit"); ok = false; }
         if (ok && !last && (s_bytes % (RX_REC_RATE_HZ * 2 * 30)) < CHUNK_N * 2) fflush(f);   // about every 30 s
     }
