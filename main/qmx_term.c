@@ -339,6 +339,15 @@ static bool back_to_main_menu(void)
 {
     for (int i = 0; i < 5; i++) {
         if (at_main_menu()) return true;
+        /* A full-screen test page (SSB Calibration) has no box titles, so the
+         * rule below waited on it five times, sent nothing, and left the radio
+         * "Locked by terminal app" (bench1 2026-12-16). Its footer names the
+         * key that leaves it. */
+        if (find_row("Ctrl-Q:Quit") >= 0) {
+            ESP_LOGI(TAG, "menus: a test screen offers Ctrl-Q:Quit - sending it (%d)", i + 1);
+            key_settle("\x11", 1, 1500);
+            continue;
+        }
         /* ONE box title and no items yet is a repaint in progress: wait.
          *
          * ⛔ Count the titles - do not test for missing main-menu items. That
