@@ -861,7 +861,7 @@ static void audio_task(void *arg)
                 /* Data still arriving a second later: the pipe did not halt. */
                 ESP_LOGI(TAG, "RX transfer error: stream still delivering - no restart");
                 s_rx_restart_pending = false;
-            } else if (waited && !cat_poll_held_by_other(CAT_HOLD_TIME_SYNC)) {   // i.e. no TX burst
+            } else if (waited && !cat_poll_held_by_other(CAT_HOLD_TIME_SYNC | CAT_HOLD_TERMINAL)) {   // i.e. no TX burst
                 s_rx_restart_pending = false;
                 rx_stream_restart(s_rx_restart_why);
             }

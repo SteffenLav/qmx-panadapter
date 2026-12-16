@@ -1154,6 +1154,7 @@ static const char *hold_name(uint32_t mask)
     if (mask == 0)                                     return "nobody";
     if (mask == CAT_HOLD_TX_BURST)                     return "a TX burst";
     if (mask == CAT_HOLD_TIME_SYNC)                    return "the time sync";
+    if (mask & CAT_HOLD_TERMINAL)                      return "the terminal session";
     return "a TX burst + the time sync";
 }
 
@@ -4473,6 +4474,11 @@ static esp_err_t set_frequency_from(uint32_t freq_hz, const void *caller)
      * ⚠ LAST ONE WINS on purpose: a single slot, not a queue. Someone spinning
      * a band dropdown during a burst means the last choice, not a stack of
      * retunes to replay afterwards. */
+    if (s_poll_holds & CAT_HOLD_TERMINAL) {
+        ESP_LOGW(TAG, "freq %lu Hz refused - a terminal session is open on the radio",
+                 (unsigned long)freq_hz);
+        return ESP_ERR_INVALID_STATE;
+    }
     if (s_poll_paused) {
         s_pending_freq_hz = freq_hz;
         ESP_LOGI(TAG, "freq %lu Hz deferred - a TX burst owns the pipe; the "

@@ -794,6 +794,12 @@ void cat_cw_poll_set_active(bool active);     /* TB; poll while CW page visible 
 typedef enum {
     CAT_HOLD_TX_BURST  = 1u << 0,   /* an FT8 or WSPR burst owns the link */
     CAT_HOLD_TIME_SYNC = 1u << 1,   /* the GPS tick or the QMX RTC read */
+    /* A terminal session on the radio's second port. Measured on bench1
+     * 2026-12-16: with FA;/MD;/FW; running, "O:One" on the SSB Calibration
+     * screen did nothing in two tries; with the poll paused it started. The
+     * same keys work from PuTTY, where nothing polls CAT. Unbounded, unlike the
+     * other two: a retune is refused, not deferred. */
+    CAT_HOLD_TERMINAL  = 1u << 2,
 } cat_hold_t;
 
 void cat_poll_hold(cat_hold_t who);
