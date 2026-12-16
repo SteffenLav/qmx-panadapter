@@ -67,6 +67,17 @@ static uint32_t s_tt_win_ms;        // burst window start
 static uint16_t s_tt_win_n;         // presses in this window
 static uint32_t s_tt_suppressed;    // presses not logged
 
+// EDGE PHANTOM FILTER (2026-12-16). bench1 opened the update modal three times
+// with nobody touching it: each time panel x = 719 (the last column, which is
+// the bottom pixel row of the landscape screen, on the update line), contact
+// area 1. Real touches logged in that column had area 2..4. Such a report is
+// dropped here, below every caller. A very light real tap on that one pixel
+// column is dropped too.
+#define EDGE_PHANTOM_AREA_MAX  1
+#define EDGE_PHANTOM_LOG_MS    10000
+static uint32_t s_edge_drop_n;      // dropped reports since the last log line
+static uint32_t s_edge_log_ms;
+
 static esp_err_t read_data(esp_lcd_touch_handle_t tp);
 static bool get_xy(esp_lcd_touch_handle_t tp, uint16_t *x, uint16_t *y, uint16_t *strength, uint8_t *point_num, uint8_t max_point_num);
 static esp_err_t del(esp_lcd_touch_handle_t tp);
@@ -175,6 +186,9 @@ static esp_err_t read_data(esp_lcd_touch_handle_t tp)
         }
     }
 
+    uint16_t dropped_y = 0;
+    bool dropped = false;
+
     portENTER_CRITICAL(&tp->data.lock);
     /* Fill all coordinates */
     int j = 0;
@@ -182,8 +196,15 @@ static esp_err_t read_data(esp_lcd_touch_handle_t tp)
         if (!touch_report[i].valid) {
             continue;
         }
-        tp->data.coords[j].x = touch_report[i].x_h << 8 | touch_report[i].x_l;
-        tp->data.coords[j].y = touch_report[i].y_h << 8 | touch_report[i].y_l;
+        uint16_t x = touch_report[i].x_h << 8 | touch_report[i].x_l;
+        uint16_t y = touch_report[i].y_h << 8 | touch_report[i].y_l;
+        if (x >= tp->config.x_max - 1 && touch_report[i].area <= EDGE_PHANTOM_AREA_MAX) {
+            dropped = true;
+            dropped_y = y;
+            continue;
+        }
+        tp->data.coords[j].x = x;
+        tp->data.coords[j].y = y;
         tp->data.coords[j++].strength = touch_report[i].area;
     }
     /* Expect Number of touched points */
@@ -195,6 +216,15 @@ static esp_err_t read_data(esp_lcd_touch_handle_t tp)
 
     // ---- touch trace (see the note at the top of this file) ----------------
     uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    if (dropped) {
+        s_edge_drop_n++;
+        if (now - s_edge_log_ms >= EDGE_PHANTOM_LOG_MS) {
+            s_edge_log_ms = now;
+            ESP_LOGW(TAG, "touch: edge phantom dropped at y=%u (%" PRIu32 " reports)",
+                     dropped_y, s_edge_drop_n);
+            s_edge_drop_n = 0;
+        }
+    }
     if (j > 0) {
         if (s_tt_prev_pts == 0) {               // finger down
             s_tt_down_ms  = now;
