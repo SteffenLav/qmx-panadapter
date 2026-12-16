@@ -97,7 +97,10 @@ static void over_task(void *arg)
     psk31_tx_audio(&addr, &iface);
     const uac_host_device_config_t cfg = {
         .addr = addr, .iface_num = iface,
-        .buffer_size = 16384, .buffer_threshold = 4096,
+        // Above CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL (16384) on purpose: the
+        // ring then lands in PSRAM. At 16384 it was internal RAM, and SSTV
+        // transmit ran the internal heap down to 11 KB (2026-12-16).
+        .buffer_size = 17280, .buffer_threshold = 4096,
         .callback = dev_cb,
     };
     uac_host_dev_alt_param_t alt = {0};
