@@ -512,13 +512,8 @@ static void close_locked(void)
      * already on, and a floor re-seed costs one frame. ui_flat_mode_reset() only
      * touches two statics plus the waterfall floor - no LVGL objects - so it is
      * safe from this task without the display lock. */
+    cat_request_iq_reassert();
     ui_flat_mode_reset();
-
-    /* The poll was held for the whole session, so the cached dial and mode are
-     * the pre-session ones. Release it and let a few FA;/MD; replies arrive, or
-     * the comparisons below never see a change. */
-    cat_poll_release(CAT_HOLD_TERMINAL);
-    vTaskDelay(pdMS_TO_TICKS(600));
 
     /* Put the dial back where it was (#261, Randy N4OPI). The radio comes out of
      * its own menus on 160 m regardless of where it started, which on a remote
@@ -553,8 +548,6 @@ static void close_locked(void)
             cat_request_mode(s_pre_mode);
         }
     }
-    /* After the reads above: the handshake blocks the poll task for ~1 s. */
-    cat_request_iq_reassert();
 
     ESP_LOGI(TAG, "terminal session closed - IQ re-assert queued, flat floor re-seeded");
 }
@@ -568,7 +561,6 @@ static void on_cdc_event(const cdc_acm_host_dev_event_data_t *ev, void *arg)
     if (!ev || ev->type != CDC_ACM_HOST_DEVICE_DISCONNECTED) return;
     ESP_LOGW(TAG, "the radio disconnected with a terminal session open");
     s_open = false;
-    cat_poll_release(CAT_HOLD_TERMINAL);
     if (s_dev) { cdc_acm_host_close(s_dev); s_dev = NULL; }
 }
 
@@ -611,8 +603,9 @@ bool qmx_term_open(void)
     }
     ansi_term_reset(s_scr);
 
-    /* Snapshot the dial BEFORE the session touches anything. The poll is
-     * held only further down, once the port is open, so these are live values. */
+    /* Snapshot the dial BEFORE the session touches anything. CAT keeps polling
+     * interface 0 throughout a terminal session (measured - see the header), so
+     * these are live values, not stale ones. */
     s_pre_freq_hz = cat_get_frequency();
     {
         const char *m = cat_get_mode_str();
@@ -673,9 +666,6 @@ bool qmx_term_open(void)
     cdc_acm_host_set_control_line_state(s_dev, true, true);
 
     s_open = true;
-    /* Stop FA;/MD;/FW; while the operator is in the radio's menus - see
-     * CAT_HOLD_TERMINAL. Released by close_locked() and on disconnect. */
-    cat_poll_hold(CAT_HOLD_TERMINAL);
     s_last_activity_us = esp_timer_get_time();
     s_drawn = false;
     s_rx_bytes = s_rx_chunks = s_rx_dropped = s_rx_dropped_bytes = 0;

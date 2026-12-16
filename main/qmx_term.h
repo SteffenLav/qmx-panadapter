@@ -5,10 +5,8 @@
  * choosing "Exit terminal" leaves the radio refusing CAT commands. On the shared
  * port that would kill the panadapter. Measured 2026-08-16: with "USB serial
  * ports" set to 2 the radio's second CDC function starts at INTERFACE 5, our USB
- * host opens it, and CAT on interface 0 keeps answering throughout. So a session
- * here cannot take the panadapter down even if it ends badly. The background
- * FA;/MD;/FW; poll is nevertheless HELD while a session is open (CAT_HOLD_TERMINAL,
- * 2026-12-16): with it running, the SSB Calibration "O:One" run did not start.
+ * host opens it, and CAT keeps polling on interface 0 throughout. So a session
+ * here cannot take the panadapter down even if it ends badly.
  *
  * The extra port is off by default and is itself settable over CAT
  * (System config|GPS & Ser. ports|USB serial ports), which is what makes this
