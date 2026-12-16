@@ -129,6 +129,7 @@ static bool s_active = false;
  * map can be cut back to what is live right now, which is the earlier request
  * for "a checkbox for history data". */
 static bool s_show_older = true;
+static bool s_show_bcn = false;   // F21b: NCDXF beacon sites on the map
 
 /* ⭐ HAS THE OPERATOR TAKEN OVER THE VIEW?
  *
@@ -1184,6 +1185,45 @@ static lv_timer_t *s_map_cache_timer = NULL;
 
 static void map_mark_dirty(void) { s_map_dirty = true; }
 
+/* F21b: the 18 NCDXF/IARU beacon sites. The five on air in this 10 s slot are
+ * white and carry call and MHz; the others are small and grey. Needs no own
+ * grid. Drawn on the spot layer, so the cached coastline is not re-rendered. */
+static void map_render_beacons(lv_layer_t *layer, const lv_area_t *area)
+{
+    static const char *const MHZ[NCDXF_BANDS] = { "14", "18", "21", "24", "28" };
+    static char text[NCDXF_BEACONS][20];   // lv_draw_label keeps the pointer until the layer is drawn
+    int32_t w = lv_area_get_width(area), h = lv_area_get_height(area);
+    if (w <= 0 || h <= 0) return;
+    int64_t now = (int64_t)time(NULL);
+
+    lv_draw_rect_dsc_t dot;
+    lv_draw_rect_dsc_init(&dot);
+    dot.radius = LV_RADIUS_CIRCLE;
+    lv_draw_label_dsc_t lab;
+    lv_draw_label_dsc_init(&lab);
+    lab.font = &lv_font_montserrat_18;
+
+    for (int i = 0; i < NCDXF_BEACONS; i++) {
+        const ncdxf_beacon_t *bc = ncdxf_beacon(i);
+        int band = -1;
+        for (int k = 0; k < NCDXF_BANDS; k++)
+            if (ncdxf_on_air(now, k, NULL) == i) band = k;
+        if (band >= 0) snprintf(text[i], sizeof text[i], "%s %s", bc->call, MHZ[band]);
+        else           snprintf(text[i], sizeof text[i], "%s", bc->call);
+
+        lv_point_precise_t p = project(area, w, h, bc->lon, bc->lat);
+        int r = band >= 0 ? 7 : 4;
+        lv_area_t d = { p.x - r, p.y - r, p.x + r, p.y + r };
+        dot.bg_color = lv_color_hex(band >= 0 ? 0xFFFFFF : UI_COLOR_TEXT_MUTED);
+        lv_draw_rect(layer, &dot, &d);
+
+        lab.text = text[i];
+        lab.color = lv_color_hex(band >= 0 ? 0xFFFFFF : UI_COLOR_TEXT_MUTED);
+        lv_area_t t = { p.x + r + 3, p.y - 10, p.x + r + 140, p.y + 12 };
+        lv_draw_label(layer, &lab, &t);
+    }
+}
+
 static void map_spots_draw_cb(lv_event_t *e)
 {
     lv_obj_t *obj = lv_event_get_target(e);
@@ -1191,6 +1231,7 @@ static void map_spots_draw_cb(lv_event_t *e)
     lv_obj_get_coords(obj, &area);
     int64_t t0 = esp_timer_get_time();
     map_render_spots(lv_event_get_layer(e), &area);
+    if (s_show_bcn) map_render_beacons(lv_event_get_layer(e), &area);
     int ms = (int)((esp_timer_get_time() - t0) / 1000);
     if (ms >= 20) ESP_LOGI(TAG, "spot layer draw %d ms (%d spots)", ms, s_spot_snap_n);
 }
@@ -2325,6 +2366,12 @@ static void older_cb(lv_event_t *e)
     refresh_now();
 }
 
+static void bcn_show_cb(lv_event_t *e)
+{
+    s_show_bcn = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    if (s_map_obj) lv_obj_invalidate(s_map_obj);
+}
+
 #define FILTER_ROW_BOX_SZ 31
 #define FILTER_ROW_H      44
 
@@ -2602,6 +2649,12 @@ static void build_settings_drawer(lv_obj_t *parent)
     // already tight on vertical room. The checkbox's own label still says
     // "Older >30 min", which carries the same meaning on its own.
     add_filter_checkbox(sb, "Older >30 min", UI_COLOR_TEXT_SECONDARY, older_cb);
+    {   // F21b: off until ticked - the builder's rows start checked
+        lv_obj_t *row = add_filter_checkbox(sb, "Beacons", UI_COLOR_TEXT_SECONDARY, bcn_show_cb);
+        lv_obj_remove_state(row, LV_STATE_CHECKED);
+        filter_box_paint(lv_obj_get_child(row, 1), s_show_bcn);
+        if (s_show_bcn) lv_obj_add_state(row, LV_STATE_CHECKED);
+    }
 
     /* Says what the dimming MEANS. The map draws older spots at a third of the
      * opacity in the same source colour, which is only readable as "older" if
@@ -2930,6 +2983,11 @@ static void refresh_timer_cb(lv_timer_t *t)
         if (m5 != s_last_shade) { s_last_shade = m5; map_mark_dirty(); }
     }
     beacon_tab_update();
+    if (s_show_bcn && s_map_obj) {   // F21b: the on-air five move every 10 s
+        static int64_t s_bcn_slot = -1;
+        int64_t slot = (int64_t)time(NULL) / 10;
+        if (slot != s_bcn_slot) { s_bcn_slot = slot; lv_obj_invalidate(s_map_obj); }
+    }
 
     static EXT_RAM_BSS_ATTR rbn_self_spot_t rbn[100];   // NOT internal .bss - see the note above gather_self_spots()
     int rn = rbn_self_spots_get(rbn, 100);
