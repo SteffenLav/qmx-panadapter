@@ -262,6 +262,8 @@ void ft8_wf_create(lv_obj_t *parent, int x, int y)
     lv_obj_remove_flag(s_cv, LV_OBJ_FLAG_CLICKABLE);
 
     s_partner = make_marker(FT8_TONE_COL_PARTNER);
-    s_mine    = make_marker(FT8_TONE_COL_PICK);
+    s_mine    = make_marker(0xFF1493);
+    // Deep pink and more solid than the partner's light pink: white at 30 % read as grey.
+    lv_obj_set_style_bg_opa(s_mine, LV_OPA_60, 0);
     lv_timer_create(tick_cb, TICK_MS, NULL);
 }
