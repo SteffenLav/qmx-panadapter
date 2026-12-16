@@ -24162,7 +24162,7 @@ static void kbd_sc_tune(void)     { tune_modal_show(); }
 // Toggles and steps, each reading the CURRENT state rather than keeping a
 // shadow copy - a shortcut that disagrees with the drawer would be worse than
 // no shortcut.
-static void kbd_sc_flat(void)     { ui_set_flat_mode(!ui_get_flat_mode()); }
+static void kbd_sc_flat(void)     { bool on = !ui_get_flat_mode(); ui_set_flat_mode(on); settings_set_flat_mode(on); }
 static void kbd_sc_pause(void)    { ui_set_cat_paused(!cat_user_pause_active()); }
 
 static void kbd_zoom_step(bool in)
