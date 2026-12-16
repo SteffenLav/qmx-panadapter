@@ -735,6 +735,10 @@ static void ws_push_task(void *arg)
         int decim = dsp_get_zoom_decim();
         const float *spec_data = NULL;
 
+        /* F34: no zoom FFT runs while the FT8 capture does (fft_task skips it),
+         * and the FT8 page's waterfall needs the full-band bins. */
+        if (ui_mode_uses_iq_capture(ui_mode_get())) decim = 1;
+
         if (decim > 1) {
             spec_data = dsp_get_zoom_spectrum();  // NULL if accumulation still filling
         }

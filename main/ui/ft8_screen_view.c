@@ -7,6 +7,7 @@
 #include "ft8_filter_modal.h"
 #include "js8_text_modal.h"   // the JS8 free-text composer, opened below
 #include "ft8_tone_modal.h"
+#include "ui/ft8_wf.h"
 
 #include <stdio.h>
 #include <stdarg.h>
@@ -238,40 +239,6 @@ static lv_obj_t *s_lbl_counts   = NULL;  // "Last cycle: n  In list: n" - always
 static int       s_list_count   = 0;     // rows the filters keep, set by rebuild_list()
 static lv_obj_t *s_bar_slot     = NULL;  // tiny countdown bar beside s_lbl_count
 
-// Mini live occupancy strip under the slot countdown: the same 50 Hz grid, the
-// same occupancy bitmask and the same colours as the TX tone picker's big strip
-// (palette in ft8_tone_modal.h), shrunk to the left pane's width. It answers
-// "where is the band busy, and where am I in it" at a glance, without opening
-// anything - which is what makes the tone picker's verdict predictable instead
-// of a surprise. Display only: not clickable (the TX tone button right below it
-// is the way in), so a stray finger near the countdown can't open a modal.
-#define MINI_SLOTS_MAX  64
-#define MINI_STRIP_W    288      // full left-pane content width
-// 40, was 26. Operator, 2026-08-08: the two rows "cannot be observed other than
-// with young eyes - the majority of my users are 60+". Rows go 10 -> 17 px and
-// the E/O letters follow (14 -> 20). Everything below in the left pane shifts
-// down by the same 14 px; that real estate is the price, and it was agreed.
-#define MINI_STRIP_H     40
-// TWO rows - EVEN on top, ODD below - ALWAYS both (Roy KI0ER, 2026-08-07). The
-// single strip could only show the operator's own window once something was
-// armed; before that it showed the union ("BOTH"), which on a busy band is
-// nearly all red and useless for planning. Only the operator knows which window
-// they are about to pounce into, so both pictures must be on screen BEFORE the
-// choice. The old EVEN/ODD/BOTH tag is gone - the rows are the label.
-static lv_obj_t *s_mini_strip   = NULL;
-static lv_obj_t *s_mini_cells_e[MINI_SLOTS_MAX];
-static lv_obj_t *s_mini_cells_o[MINI_SLOTS_MAX];
-static uint8_t   s_mini_prev_e[MINI_SLOTS_MAX];
-static uint8_t   s_mini_prev_o[MINI_SLOTS_MAX];
-static int       s_mini_n_slots = 0;
-// "No RX while TX'ing" overlay: one label per row, shown only while that row is
-// grey FOR THE REASON OF OUR OWN TRANSMIT, not at FT8 start or on a dead band
-// (see the gate in mini_paint) - Don WB0LQW asked what the grey strip meant.
-static lv_obj_t *s_mini_note_e  = NULL;
-static lv_obj_t *s_mini_note_o  = NULL;
-static bool      s_mini_note_shown_e = false;
-static bool      s_mini_note_shown_o = false;
-static void mini_paint(void);
 static lv_obj_t *s_btn_cq       = NULL;  // "Call CQ" - short tap TX, long-press edits presets
 static lv_obj_t *s_cq_lbl       = NULL;  // label inside s_btn_cq (shows the active CQ message)
 static lv_obj_t *s_btn_tx_tone  = NULL;  // "TX <n> Hz" button, right of TXCQ; opens the tone picker
@@ -2738,7 +2705,6 @@ static void t_clock_cb(lv_timer_t *t)
     // from, so the strip and the button can never show different pictures.
     // Reached only when the FT8 view is visible (guard at the top of this
     // callback), so the panadapter never pays for the occupancy snapshot.
-    mini_paint();
 
     // Status / TX / QSO indicator — always visible.
     // Priority: ACTIVE (red) > ARMED (amber) > QSO state (cyan) > ft8_status (dim white).
@@ -3138,109 +3104,6 @@ static void t_clock_cb(lv_timer_t *t)
     // (not re-decoded within FT8_ROW_STALE_SEC) leave the view even when the
     // band is quiet and no fresh decode is triggering a refresh on its own.
     s_refresh_pending = true;
-}
-
-// Repaint the mini occupancy strip. Called once a second from t_clock_cb.
-//
-// Only cells whose colour CLASS changed are touched: an lv_obj_set_style call
-// invalidates the object, and 52 unconditional invalidations per second in the
-// pane that shares core 0 with the decode pipeline is a cost worth not paying
-// for a picture that changes at most once per slot.
-enum { MINI_C_NONE = 0, MINI_C_UNKNOWN, MINI_C_FREE, MINI_C_BUSY, MINI_C_MINE, MINI_C_PARTNER };
-
-static void mini_paint(void)
-{
-    if (!s_mini_strip || s_mini_n_slots <= 0) return;
-
-    int n_slots = 0, n_stations = 0;
-    uint64_t occ_e = 0, occ_o = 0;
-    ft8_tx_get_tone_occupancy_split(&occ_e, &occ_o, &n_slots, &n_stations);
-    if (n_slots > s_mini_n_slots) n_slots = s_mini_n_slots;
-
-    // Our own tone: live value while running, otherwise the preference - the
-    // same expression the TX tone button shows, so button and strip agree.
-    int mine = ft8_qso_get_tx_tone_hz();
-    if (mine <= 0) mine = ft8_tx_get_tone_hz();
-    if (mine <= 0) mine = ft8_tx_get_tone_pref_hz();
-    int mine_slot = (mine > 0)
-        ? (mine - FT8_TX_TONE_MIN_HZ) / FT8_TX_TONE_STEP_HZ : -1;
-
-    int partner_hz = 0, partner_slot = -1;
-    if (ft8_qso_get_priority_freq(&partner_hz) && partner_hz > 0)
-        partner_slot = (partner_hz - FT8_TX_TONE_MIN_HZ) / FT8_TX_TONE_STEP_HZ;
-
-    // Which ROW carries our white marker: our TX window when it is knowable,
-    // both rows when it is not (nothing armed, TXCQ ANY) - the tone is the same
-    // either way, only the window is undecided. The partner, when there is one,
-    // transmits in the OPPOSITE window to ours by construction.
-    bool our_even = false;
-    bool parity_known = ft8_tx_get_parity_lock(&our_even);
-
-    // A window we did not LISTEN to has no picture, and must not be painted as
-    // though every tone in it were free - which is what happened while
-    // transmitting, since our own window decodes nothing and every cell fell
-    // through to FREE. Roy KI0ER: "it turns the strip all green", and green is
-    // the one reading that will send you onto an occupied frequency.
-    //
-    // Stale = we have not received that window for STALE_WINDOWS of its own
-    // occurrences. A given parity comes round every SECOND slot, hence the x2:
-    // with FT8's 15 s slots this is 2 x 30 s = 60 s. One missed or aborted
-    // capture therefore does not flicker the strip, while a run of transmit
-    // cycles greys it within about four slots - close to the "about 3 cycles"
-    // Roy KI0ER described it going stale after.
-    //
-    // Grey is his own preferred option, and it matches the not-heard-yet state
-    // at FT8 start rather than inventing a third colour for "probably still
-    // true".
-    const int STALE_WINDOWS = 2;
-    int64_t now_utc = (int64_t)time(NULL);
-    int slot_s = ft8_op_mode_slot_ms() / 1000;
-    if (slot_s <= 0) slot_s = 15;
-
-    for (int row = 0; row < 2; row++) {
-        bool row_even        = (row == 0);
-        lv_obj_t **cells     = row_even ? s_mini_cells_e : s_mini_cells_o;
-        uint8_t   *prev      = row_even ? s_mini_prev_e  : s_mini_prev_o;
-        uint64_t   occ       = row_even ? occ_e : occ_o;
-        bool mine_here    = !parity_known || (row_even == our_even);
-        bool partner_here = parity_known && (row_even != our_even) && partner_slot >= 0;
-
-        int64_t last_rx = ft8_last_rx_utc_for_parity(row_even);
-        bool row_stale  = (last_rx <= 0) ||
-                          ((now_utc - last_rx) > (int64_t)STALE_WINDOWS * slot_s * 2);
-
-        // "No RX while TX'ing" note: only when THIS row is the window we are
-        // actually using (parity locked AND it matches, not the "could be
-        // either" case mine_here also covers) and a QSO or TX is genuinely
-        // running - never at FT8 start or on a dead band, where row_stale is
-        // true for an unrelated reason (Don WB0LQW asked what the grey meant).
-        bool our_tx_window = parity_known && (row_even == our_even);
-        bool qso_or_tx_active = (ft8_qso_get_state() != FT8_QSO_IDLE) ||
-                                (ft8_tx_get_status(NULL, 0, NULL) != FT8_TX_IDLE);
-        bool show_tx_note = row_stale && our_tx_window && qso_or_tx_active &&
-                             n_stations > 0;
-        lv_obj_t *notebox = row_even ? s_mini_note_e : s_mini_note_o;
-        bool     *shown   = row_even ? &s_mini_note_shown_e : &s_mini_note_shown_o;
-        if (notebox && show_tx_note != *shown) {
-            if (show_tx_note) lv_obj_clear_flag(notebox, LV_OBJ_FLAG_HIDDEN);
-            else              lv_obj_add_flag(notebox, LV_OBJ_FLAG_HIDDEN);
-            *shown = show_tx_note;
-        }
-
-        for (int i = 0; i < n_slots; i++) {
-            if (!cells[i]) continue;
-            uint8_t cls;
-            uint32_t col;
-            if (mine_here && i == mine_slot)         { cls = MINI_C_MINE;    col = FT8_TONE_COL_PICK; }
-            else if (partner_here && i == partner_slot) { cls = MINI_C_PARTNER; col = FT8_TONE_COL_PARTNER; }
-            else if (n_stations == 0 || row_stale)   { cls = MINI_C_UNKNOWN; col = FT8_TONE_COL_UNKNOWN; }
-            else if ((occ >> i) & 1ULL)              { cls = MINI_C_BUSY;    col = FT8_TONE_COL_BUSY; }
-            else                                     { cls = MINI_C_FREE;    col = FT8_TONE_COL_FREE; }
-            if (cls == prev[i]) continue;
-            prev[i] = cls;
-            lv_obj_set_style_bg_color(cells[i], lv_color_hex(col), 0);
-        }
-    }
 }
 
 // Sync the parity button's label and fill to the ft8_cq_parity setting. The two locked
@@ -5570,98 +5433,8 @@ void ft8_screen_view_init(lv_obj_t *parent)
     lv_bar_set_range(s_bar_slot, 0, 15000);
     lv_bar_set_value(s_bar_slot, 15000, LV_ANIM_OFF);
 
-    // Mini occupancy strip, directly under the slot countdown (see the
-    // s_mini_strip declaration for why it's here). 52 cells across the full
-    // 288 px pane width works out at 5-6 px each: too fine to touch, which is
-    // fine - it's a picture, and the tone picker below is where you act on it.
-    // Cell edges are computed by proportion (i*W/N) rather than a fixed width,
-    // so the row fills the pane exactly with no ragged right end.
-    {
-        const int n_max = (FT8_TX_TONE_MAX_HZ - FT8_TX_TONE_MIN_HZ) / FT8_TX_TONE_STEP_HZ;
-        s_mini_n_slots = (n_max > MINI_SLOTS_MAX) ? MINI_SLOTS_MAX : n_max;
-
-        s_mini_strip = lv_obj_create(s_left_pane);
-        lv_obj_set_size(s_mini_strip, MINI_STRIP_W, MINI_STRIP_H);
-        lv_obj_set_pos(s_mini_strip, 0, 149);   // 5 px clear of the countdown bar above
-        lv_obj_set_style_bg_color(s_mini_strip, lv_color_hex(0x11141a), 0);
-        lv_obj_set_style_bg_opa(s_mini_strip, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_color(s_mini_strip, lv_color_hex(0x555555), 0);
-        lv_obj_set_style_border_width(s_mini_strip, 1, 0);
-        lv_obj_set_style_radius(s_mini_strip, 2, 0);
-        lv_obj_set_style_pad_all(s_mini_strip, 0, 0);
-        lv_obj_clear_flag(s_mini_strip, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_clear_flag(s_mini_strip, LV_OBJ_FLAG_CLICKABLE);
-
-        // Two rows in the same 26 px: EVEN on top, ODD below, a 2 px seam
-        // between. 16 px of the width goes to the E/O letters on the right so a
-        // glance says which row is which - the colours already match the slot
-        // countdown and the per-row E/O column (steel blue / warm orange).
-        const int lbl_w   = 24;
-        const int cells_w = MINI_STRIP_W - lbl_w;
-        const int row_h   = (MINI_STRIP_H - 2) / 2 - 2;   // 10 px each
-        for (int row = 0; row < 2; row++) {
-            int y = 2 + row * (row_h + 2);
-            lv_obj_t **cells = row ? s_mini_cells_o : s_mini_cells_e;
-            uint8_t   *prev  = row ? s_mini_prev_o  : s_mini_prev_e;
-            for (int i = 0; i < s_mini_n_slots; i++) {
-                int x0 = (i * cells_w) / s_mini_n_slots;
-                int x1 = ((i + 1) * cells_w) / s_mini_n_slots;
-                lv_obj_t *c = lv_obj_create(s_mini_strip);
-                lv_obj_set_size(c, (x1 - x0) - 1, row_h);
-                lv_obj_set_pos(c, x0, y);
-                lv_obj_set_style_bg_color(c, lv_color_hex(FT8_TONE_COL_UNKNOWN), 0);
-                lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-                lv_obj_set_style_border_width(c, 0, 0);
-                lv_obj_set_style_radius(c, 1, 0);
-                lv_obj_set_style_pad_all(c, 0, 0);
-                lv_obj_clear_flag(c, LV_OBJ_FLAG_CLICKABLE);
-                lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
-                cells[i] = c;
-                prev[i]  = MINI_C_UNKNOWN;
-            }
-            // The letter lives in a row-sized box and is CENTRED in it, rather
-            // than positioned by hand: a 20 px font has a ~25 px line box, so a
-            // hand-placed label would hang into the row below (or off the
-            // bottom of the strip). Centring puts the cap height inside the row
-            // and the box clips the rest.
-            lv_obj_t *tagbox = lv_obj_create(s_mini_strip);
-            lv_obj_set_size(tagbox, lbl_w, row_h);
-            lv_obj_set_pos(tagbox, cells_w, y);
-            lv_obj_set_style_bg_opa(tagbox, LV_OPA_TRANSP, 0);
-            lv_obj_set_style_border_width(tagbox, 0, 0);
-            lv_obj_set_style_pad_all(tagbox, 0, 0);
-            lv_obj_clear_flag(tagbox, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_clear_flag(tagbox, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_t *tag = lv_label_create(tagbox);
-            lv_obj_set_style_text_font(tag, &lv_font_montserrat_20, 0);
-            lv_obj_set_style_text_color(tag,
-                lv_color_hex(row ? 0xFFA040 : 0x8AB4F8), 0);   // ODD orange / EVEN blue
-            lv_obj_clear_flag(tag, LV_OBJ_FLAG_CLICKABLE);
-            lv_label_set_text(tag, row ? "O" : "E");
-            lv_obj_center(tag);
-
-            // "No RX while TX'ing" overlay, on top of the cells (created after
-            // them, so it paints last) - hidden until mini_paint() has a reason
-            // to show it. Boxed and centred the same way the E/O tag is, so a
-            // 14 px font sits mid-row instead of hanging off its top edge.
-            lv_obj_t *notebox = lv_obj_create(s_mini_strip);
-            lv_obj_set_size(notebox, cells_w, row_h);
-            lv_obj_set_pos(notebox, 0, y);
-            lv_obj_set_style_bg_opa(notebox, LV_OPA_TRANSP, 0);
-            lv_obj_set_style_border_width(notebox, 0, 0);
-            lv_obj_set_style_pad_all(notebox, 0, 0);
-            lv_obj_clear_flag(notebox, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_clear_flag(notebox, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_add_flag(notebox, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_t *note = lv_label_create(notebox);
-            lv_obj_set_style_text_font(note, &lv_font_montserrat_14, 0);
-            lv_obj_set_style_text_color(note, lv_color_hex(0xcccccc), 0);
-            lv_obj_clear_flag(note, LV_OBJ_FLAG_CLICKABLE);
-            lv_label_set_text(note, "No RX while TX'ing");
-            lv_obj_center(note);
-            if (row) s_mini_note_o = notebox; else s_mini_note_e = notebox;
-        }
-    }
+    // F34: two-cycle waterfall directly under the slot countdown.
+    ft8_wf_create(s_left_pane, 0, 149);   // 5 px clear of the countdown bar above
 
     // TX row below the mini strip: [TXCQ <parity>] [TX <n> Hz].
     // Left cell cycles the CQ slot-parity preference (see update_parity_btns);
