@@ -1882,6 +1882,7 @@
         <a href="#" id="navtex-link" title="NavTex: adds NavTex to the Tab5 mode drawer.">NavTex: <span id="navtex-state">?</span></a>
         <a href="#" id="server-mode-link" title="Stop the Tab5 drawing its screen and running its speaker, and keep serving this page. Measured: it hands back about half of core 0 and a fifth of core 1. A touch on the Tab5 ends it.">Server mode: <span id="server-mode-state">off</span></a>
         <a href="#" id="rxrec-link" title="Record the demodulated receiver audio to a WAV file on the microSD card (12 kHz mono). Press again to stop.">Record RX audio: <span id="rxrec-state">?</span></a>
+        <a href="#" id="voice-link" title="Four SSB voice messages: upload a recording, listen, send it on the air. Needs the microSD card.">Voice messages (SSB)</a>
         <a href="#" id="places-area-link" title="Fetch the parks, summits and other places around a grid square and keep them on the microSD card, so the Places list works for that area without internet.">Store places for a grid</a>
         <a href="#" id="reboot-link" title="Restart the Tab5 now. Receiving stops for about ten seconds. Until now this was only reachable after a firmware update.">Reboot the Tab5</a>
         <a href="#" id="poweroff-link" class="danger" title="Shut the Tab5 down. The radio is put back into receive FIRST, so a transmission in progress cannot be left keyed. It does NOT come back on its own - someone has to press the button, or cut and restore its power.">Power off the Tab5</a>
@@ -17002,6 +17003,94 @@ connectWs();
        drag stayed armed with no finger on the handle. */
     window.addEventListener("pointercancel", endDrag);
     e.preventDefault();
+  });
+})();
+</script>
+<dialog id="voice-dlg" style="background:#161b21;color:#e8e8e8;border:2px solid #4a9fe0;border-radius:12px;padding:1rem;max-width:36rem;width:92vw;">
+  <h3 style="margin:0 0 .6rem;color:#f0b932;">Voice messages (SSB)</h3>
+  <div id="voice-rows"></div>
+  <div style="display:flex;gap:.6rem;margin-top:.8rem;">
+    <button id="voice-stop" class="btn-danger" style="flex:1;min-height:44px;">STOP TX</button>
+    <button id="voice-close" class="btn-neutral" style="flex:1;min-height:44px;">Close</button>
+  </div>
+  <p id="voice-msg" style="margin:.6rem 0 0;color:#ffc864;"></p>
+  <p style="margin:.4rem 0 0;color:#9aa4ae;font-size:.85rem;">Record on your phone or PC, then pick the file. Up to 30 s. The radio must be in USB or LSB.</p>
+</dialog>
+<script>
+/* F17b: the uploaded file is decoded here and sent as 12 kHz mono WAV, so the
+   Tab5 never has to decode a phone's m4a or mp3. */
+(function () {
+  const dlg = document.getElementById("voice-dlg");
+  const rows = document.getElementById("voice-rows");
+  const msg = document.getElementById("voice-msg");
+  let timer = null, player = null;
+  const cmd = async (o) => (await fetch("/api/cmd", { method: "POST",
+      body: JSON.stringify(Object.assign({ action: "voice" }, o)) })).json();
+
+  function paint(j) {
+    if (!j.slots) { msg.textContent = j.error || "refused"; return; }
+    j.slots.forEach((s, i) => {
+      const r = rows.children[i];
+      r.querySelector(".len").textContent = j.sending === i + 1 ? "ON AIR" : s.seconds ? s.seconds + " s" : "empty";
+      const can = s.seconds > 0 && !j.sending;
+      r.querySelector(".play").disabled = !s.seconds;
+      r.querySelector(".send").disabled = !can;
+    });
+    if (j.error) msg.textContent = j.error;
+  }
+  const poll = () => cmd({}).then(paint).catch(() => {});
+
+  async function toWav(file) {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const src = await ac.decodeAudioData(await file.arrayBuffer());
+    ac.close();
+    const secs = Math.min(src.duration, 30);
+    const off = new OfflineAudioContext(1, Math.ceil(secs * 12000), 12000);
+    const node = off.createBufferSource();
+    node.buffer = src; node.connect(off.destination); node.start();
+    const pcm = (await off.startRendering()).getChannelData(0);
+    const d = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+    const tag = (o, t) => [...t].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
+    tag(0, "RIFF"); d.setUint32(4, 36 + pcm.length * 2, true); tag(8, "WAVE"); tag(12, "fmt ");
+    d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+    d.setUint32(24, 12000, true); d.setUint32(28, 24000, true);
+    d.setUint16(32, 2, true); d.setUint16(34, 16, true); tag(36, "data");
+    d.setUint32(40, pcm.length * 2, true);
+    pcm.forEach((v, i) => d.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true));
+    return d.buffer;
+  }
+
+  ["CQ", "Report", "QRZ", "73"].forEach((name, i) => {
+    const r = document.createElement("div");
+    r.style.cssText = "display:flex;gap:.5rem;align-items:center;margin:.35rem 0;";
+    r.innerHTML = '<b style="flex:0 0 5.5rem">' + (i + 1) + " " + name + '</b><span class="len" style="flex:1"></span>' +
+      '<label class="btn-neutral" style="min-height:44px;display:flex;align-items:center;">File<input type="file" accept="audio/*" hidden></label>' +
+      '<button class="play btn-neutral" style="min-height:44px;">Listen</button>' +
+      '<button class="send btn-danger" style="min-height:44px;">SEND</button>';
+    rows.appendChild(r);
+    r.querySelector("input").onchange = async (ev) => {
+      const f = ev.target.files[0]; ev.target.value = "";
+      if (!f) return;
+      msg.textContent = "Uploading...";
+      try {
+        const res = await (await fetch("/api/voice?slot=" + (i + 1), { method: "POST", body: await toWav(f) })).json();
+        msg.textContent = res.ok ? "Stored." : res.error;
+      } catch (e) { msg.textContent = "Could not read that file as audio."; }
+      poll();
+    };
+    r.querySelector(".play").onclick = () => {
+      if (player) player.pause();
+      player = new Audio("/api/voice?slot=" + (i + 1) + "&t=" + Date.now());
+      player.play();
+    };
+    r.querySelector(".send").onclick = () => { msg.textContent = ""; cmd({ send: i + 1 }).then(paint); };
+  });
+  document.getElementById("voice-stop").onclick = () => cmd({ stop: true }).then(paint);
+  document.getElementById("voice-close").onclick = () => dlg.close();
+  /* Closing by any route stops the transmission: no TX without a STOP in view. */
+  dlg.addEventListener("close", () => { clearInterval(timer); cmd({ stop: true }).catch(() => {}); });
+  document.getElementById("voice-link").addEventListener("click", (e) => {
+    e.preventDefault(); msg.textContent = ""; dlg.showModal(); poll(); timer = setInterval(poll, 1000);
   });
 })();
 </script>

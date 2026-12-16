@@ -84,6 +84,7 @@
 #include "adif/wavelog_radio.h"  // F43
 #include "util/net_guard.h"   // net_url_parse - save-time URL sanity only
 #include "tx_subnet.h"        // T206 TX interlock - off-subnet requests may not key
+#include "feat/voice_tx.h"     // F17b
 #include "web_activation.h"
 #include "util/ip_guard.h"    // #307: a static IP must not lock the operator out
 #include "util/sock_probe.h"  // #313: how many LWIP sockets are left
@@ -4977,6 +4978,36 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         httpd_resp_sendstr(req, buf);
         cJSON_Delete(root);
         return ESP_OK;
+    } else if (action && !strcmp(action, "voice")) {
+        /* F17b: {"action":"voice"} reports; "send":1..4 KEYS THE RADIO;
+         * "stop":true stops and is never interlocked. */
+        const cJSON *jsend = cJSON_GetObjectItem(root, "send");
+        char verr[96] = "";
+        bool vok = true;
+        if (cJSON_IsNumber(jsend)) {
+            if (!tx_subnet_cmd_ok(req, root, "voice message TX")) return ESP_OK;
+            vok = voice_tx_send(jsend->valueint - 1, verr, sizeof verr) == ESP_OK;
+        }
+        if (cJSON_IsTrue(cJSON_GetObjectItem(root, "stop"))) voice_tx_stop();
+        cJSON_Delete(root);
+        cJSON *rj = cJSON_CreateObject();
+        cJSON_AddBoolToObject(rj, "ok", vok);
+        if (!vok) cJSON_AddStringToObject(rj, "error", verr[0] ? verr : "not sent");
+        else if (voice_tx_error()[0]) cJSON_AddStringToObject(rj, "error", voice_tx_error());
+        cJSON_AddNumberToObject(rj, "sending", voice_tx_sending() + 1);
+        cJSON *slots = cJSON_AddArrayToObject(rj, "slots");
+        for (int i = 0; i < VOICE_SLOTS; i++) {
+            cJSON *sj = cJSON_CreateObject();
+            cJSON_AddStringToObject(sj, "name", voice_tx_name(i));
+            cJSON_AddNumberToObject(sj, "seconds", voice_tx_seconds(i));
+            cJSON_AddItemToArray(slots, sj);
+        }
+        char *js = cJSON_PrintUnformatted(rj);
+        cJSON_Delete(rj);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, js ? js : "{\"ok\":false}");
+        cJSON_free(js);
+        return ESP_OK;
     } else if (action && (!strcmp(action, "sstv") || !strcmp(action, "wefax") ||
                           !strcmp(action, "navtex"))) {
         /* F09-F11: {"action":"sstv"|"wefax"|"navtex",...} - net/web_pic.c.
@@ -7218,6 +7249,59 @@ static const httpd_uri_t uri_pic = {
 };
 static const httpd_uri_t uri_pic_upload = {
     .uri = "/api/pic_upload", .method = HTTP_POST, .handler = web_pic_upload_handler,
+};
+/* F17b: GET downloads slot ?slot=1..4, POST stores a WAV in it. */
+static int voice_slot_arg(httpd_req_t *req)
+{
+    char q[24], v[4];
+    if (httpd_req_get_url_query_str(req, q, sizeof q) != ESP_OK ||
+        httpd_query_key_value(q, "slot", v, sizeof v) != ESP_OK) return -1;
+    int n = atoi(v) - 1;
+    return (n >= 0 && n < VOICE_SLOTS) ? n : -1;
+}
+
+static esp_err_t voice_get_handler(httpd_req_t *req)
+{
+    const int slot = voice_slot_arg(req);
+    char path[64];
+    voice_tx_path(slot < 0 ? 0 : slot, path, sizeof path);
+    FILE *f = slot < 0 ? NULL : fopen(path, "rb");
+    if (!f) return httpd_resp_send_404(req);
+    char *buf = heap_caps_malloc(4096, MALLOC_CAP_SPIRAM);
+    httpd_resp_set_type(req, "audio/wav");
+    size_t n;
+    esp_err_t e = buf ? ESP_OK : ESP_ERR_NO_MEM;
+    while (e == ESP_OK && (n = fread(buf, 1, 4096, f)) > 0) e = httpd_resp_send_chunk(req, buf, n);
+    fclose(f);
+    free(buf);
+    if (e == ESP_OK) e = httpd_resp_send_chunk(req, NULL, 0);
+    return e;
+}
+
+static esp_err_t voice_post_handler(httpd_req_t *req)
+{
+    const int slot = voice_slot_arg(req);
+    const size_t len = req->content_len;
+    uint8_t *b = slot >= 0 && len >= 44 && len <= VOICE_MAX_BYTES
+                 ? heap_caps_malloc(len, MALLOC_CAP_SPIRAM) : NULL;
+    size_t got = 0;
+    while (b && got < len) {
+        const int n = httpd_req_recv(req, (char *)b + got, len - got);
+        if (n <= 0) break;
+        got += n;
+    }
+    const bool ok = b && got == len && voice_tx_store(slot, b, len);
+    free(b);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, ok ? "{\"ok\":true}"
+                  : "{\"ok\":false,\"error\":\"not stored (is there a microSD card?)\"}");
+}
+
+static const httpd_uri_t uri_voice_get = {
+    .uri = "/api/voice", .method = HTTP_GET, .handler = voice_get_handler,
+};
+static const httpd_uri_t uri_voice_post = {
+    .uri = "/api/voice", .method = HTTP_POST, .handler = voice_post_handler,
 };
 static const httpd_uri_t uri_config_get = {
     .uri = "/api/config", .method = HTTP_GET, .handler = config_get_handler,
@@ -11174,6 +11258,8 @@ esp_err_t webserver_start(void)
     reg(&uri_config_post);
     reg(&uri_pic);
     reg(&uri_pic_upload);
+    reg(&uri_voice_get);
+    reg(&uri_voice_post);
     reg(&uri_term_get);
     reg(&uri_term_post);
     reg(&uri_weblog);

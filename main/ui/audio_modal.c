@@ -16,6 +16,7 @@
 #include "audio/rx_audio.h"
 #include "cat/cat.h"
 #include "feat/rx_rec.h"
+#include "ui/voice_view.h"
 #include "storage/settings.h"
 #include "esp_log.h"
 #include <stdio.h>
@@ -63,6 +64,7 @@ static const char *TAG = "audio_modal";
 #define AM_PANEL_W    (AM_W + 2 * AM_PAD)
 /* Three across, two across - both spanning the same AM_W as the sliders. */
 #define AM_BTN3_W     ((AM_W - 2 * AM_BTN_GAP) / 3)
+#define AM_BTN4_W     ((AM_W - 3 * AM_BTN_GAP) / 4)
 #define AM_BTN2_W     ((AM_W - AM_BTN_GAP) / 2)
 
 /* The display is 720 tall. A panel that does not fit is a bug the compiler
@@ -254,6 +256,8 @@ static void modal_close(void)
 }
 
 static void close_cb(lv_event_t *e) { (void)e; modal_close(); }
+
+static void voice_cb(lv_event_t *e) { (void)e; modal_close(); voice_view_show(); }
 
 static void mute_cb(lv_event_t *e)
 {
@@ -476,14 +480,17 @@ static void modal_build(void)
      * the AGC row drift to within 10 px of these two: the two rows were
      * measured from opposite ends of the panel, so neither number knew about
      * the other. Both halves span AM_W between them, like every other row. */
-    s_btn_mute = make_btn(s_panel, "Mute", AM_BTN3_W, AM_BTN_BOT_H,
+    s_btn_mute = make_btn(s_panel, "Mute", AM_BTN4_W, AM_BTN_BOT_H,
                           LV_ALIGN_TOP_LEFT, 0, AM_Y_BOTTOM,
                           mute_cb, &s_lbl_mute);
-    s_btn_rec = make_btn(s_panel, "Record", AM_BTN3_W, AM_BTN_BOT_H,
-                         LV_ALIGN_TOP_LEFT, AM_BTN3_W + AM_BTN_GAP,
+    s_btn_rec = make_btn(s_panel, "Record", AM_BTN4_W, AM_BTN_BOT_H,
+                         LV_ALIGN_TOP_LEFT, AM_BTN4_W + AM_BTN_GAP,
                          AM_Y_BOTTOM, rec_cb, &s_lbl_rec);
-    lv_obj_t *close = make_btn(s_panel, "Close", AM_BTN3_W, AM_BTN_BOT_H,
-                               LV_ALIGN_TOP_LEFT, 2 * (AM_BTN3_W + AM_BTN_GAP),
+    make_btn(s_panel, "Voice TX", AM_BTN4_W, AM_BTN_BOT_H,
+             LV_ALIGN_TOP_LEFT, 2 * (AM_BTN4_W + AM_BTN_GAP),
+             AM_Y_BOTTOM, voice_cb, NULL);
+    lv_obj_t *close = make_btn(s_panel, "Close", AM_BTN4_W, AM_BTN_BOT_H,
+                               LV_ALIGN_TOP_LEFT, 3 * (AM_BTN4_W + AM_BTN_GAP),
                                AM_Y_BOTTOM, close_cb, NULL);
     lv_obj_set_style_bg_color(close, lv_color_hex(0x3a4149), 0);
     lv_obj_set_style_border_color(close, lv_color_hex(0x5a6169), 0);

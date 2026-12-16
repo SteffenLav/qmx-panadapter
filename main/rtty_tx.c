@@ -3,6 +3,7 @@
  * The bit loop is R009's burst loop, which passed on air 2026-11-14 (fldigi
  * copied "THE QUICK BROWN FOX ... DE OZ1LAV" clean; TA slip p99 0.9 ms
  * against a 22 ms bit). rtty_tx_test.c is gone: one keying path, not two. */
+#include "feat/voice_tx.h"
 #include "rtty_tx.h"
 #include "rtty_tx_core.h"
 #include "rtty_rx.h"
@@ -376,6 +377,10 @@ esp_err_t rtty_tx_send(const char *text, bool end, char *err, size_t err_len)
     }
     if (rtty_variant() == RTTY_VAR_NAVTEX) {     /* F09: receive only */
         snprintf(err, err_len, "no transmit in NavTex");
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (voice_tx_sending() >= 0) {      /* F17b: one transmitter, one audio out */
+        snprintf(err, err_len, "a voice message is on the air");
         return ESP_ERR_INVALID_STATE;
     }
     /* F07: every send comes through here - the page, its macros and the web.

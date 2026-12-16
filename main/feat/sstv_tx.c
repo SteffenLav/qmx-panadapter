@@ -1,5 +1,6 @@
 // F11: see sstv_tx.h. The over runs as psk31_tx.c does; every exit after the
 // key-down sends TQ0.
+#include "voice_tx.h"
 #include "sstv_tx.h"
 #include "sstv_enc.h"
 #include "sstv_rx.h"
@@ -255,7 +256,7 @@ esp_err_t sstv_tx_send(const char *name, int mode, char *err, size_t err_len)
     if (!cat_is_ready())            { snprintf(err, err_len, "no radio connected"); return ESP_ERR_INVALID_STATE; }
     uint8_t addr, iface;
     if (!psk31_tx_audio(&addr, &iface)) { snprintf(err, err_len, "no USB audio out on the radio"); return ESP_ERR_INVALID_STATE; }
-    if (rtty_tx_keyed() || cat_poll_held_by_other(CAT_HOLD_TX_BURST)) {
+    if (rtty_tx_keyed() || voice_tx_sending() >= 0 || cat_poll_held_by_other(CAT_HOLD_TX_BURST)) {
         snprintf(err, err_len, "another transmission holds the radio"); return ESP_ERR_INVALID_STATE;
     }
     if (wspr_rx_running())          { snprintf(err, err_len, "WSPR is running"); return ESP_ERR_INVALID_STATE; }

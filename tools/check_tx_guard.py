@@ -87,6 +87,7 @@ WEB_TX_CALLS = [
     (re.compile(r"\brtty_tx_send\s*\("),                          "rtty_tx_send"),
     (re.compile(r"\brtty_tx_macro\s*\("),                         "rtty_tx_macro"),
     (re.compile(r"\bsstv_tx_send\s*\("),                          "sstv_tx_send"),
+    (re.compile(r"\bvoice_tx_send\s*\("),                         "voice_tx_send"),
     (re.compile(r"\bcat_request_cw_send\s*\("),                   "cat_request_cw_send"),
     (re.compile(r"\bcw_screen_view_request_send\s*\("),           "CW send request"),
     (re.compile(r"\bft8_screen_view_request_freetext\s*\("),      "JS8 free-text request"),
