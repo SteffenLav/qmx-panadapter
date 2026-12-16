@@ -147,8 +147,15 @@ def cmd_run(host, capture, hold, only):
         for _, _, stop in STEPS:
             for a in stop:
                 post(host, a)
-        if st.get("screen"):
-            post(host, screen("pan" if st["screen"] == "panadapter" else st["screen"])[0])
+        was = st.get("screen")
+        if was:
+            # "rtty" is one page with variants: ask for the variant that was up.
+            was = (st.get("rtty_var") or was) if was == "rtty" else was
+            post(host, screen("pan" if was == "panadapter" else was)[0])
+        if st.get("freq_hz"):
+            # Some mode pages retune on entry; the run of 12-15 left 60 m behind.
+            time.sleep(3)
+            post(host, {"action": "set_freq", "hz": st["freq_hz"]})
     return 1 if worst < RISK_KB else 0
 
 
