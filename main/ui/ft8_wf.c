@@ -1,6 +1,9 @@
-/* F34: mini waterfall on the FT8 left pane, in place of the E/O occupancy strip.
- * Two cycles high (30 s on FT8, 15 s on FT4), newest row at the top, so it takes
- * the strip's 40 px and nothing below it moves.
+/* F34: waterfall on the FT8 left pane, two cycles high (30 s on FT8, 15 s on
+ * FT4), newest row at the top.
+ *
+ * The rows are kept as levels in a ring, so the TX tone picker and the web page
+ * (GET /api/wf) show the same picture. The web spectrum stream is paused on the
+ * FT8 page to protect the slot timing, so the page cannot make its own rows.
  *
  * No DSP of its own: it samples the spectrum fft_task already publishes about
  * five times a second in FT8 mode, holds the maximum, and emits a row. */
@@ -20,9 +23,9 @@
 #include "ui/ui_theme.h"
 
 #define WF_W      288
-#define WF_H       40
-#define WF_TAB      5          // parity tab at the right edge
-#define WF_CELLS  (WF_W - WF_TAB)
+#define WF_H      FT8_WF_ROWS
+#define WF_CELLS  FT8_WF_COLS
+#define WF_TAB    (WF_W - WF_CELLS)   // parity tab at the right edge
 #define TICK_MS   150
 #define HZ_LO     FT8_TX_TONE_MIN_HZ
 #define HZ_HI     FT8_TX_TONE_MAX_HZ
@@ -37,6 +40,10 @@ static float    *s_hold;        // PSRAM, max-hold per column for the row in pro
 static uint32_t  s_stride_px;
 static int64_t   s_row_start_ms;
 static bool      s_have;
+static uint8_t  *s_ring;        // PSRAM, FT8_WF_ROWS x (flags + FT8_WF_COLS levels)
+static volatile uint32_t s_seq;      // rows ever emitted
+static volatile uint32_t s_first;    // oldest row that belongs to this picture
+#define ROW_BYTES (1 + WF_CELLS)
 static int       s_last_parity = -1;
 
 static int64_t now_ms(void)
@@ -46,12 +53,13 @@ static int64_t now_ms(void)
     return (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
 }
 
-static uint16_t palette(float t)
+uint16_t ft8_wf_colour(uint8_t level)
 {
+    if (level == FT8_WF_LEVEL_TX) return lv_color_to_u16(lv_color_hex(FT8_TONE_COL_UNKNOWN));
+    float t = level / 254.0f;
     static const uint8_t stop[5][3] = {
         { 8, 14, 40 }, { 20, 50, 130 }, { 0, 160, 170 }, { 240, 200, 40 }, { 255, 255, 255 }
     };
-    if (t < 0) t = 0;
     if (t > 0.999f) t = 0.999f;
     float f = t * 4.0f;
     int i = (int)f;
@@ -104,19 +112,43 @@ static void emit_row(int parity)
     const bool edge = parity != s_last_parity && s_last_parity >= 0;
     s_last_parity = parity;
 
-    const uint16_t grey = lv_color_to_u16(lv_color_hex(FT8_TONE_COL_UNKNOWN));
+    uint8_t *row = s_ring + (s_seq % FT8_WF_ROWS) * ROW_BYTES;
+    row[0] = (uint8_t)((parity ? FT8_WF_ODD : 0) | (edge ? FT8_WF_EDGE : 0));
+    const float floor_db = s_have ? row_floor() : 0.0f;
+    for (int x = 0; x < WF_CELLS; x++) {
+        uint8_t level = FT8_WF_LEVEL_TX;
+        if (!tx && s_have) {
+            float t = (s_hold[x] - floor_db - 3.0f) / 22.0f;
+            level = (uint8_t)(t <= 0 ? 0 : t >= 1 ? 254 : t * 254.0f);
+        }
+        row[1 + x] = level;
+    }
+    s_seq++;
+
     const uint16_t line = lv_color_to_u16(lv_color_hex(0x8890a0));
     const uint16_t tab  = lv_color_to_u16(lv_color_hex(parity == 0 ? UI_COLOR_PRIMARY_BORDER : 0xE09040));
-    const float floor_db = s_have ? row_floor() : 0.0f;
-
-    for (int x = 0; x < WF_CELLS; x++) {
-        uint16_t c = grey;
-        if (!tx && s_have) c = palette((s_hold[x] - floor_db - 3.0f) / 22.0f);
-        if (edge && (x & 7) < 3) c = line;      // dashed slot boundary
-        s_px[x] = c;
-    }
+    for (int x = 0; x < WF_CELLS; x++)
+        s_px[x] = (edge && (x & 7) < 3) ? line : ft8_wf_colour(row[1 + x]);
     for (int x = WF_CELLS; x < WF_W; x++) s_px[x] = tab;
     lv_obj_invalidate(s_cv);
+}
+
+uint32_t ft8_wf_seq(void) { return s_seq; }
+
+uint32_t ft8_wf_oldest(void)
+{
+    const uint32_t seq = s_seq, first = s_first;
+    const uint32_t ring = seq > FT8_WF_ROWS ? seq - FT8_WF_ROWS : 0;
+    return first > ring ? first : ring;
+}
+
+bool ft8_wf_row(uint32_t seq, uint8_t *flags, uint8_t *levels)
+{
+    if (!s_ring || seq >= s_seq || seq < ft8_wf_oldest()) return false;
+    const uint8_t *row = s_ring + (seq % FT8_WF_ROWS) * ROW_BYTES;
+    *flags = row[0];
+    memcpy(levels, row + 1, WF_CELLS);
+    return true;
 }
 
 static void place_marker(lv_obj_t *m, int hz)
@@ -141,6 +173,7 @@ static void tick_cb(lv_timer_t *t)
         memset(s_px, 0, (size_t)s_stride_px * WF_H * sizeof(uint16_t));
         clear_hold();
         s_last_parity = -1;
+        s_first = s_seq;
         s_row_start_ms = now;
         lv_obj_invalidate(s_cv);
     }
@@ -181,7 +214,8 @@ void ft8_wf_create(lv_obj_t *parent, int x, int y)
     s_px   = heap_caps_aligned_calloc(64, 1, (size_t)stride * WF_H, MALLOC_CAP_SPIRAM);
     s_spec = heap_caps_malloc(DSP_FFT_SIZE * sizeof(float), MALLOC_CAP_SPIRAM);
     s_hold = heap_caps_malloc(WF_CELLS * sizeof(float), MALLOC_CAP_SPIRAM);
-    if (!s_px || !s_spec || !s_hold) {
+    s_ring = heap_caps_calloc(FT8_WF_ROWS, ROW_BYTES, MALLOC_CAP_SPIRAM);
+    if (!s_px || !s_spec || !s_hold || !s_ring) {
         ESP_LOGE(TAG, "no PSRAM for the FT8 waterfall");
         return;
     }

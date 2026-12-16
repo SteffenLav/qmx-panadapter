@@ -37,6 +37,7 @@
 #include "ui/qmx_term_view.h" // the dev "term_view" action
 #include "ui/gps_status_view.h" // the dev "gps_view" action
 #include "ft8_screen_view.h"  // ft8_screen_view_is_active
+#include "ui/ft8_wf.h"        // GET /api/wf
 #include "cw_screen_view.h"   // cw_screen_view_request_send, cw_screen_view_last_sent
 #include "ui_mode.h"          // ui_mode_get (CW page reports screen:"cw")
 #include "cw_qso.h"           // the CW page's station, for cw_tx and cw_adopt
@@ -7690,6 +7691,42 @@ static const httpd_uri_t uri_upload_status = {
 // n_stations matters: a mask of all-clear with ZERO stations heard means
 // "nothing decoded yet", not "the band is empty". The browser says so rather
 // than painting a reassuring row of green.
+/* GET /api/wf?since=N - the FT8 waterfall rows from row N on. The spectrum
+ * WebSocket stays paused on the FT8 page; this is ~0.7 kB/s. Little-endian:
+ * u32 first row number, u16 row count, u16 columns, then per row one flag byte
+ * and the column levels. The buffer is in PSRAM, not on the httpd stack. */
+static esp_err_t wf_get_handler(httpd_req_t *req)
+{
+    char query[32], val[16];
+    uint32_t since = 0;
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "since", val, sizeof(val)) == ESP_OK)
+        since = strtoul(val, NULL, 10);
+
+    const uint32_t seq = ft8_wf_seq();
+    const uint32_t oldest = ft8_wf_oldest();
+    if (since < oldest || since > seq) since = oldest;
+
+    const size_t row_len = 1 + FT8_WF_COLS;
+    uint8_t *buf = heap_caps_malloc(8 + FT8_WF_ROWS * row_len, MALLOC_CAP_SPIRAM);
+    if (!buf) return httpd_resp_send_500(req);
+    uint16_t n = 0;
+    for (uint32_t i = since; i < seq && n < FT8_WF_ROWS; i++) {
+        uint8_t *row = buf + 8 + n * row_len;
+        if (ft8_wf_row(i, row, row + 1)) n++;
+        else since = i + 1;
+    }
+    const uint16_t cols = FT8_WF_COLS;
+    memcpy(buf, &since, 4);
+    memcpy(buf + 4, &n, 2);
+    memcpy(buf + 6, &cols, 2);
+    httpd_resp_set_type(req, "application/octet-stream");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_send(req, (const char *)buf, 8 + n * row_len);
+    free(buf);
+    return err;
+}
+
 static esp_err_t tone_get_handler(httpd_req_t *req)
 {
     int n_slots = 0, n_stations = 0;
@@ -10502,6 +10539,10 @@ static const httpd_uri_t uri_drawer_map_post = {
     .uri = "/api/drawer_map", .method = HTTP_POST, .handler = drawer_map_post_handler,
 };
 
+static const httpd_uri_t uri_wf_get = {
+    .uri = "/api/wf", .method = HTTP_GET, .handler = wf_get_handler,
+};
+
 static const httpd_uri_t uri_tone_get = {
     .uri = "/api/tone", .method = HTTP_GET, .handler = tone_get_handler,
 };
@@ -11229,6 +11270,7 @@ esp_err_t webserver_start(void)
     reg(&uri_rxaudio_tune);
     reg(&uri_drawer_map_get);
     reg(&uri_drawer_map_post);
+    reg(&uri_wf_get);
     reg(&uri_tone_get);
     reg(&uri_tone_post);
     reg(&uri_memory_get);

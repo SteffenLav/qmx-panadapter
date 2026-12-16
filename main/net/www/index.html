@@ -502,7 +502,7 @@
   }
   #ft8-eo {
     flex: 1 1 20rem; min-width: 0; max-width: 500px;
-    height: 80px; border: 1px solid #333; border-radius: 4px; background: #080e28;
+    height: 144px; border: 1px solid #333; border-radius: 4px; background: #080e28;
   }
   /* Bar BESIDE the number, not under it - the row is short and wide, so
      stacking them wasted the width and shrank both. */
@@ -1444,7 +1444,7 @@
 
   <div id="bandplan-wrap"><canvas id="bandplan" title="Whole-band plan - drag or tap to retune"></canvas></div>
 
-  <div id="ft8-notice"><div id="ft8-topline"><div id="ft8-status"><div id="ft8-tx" class="st-idle">--</div><div id="ft8-countdown" class="ft8-stat" hidden><div class="k">TX in</div><div class="v" id="ft8-countdown-v">--</div></div><div id="ft8-stats"></div><div id="ft8-webr"></div></div></div><div id="ft8-body"><div id="ft8-slotrow"><canvas id="ft8-eo" width="1000" height="80"></canvas><div id="ft8-slot"><div id="slot-sec"><b id="slot-n">--</b><i>sec</i></div><div id="slot-meter"><div id="slot-track"><div id="slot-fill"></div></div></div></div></div><div id="ft8-controls"><div id="ft8-actions"><button id="cq-restart" title="Start a fresh CQ run on the Tab5">Call CQ</button><button id="cq-parity" title="Which 15-second slot your CQ goes out in. ANY uses whichever comes first; EVEN and ODD lock it.">TXCQ ANY</button><select id="ft8-preset" title="Conventional FT8/FT4 calling frequencies - the same list the Tab5 offers"><option value="">Band…</option></select><button id="tone-btn" title="Choose the audio tone you transmit on, against the live occupancy of the band">TX tone</button><button id="ft8opts-btn" title="FT8-specific settings: filters, robot, pileup, Field Day - the same panel the Tab5's own Options button opens">Options<span id="ft8opts-badge" class="badge-count"></span></button></div><div id="ft8-override" style="visibility:hidden;"><span class="ovr-label">Mid-QSO:</span><button id="ovr-resend" title="Send the current message again">Re-send</button><button id="ovr-rr73" title="Jump straight to RR73">RR73</button><button id="ovr-73" title="Jump straight to 73">73</button><button id="ovr-pause" title="Skip the next transmission without ending the exchange - use the listening slot to check the frequency">Pause</button><button id="ovr-skip" title="Give up on this station and go back to answering CQs - auto-answer stays ON, and this station will not be called again until you clear it">Skip</button><button id="ovr-cancel" class="btn-danger" title="Stop transmitting and end this exchange">Cancel</button></div><div id="ft8-recall" hidden title="Stations dropped because they were busy. The Tab5 calls each one again by itself if it signs off, calls CQ or starts working somebody new within 5 minutes. Cancel to stop that."></div></div></div>
+  <div id="ft8-notice"><div id="ft8-topline"><div id="ft8-status"><div id="ft8-tx" class="st-idle">--</div><div id="ft8-countdown" class="ft8-stat" hidden><div class="k">TX in</div><div class="v" id="ft8-countdown-v">--</div></div><div id="ft8-stats"></div><div id="ft8-webr"></div></div></div><div id="ft8-body"><div id="ft8-slotrow"><canvas id="ft8-eo" width="1000" height="144"></canvas><div id="ft8-slot"><div id="slot-sec"><b id="slot-n">--</b><i>sec</i></div><div id="slot-meter"><div id="slot-track"><div id="slot-fill"></div></div></div></div></div><div id="ft8-controls"><div id="ft8-actions"><button id="cq-restart" title="Start a fresh CQ run on the Tab5">Call CQ</button><button id="cq-parity" title="Which 15-second slot your CQ goes out in. ANY uses whichever comes first; EVEN and ODD lock it.">TXCQ ANY</button><select id="ft8-preset" title="Conventional FT8/FT4 calling frequencies - the same list the Tab5 offers"><option value="">Band…</option></select><button id="tone-btn" title="Choose the audio tone you transmit on, against the live occupancy of the band">TX tone</button><button id="ft8opts-btn" title="FT8-specific settings: filters, robot, pileup, Field Day - the same panel the Tab5's own Options button opens">Options<span id="ft8opts-badge" class="badge-count"></span></button></div><div id="ft8-override" style="visibility:hidden;"><span class="ovr-label">Mid-QSO:</span><button id="ovr-resend" title="Send the current message again">Re-send</button><button id="ovr-rr73" title="Jump straight to RR73">RR73</button><button id="ovr-73" title="Jump straight to 73">73</button><button id="ovr-pause" title="Skip the next transmission without ending the exchange - use the listening slot to check the frequency">Pause</button><button id="ovr-skip" title="Give up on this station and go back to answering CQs - auto-answer stays ON, and this station will not be called again until you clear it">Skip</button><button id="ovr-cancel" class="btn-danger" title="Stop transmitting and end this exchange">Cancel</button></div><div id="ft8-recall" hidden title="Stations dropped because they were busy. The Tab5 calls each one again by itself if it signs off, calls CQ or starts working somebody new within 5 minutes. Cancel to stop that."></div></div></div>
     <div id="ft8-decodes" style="width:100%; max-width:1000px; margin:14px auto 0; text-align:left;">
       <div style="display:flex; align-items:baseline; gap:10px; margin-bottom:4px;">
         <strong id="dec-title" style="color:#ffa040">Decode list</strong>
@@ -2240,6 +2240,7 @@
       <div id="tone-read" style="font-size:20px; color:#fff; margin-bottom:2px">-- Hz</div>
       <div id="tone-verdict" style="font-size:13px; margin-bottom:10px">&nbsp;</div>
       <canvas id="tone-strip" width="1000" height="84" style="width:100%; height:84px; cursor:crosshair; border:1px solid #333; border-radius:4px;"></canvas>
+      <canvas id="tone-wf" width="1000" height="144" style="width:100%; height:144px; cursor:crosshair; border:1px solid #333; border-radius:4px;"></canvas>
       <div style="display:flex; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap">
         <button id="tone-down" class="bot-btn" style="cursor:pointer">&minus;50</button>
         <button id="tone-up" class="bot-btn" style="cursor:pointer">+50</button>
@@ -5156,6 +5157,7 @@ function toneSync() {
     else                 { v.style.color = "#ff8080"; v.textContent = "Busy in both windows - pick a green slot."; }
   }
   toneDraw();
+  toneWfDraw();
 }
 
 async function toneOpen() {
@@ -5170,6 +5172,7 @@ async function toneOpen() {
     document.getElementById("tone-hold").checked = toneHold;
     st.textContent = toneState.busy_tx ? "Transmitting - Apply now queues the change for right after this burst" : "";
     toneSync();
+    toneWfDraw();
   } catch (e) {
     st.textContent = "Could not read the tone (" + e.message + ")";
   }
@@ -5273,6 +5276,9 @@ async function toneApply() {
     toneSync();
   };
   cv.addEventListener("click", pick);
+  const wf = document.getElementById("tone-wf");
+  wf.addEventListener("click", pick);
+  wf.addEventListener("mousemove", (ev) => { if (ev.buttons & 1) pick(ev); });
   cv.addEventListener("mousemove", (ev) => { if (ev.buttons & 1) pick(ev); });
   document.getElementById("tone-btn").addEventListener("click", toneOpen);
   document.getElementById("tone-up").addEventListener("click", () => toneNudge(50));
@@ -6333,14 +6339,12 @@ let slotAnchor = null;           /* {posMs, slotMs, at} - the device's clock */
    reached the bench. slotTick owns it and redraws the strip when it changes. */
 let slotEvenNow = null;
 
-/* F34: the two-cycle waterfall that replaced the E/O strip, newest row at the
-   top, as on the Tab5. Rows come from the same WebSocket spectrum frames the
-   panadapter gets. */
-const WF8_ROWS = 60, WF8_LO = 200, WF8_HI = 2800, WF8_BIN = 48000 / 1024;
-const WF8_B0 = Math.floor(WF8_LO / WF8_BIN), WF8_N = Math.ceil(WF8_HI / WF8_BIN) - WF8_B0;
+/* F34: the two-cycle waterfall, newest row at the top. The rows are the Tab5's
+   own (GET /api/wf) because the spectrum stream is paused on the FT8 page. */
+const WF8_ROWS = 72, WF8_LO = 200, WF8_HI = 2800, WF8_N = 283;
 const wf8Hist = document.createElement("canvas");
 wf8Hist.width = WF8_N; wf8Hist.height = WF8_ROWS;
-let wf8Hold = null, wf8RowAt = 0, wf8Tabs = [];
+let wf8Next = 0, wf8Tabs = [], wf8Busy = false;
 
 function wf8Colour(t) {
   const s = [[8,14,40],[20,50,130],[0,160,170],[240,200,40],[255,255,255]];
@@ -6349,32 +6353,63 @@ function wf8Colour(t) {
   return [0,1,2].map(k => s[i][k] + f * (s[i+1][k] - s[i][k]));
 }
 
-function wf8Feed(payload) {
-  if (!document.getElementById("ft8-eo") || !slotAnchor) return;
-  /* The QMX puts the dial at +12 kHz; a line-in source has no IF offset. */
-  const base = (lastView && lastView.ifOff === 0) ? 0 : Math.round(12000 / WF8_BIN);
-  if (!wf8Hold) wf8Hold = new Uint8Array(WF8_N);
-  for (let i = 0; i < WF8_N; i++)
-    wf8Hold[i] = Math.max(wf8Hold[i], payload[base + WF8_B0 + i]);
-  const rowMs = 2 * slotAnchor.slotMs / WF8_ROWS, now = performance.now();
-  if (now - wf8RowAt < rowMs) return;
-  const h = wf8Hist.getContext("2d");
-  if (now - wf8RowAt > 2000 + rowMs) { h.clearRect(0, 0, WF8_N, WF8_ROWS); wf8Tabs = []; }
-  wf8RowAt = now;
-  h.drawImage(wf8Hist, 0, 1);
-  const tx = document.getElementById("ft8-slotrow").classList.contains("tx");
-  const floor = Array.from(wf8Hold).sort((a, b) => a - b)[Math.floor(WF8_N * 0.3)];
-  /* Payload byte to dB: 255 steps over the wire range. */
-  const img = h.createImageData(WF8_N, 1);
-  for (let i = 0; i < WF8_N; i++) {
-    const c = tx ? [58,63,70] : wf8Colour(((wf8Hold[i] - floor) * WF8_DB_PER_STEP - 3) / 22);
-    img.data.set([c[0], c[1], c[2], 255], i * 4);
+async function wf8Poll() {
+  const shown = (id) => { const e = document.getElementById(id); return !!e && e.offsetParent !== null; };
+  const tone = document.getElementById("tone-modal").style.display !== "none";
+  if (wf8Busy || document.hidden || !(tone || shown("ft8-eo"))) return;
+  wf8Busy = true;
+  try {
+    const b = await (await fetch("/api/wf?since=" + wf8Next, { cache: "no-store" })).arrayBuffer();
+    const v = new DataView(b);
+    const first = v.getUint32(0, true), n = v.getUint16(4, true), cols = v.getUint16(6, true);
+    const h = wf8Hist.getContext("2d");
+    if (first !== wf8Next) { h.clearRect(0, 0, WF8_N, WF8_ROWS); wf8Tabs = []; }
+    wf8Next = first + n;
+    if (n && cols === WF8_N) {
+      const u = new Uint8Array(b);
+      for (let r = 0; r < n; r++) {
+        const at = 8 + r * (1 + cols), flags = u[at];
+        h.drawImage(wf8Hist, 0, 1);
+        const img = h.createImageData(WF8_N, 1);
+        for (let i = 0; i < WF8_N; i++) {
+          const l = u[at + 1 + i];
+          let c = l === 255 ? [58,63,70] : wf8Colour(l / 254);
+          if ((flags & 2) && (i & 7) < 3) c = [136,144,160];
+          img.data.set([c[0], c[1], c[2], 255], i * 4);
+        }
+        h.putImageData(img, 0, 0);
+        wf8Tabs.unshift((flags & 1) === 0);
+        if (wf8Tabs.length > WF8_ROWS) wf8Tabs.pop();
+      }
+      eoDraw();
+      if (tone) toneWfDraw();
+    }
+  } catch (e) {
+    /* Transient - keep the last picture. */
+  } finally {
+    wf8Busy = false;
   }
-  h.putImageData(img, 0, 0);
-  wf8Tabs.unshift(slotEvenNow === true);
-  if (wf8Tabs.length > WF8_ROWS) wf8Tabs.pop();
-  wf8Hold = null;
-  eoDraw();
+}
+setInterval(wf8Poll, 500);
+
+/* The same rows under the tone picker's strip, on the strip's own Hz axis. */
+function toneWfDraw() {
+  const cv = document.getElementById("tone-wf");
+  if (!cv) return;
+  const ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height, cells = W - 34;
+  ctx.fillStyle = "#080e28"; ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(wf8Hist, 0, 0, WF8_N, WF8_ROWS, 0, 0, cells, H);
+  wf8Tabs.forEach((even, i) => {
+    ctx.fillStyle = even ? TONE_EO_EVEN : TONE_EO_ODD;
+    ctx.fillRect(W - 26, i * H / WF8_ROWS, 12, H / WF8_ROWS + 0.5);
+  });
+  const mark = (hz, col) => {
+    if (!hz || hz < WF8_LO || hz > WF8_HI) return;
+    ctx.fillStyle = col;
+    ctx.fillRect((hz - WF8_LO) * cells / (WF8_HI - WF8_LO) - 1, 0, 2, H);
+  };
+  if (toneState) { mark(toneState.partner_hz, TONE_COL_PARTNER); mark(toneSel, TONE_COL_PICK); }
 }
 
 function eoDraw() {
@@ -6388,9 +6423,7 @@ function eoDraw() {
   const W = cv.width, H = cv.height, TAB = 6, cells = W - TAB;
   ctx.fillStyle = "#080e28"; ctx.fillRect(0, 0, W, H);
   ctx.imageSmoothingEnabled = true;
-  /* Source columns cover WF8_B0 bins upward; crop to 200..2800 Hz exactly. */
-  const sx = WF8_LO / WF8_BIN - WF8_B0, sw = (WF8_HI - WF8_LO) / WF8_BIN;
-  ctx.drawImage(wf8Hist, sx, 0, sw, WF8_ROWS, 0, 0, cells, H);
+  ctx.drawImage(wf8Hist, 0, 0, WF8_N, WF8_ROWS, 0, 0, cells, H);
   wf8Tabs.forEach((even, i) => {
     ctx.fillStyle = even ? TONE_EO_EVEN : TONE_EO_ODD;
     ctx.fillRect(cells, i * H / WF8_ROWS, TAB, H / WF8_ROWS + 0.5);
@@ -12940,7 +12973,6 @@ const FLOOR_TRACKING = false;
 
 const WS_DB_MIN = -150, WS_DB_MAX = -30;
 const WS_COUNTS_PER_DB = 255 / (WS_DB_MAX - WS_DB_MIN);
-const WF8_DB_PER_STEP = 1 / WS_COUNTS_PER_DB;
 const dbToByte = (db) => (db - WS_DB_MIN) * WS_COUNTS_PER_DB;
 
 /* Flat-mode range/bias, in those same byte units. Must match the Tab5's own
@@ -16707,7 +16739,6 @@ function connectWs() {
     /* Spectrum gets the device's first EMA stage; the waterfall keeps its own,
        built from the RAW frame, exactly as render.c does it. */
     (specFlatten?drawSpectrumFlat:drawSpectrumRaw)(applyDeviceEma(payload));
-    if (d === 1) wf8Feed(payload);
     /* ⛔ AFTER THE DRAW. See panDebugFrame() - logging it before the draw was
        half of what made the old numbers unreadable. */
     panDebugFrame((tSpan > 0) ? tLo : u32(6), (tSpan > 0) ? tSpan : spanF);

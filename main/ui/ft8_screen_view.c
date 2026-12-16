@@ -234,10 +234,8 @@ static lv_obj_t *s_btn_freq     = NULL;  // "Preset: XX.XXX MHz" button (visual 
 static lv_obj_t *s_btn_freq_hit = NULL;  // screen-level click target, see ft8_screen_view_init
 static lv_obj_t *s_lbl_hop_line = NULL;  // 2nd line in s_btn_freq while band hopping
 static void preset_button_paint(uint32_t hz);   /* the one writer of s_btn_freq */
-static lv_obj_t *s_lbl_count    = NULL;
 static lv_obj_t *s_lbl_counts   = NULL;  // "Last cycle: n  In list: n" - always shown in FT8/FT4
 static int       s_list_count   = 0;     // rows the filters keep, set by rebuild_list()
-static lv_obj_t *s_bar_slot     = NULL;  // tiny countdown bar beside s_lbl_count
 
 static lv_obj_t *s_btn_cq       = NULL;  // "Call CQ" - short tap TX, long-press edits presets
 static lv_obj_t *s_cq_lbl       = NULL;  // label inside s_btn_cq (shows the active CQ message)
@@ -303,7 +301,6 @@ static ft8_call_t *table_snapshot(void)
 
 static lv_timer_t *s_t_refresh  = NULL;
 static lv_timer_t *s_t_clock    = NULL;
-static lv_timer_t *s_t_slotbar  = NULL;  // fast tick for smooth countdown bar
 static char         s_my_call[16] = {0};  /* operator callsign uppercased; refreshed by 1 Hz clock timer */
 /* The station we are working, held at the top of the list while the exchange runs
    (Don WB0LQW). Refreshed ONCE per rebuild_list(), immediately before the sort -
@@ -1582,43 +1579,6 @@ static void t_refresh_cb(lv_timer_t *t)
     rebuild_list();
 }
 
-// Smoothly drive the slot countdown bar. Runs fast (~50 ms) and uses
-// sub-second time so the bar glides to 0 instead of snapping per second.
-// Period is read each tick from ft8_op_mode_slot_ms() (15000 FT8 / 7500 FT4)
-// so this never drifts out of sync with the slot engine's actual period -
-// the bar's range (lv_bar_set_range) is kept in step alongside it below.
-// Also owns the bar colour: red while a TX burst is ACTIVE, otherwise the
-// EVEN/ODD slot colour, computed on the ACTIVE protocol's grid (7.5 s FT4 /
-// 15 s FT8) so it matches the slot engine and TX parity.
-static void t_slotbar_cb(lv_timer_t *t)
-{
-    (void)t;
-    if (!s_bar_slot) return;
-    if (!s_container || lv_obj_has_flag(s_container, LV_OBJ_FLAG_HIDDEN)) return;
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    int period_ms = ft8_op_mode_slot_ms();
-    lv_bar_set_range(s_bar_slot, 0, period_ms);
-    int64_t now_ms = (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
-    int slot_ms = (int)(now_ms % period_ms);
-    int remain_ms = period_ms - slot_ms;
-    if (remain_ms < 0) remain_ms = 0;
-    lv_bar_set_value(s_bar_slot, remain_ms, LV_ANIM_OFF);
-
-    lv_color_t col;
-    if (ft8_tx_get_status(NULL, 0, NULL) == FT8_TX_ACTIVE) {
-        col = lv_palette_main(LV_PALETTE_RED);
-    } else {
-        // Slot parity (EVEN/ODD) on the ACTIVE protocol's grid (7.5 s FT4 /
-        // 15 s FT8) - must match the slot engine and TX parity (ft8_tx also
-        // uses ft8_op_mode_slot_ms), or the colour flips every OTHER FT4 slot
-        // (the "E E O O" bug the countdown showed).
-        bool is_even = ((now_ms / period_ms) % 2) == 0;
-        col = is_even ? lv_color_hex(UI_COLOR_PRIMARY_BORDER) : lv_color_hex(0xE09040);
-    }
-    lv_obj_set_style_bg_color(s_bar_slot, col, LV_PART_INDICATOR);
-}
-
 static void start_cq_run(bool interactive);          // defined below
 static volatile bool s_web_cq_pending;               // set from the HTTP task
 
@@ -2628,32 +2588,6 @@ static void t_clock_cb(lv_timer_t *t)
                               last, s_list_count);
     }
 
-    if (s_lbl_count) {
-        // FT4's 7.5 s period isn't a whole number of seconds, so derive the
-        // countdown from the millisecond remainder (same math as the fast bar
-        // in t_slotbar_cb) rather than naively truncating period_ms/1000 -
-        // that would lose the half-second and drift the displayed number off
-        // the true grid over time. Rounded up to the nearest second for
-        // display. Parity is on the active protocol's grid (see t_slotbar_cb).
-        struct timeval tv_now;
-        gettimeofday(&tv_now, NULL);
-        int period_ms = ft8_op_mode_slot_ms();
-        int64_t now_ms = (int64_t)tv_now.tv_sec * 1000 + tv_now.tv_usec / 1000;
-        int remain_ms = period_ms - (int)(now_ms % period_ms);
-        int remain = (remain_ms + 999) / 1000;
-        if (remain < 0) remain = 0;          // clamp: bounds the snprintf width below
-        if (remain > 15) remain = 15;
-        bool is_even = ((now_ms / period_ms) % 2) == 0;
-        char b[16];
-        snprintf(b, sizeof(b), "%s  %d s", is_even ? "EVEN" : "ODD", remain);
-        lv_label_set_text(s_lbl_count, b);
-        // Steel blue for EVEN, warm orange for ODD - neither conflicts with the
-        // TX-armed amber (0xFFA040) or any other colour already in this view.
-        lv_color_t slot_color = is_even ? lv_color_hex(UI_COLOR_PRIMARY_BORDER) : lv_color_hex(0xE09040);
-        lv_obj_set_style_text_color(s_lbl_count, slot_color, 0);
-        // The bar's value AND colour are owned by t_slotbar_cb (fast tick) so
-        // it glides smoothly and can show TX-red without this 1 Hz tick fighting it.
-    }
     /* #302: the SAME grouped form as the top bar and the preset list.
        This used to print "14.074 MHz", where the dot is a decimal point
        and so is correct in either convention - which meant it did not
@@ -5415,26 +5349,10 @@ void ft8_screen_view_init(lv_obj_t *parent)
 
     // UTC clock removed — it's in the center bottom bar already
 
-    s_lbl_count = lv_label_create(s_left_pane);
-    lv_label_set_text(s_lbl_count, "Slot: -- s");
-    lv_obj_set_style_text_color(s_lbl_count, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
-    lv_obj_set_style_text_font(s_lbl_count, &lv_font_montserrat_24, 0);
-    lv_obj_set_pos(s_lbl_count, 0, 120);  // #2: 50% less space under Preset label
-
-    // Tiny countdown bar to the right of "EVEN/ODD  N s", counting down
-    // from full (start of slot) to empty (end of slot). Range is in ms so the
-    // fast t_slotbar_cb tick can glide it smoothly; colour set in t_clock_cb.
-    s_bar_slot = lv_bar_create(s_left_pane);
-    lv_obj_set_size(s_bar_slot, 140, 8);
-    lv_obj_set_pos(s_bar_slot, 140, 131);
-    lv_obj_set_style_radius(s_bar_slot, 2, 0);
-    lv_obj_set_style_bg_color(s_bar_slot, lv_color_hex(0x303044), 0);
-    lv_obj_set_style_border_width(s_bar_slot, 0, 0);
-    lv_bar_set_range(s_bar_slot, 0, 15000);
-    lv_bar_set_value(s_bar_slot, 15000, LV_ANIM_OFF);
-
-    // F34: two-cycle waterfall directly under the slot countdown.
-    ft8_wf_create(s_left_pane, 0, 149);   // 5 px clear of the countdown bar above
+    /* F34: two-cycle waterfall, from under the Preset button to the TX row.
+     * It replaced the EVEN/ODD countdown; the tab at its right edge carries
+     * the slot colour. */
+    ft8_wf_create(s_left_pane, 0, 120);
 
     // TX row below the mini strip: [TXCQ <parity>] [TX <n> Hz].
     // Left cell cycles the CQ slot-parity preference (see update_parity_btns);
@@ -5799,7 +5717,6 @@ void ft8_screen_view_init(lv_obj_t *parent)
 
     s_t_refresh = lv_timer_create(t_refresh_cb, 500, NULL);
     s_t_clock   = lv_timer_create(t_clock_cb,  1000, NULL);
-    s_t_slotbar = lv_timer_create(t_slotbar_cb,  50, NULL);
 
     // Both panes are full-height and were created after the bottom separator,
     // so they painted over it - lift it above every sibling now that they all

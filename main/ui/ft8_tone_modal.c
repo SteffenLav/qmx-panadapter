@@ -21,6 +21,8 @@
 // real regression risk for zero added reach over tapping a cell.
 
 #include "ft8_tone_modal.h"
+#include "ft8_wf.h"
+#include "esp_heap_caps.h"
 #include "ui_theme.h"
 #include "ui.h"
 #include "ft8_qso.h"
@@ -81,6 +83,17 @@ static lv_obj_t *s_cancel_btn = NULL;
 static lv_obj_t *s_marker     = NULL;   // amber pointer above the picked cell
 static lv_obj_t *s_hold_cb    = NULL;   // "TX Hold" - WSJT-X's Hold Tx Freq
 static lv_obj_t *s_hold_note  = NULL;   // spells out what the checkbox will do
+
+/* The FT8 pane's waterfall rows, drawn under the strip on the same Hz axis. */
+#define TWF_ROW_PX   2
+#define TWF_H        (FT8_WF_ROWS * TWF_ROW_PX)
+#define TWF_TICK_MS  200
+static lv_obj_t *s_wf = NULL, *s_wf_mine = NULL, *s_wf_partner = NULL;
+static uint16_t *s_wf_px = NULL;          // PSRAM
+static uint32_t  s_wf_stride = 0;         // pixels
+static int       s_wf_w = 0;
+static uint32_t  s_wf_drawn = UINT32_MAX; // row count painted
+static lv_timer_t *s_wf_tick = NULL;
 
 static int  s_sel_hz   = FT8_TX_CQ_DEFAULT_FREQ_HZ;  // the value being edited
 static bool s_sel_hold = false;   // hold state being edited (committed by Apply)
@@ -301,12 +314,58 @@ static void refresh_view(void)
     }
 }
 
+static void wf_marker(lv_obj_t *m, int hz)
+{
+    if (!m) return;
+    if (hz < FT8_TX_TONE_MIN_HZ) { lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_remove_flag(m, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_x(m, (hz - FT8_TX_TONE_MIN_HZ) * s_wf_w /
+                    (FT8_TX_TONE_MAX_HZ - FT8_TX_TONE_MIN_HZ));
+}
+
+static void wf_paint(void)
+{
+    if (!s_wf || !s_wf_px) return;
+    const uint32_t seq = ft8_wf_seq();
+    int partner = 0;
+    if (!ft8_qso_get_priority_freq(&partner)) partner = 0;
+    wf_marker(s_wf_mine, s_sel_hz);
+    wf_marker(s_wf_partner, partner);
+    if (seq == s_wf_drawn) return;
+    s_wf_drawn = seq;
+
+    static uint8_t levels[FT8_WF_COLS];
+    for (int r = 0; r < FT8_WF_ROWS; r++) {
+        uint16_t *line = s_wf_px + (size_t)r * TWF_ROW_PX * s_wf_stride;
+        uint8_t flags = 0;
+        if (seq <= (uint32_t)r || !ft8_wf_row(seq - 1 - r, &flags, levels)) {
+            memset(line, 0, (size_t)s_wf_stride * TWF_ROW_PX * sizeof(uint16_t));
+            continue;
+        }
+        for (int x = 0; x < s_wf_w; x++)
+            line[x] = ft8_wf_colour(levels[x * FT8_WF_COLS / s_wf_w]);
+        for (int k = 1; k < TWF_ROW_PX; k++)
+            memcpy(line + k * s_wf_stride, line, (size_t)s_wf_w * sizeof(uint16_t));
+        if (flags & FT8_WF_EDGE)
+            for (int x = 0; x < s_wf_w; x++)
+                if ((x & 7) < 3) line[x] = lv_color_to_u16(lv_color_hex(0x8890a0));
+    }
+    lv_obj_invalidate(s_wf);
+}
+
+static void wf_tick_cb(lv_timer_t *t)
+{
+    (void)t;
+    if (s_modal && !lv_obj_has_flag(s_modal, LV_OBJ_FLAG_HIDDEN)) wf_paint();
+}
+
 static void set_sel(int hz)
 {
     if (hz < FT8_TX_TONE_MIN_HZ) hz = FT8_TX_TONE_MIN_HZ;
     if (hz > FT8_TX_TONE_MAX_HZ) hz = FT8_TX_TONE_MAX_HZ;
     s_sel_hz = hz;
     refresh_view();
+    wf_paint();
 }
 
 // Map the live touch point to a slot and select it. One handler on the
@@ -478,7 +537,7 @@ static void modal_build(void)
     lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
 
     s_panel = lv_obj_create(s_modal);
-    lv_obj_set_size(s_panel, 1140, 660);   // = strip_w + 2*pad; see the geometry note above
+    lv_obj_set_size(s_panel, 1140, 700);   // = strip_w + 2*pad; see the geometry note above
     lv_obj_align(s_panel, LV_ALIGN_CENTER, 0, 0);
     lv_obj_set_style_bg_color(s_panel, lv_color_hex(0x1c2128), 0);
     lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
@@ -602,11 +661,38 @@ static void modal_build(void)
     lv_obj_add_event_cb(s_marker, strip_touch_cb, LV_EVENT_RELEASED,   NULL);
     lv_obj_add_event_cb(s_marker, strip_touch_cb, LV_EVENT_PRESS_LOST, NULL);
 
-    add_axis_label(s_panel, 200,  strip_w, 130);
-    add_axis_label(s_panel, 1000, strip_w, 130);
-    add_axis_label(s_panel, 1500, strip_w, 130);
-    add_axis_label(s_panel, 2000, strip_w, 130);
-    add_axis_label(s_panel, 2800, strip_w, 130);
+    // ---- waterfall under the strip, same x -> Hz; tap or drag it to pick ----
+    s_wf_w = strip_w;
+    const uint32_t stride = lv_draw_buf_width_to_stride(strip_w, LV_COLOR_FORMAT_RGB565);
+    s_wf_stride = stride / sizeof(uint16_t);
+    s_wf_px = heap_caps_aligned_calloc(64, 1, (size_t)stride * TWF_H, MALLOC_CAP_SPIRAM);
+    if (s_wf_px) {
+        s_wf = lv_canvas_create(s_panel);
+        lv_canvas_set_buffer(s_wf, s_wf_px, strip_w, TWF_H, LV_COLOR_FORMAT_RGB565);
+        lv_obj_set_pos(s_wf, 0, 130);
+        lv_obj_add_flag(s_wf, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(s_wf, UI_FLAG_NOT_HOT);
+        lv_obj_add_event_cb(s_wf, strip_touch_cb, LV_EVENT_PRESSED,    NULL);
+        lv_obj_add_event_cb(s_wf, strip_touch_cb, LV_EVENT_PRESSING,   NULL);
+        lv_obj_add_event_cb(s_wf, strip_touch_cb, LV_EVENT_RELEASED,   NULL);
+        lv_obj_add_event_cb(s_wf, strip_touch_cb, LV_EVENT_PRESS_LOST, NULL);
+        for (int i = 0; i < 2; i++) {
+            lv_obj_t *m = lv_obj_create(s_wf);
+            lv_obj_remove_style_all(m);
+            lv_obj_set_size(m, 2, TWF_H);
+            lv_obj_set_style_bg_color(m, lv_color_hex(i ? COL_PICK : COL_PARTNER), 0);
+            lv_obj_set_style_bg_opa(m, LV_OPA_80, 0);
+            lv_obj_remove_flag(m, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN);
+            if (i) s_wf_mine = m; else s_wf_partner = m;
+        }
+    }
+
+    add_axis_label(s_panel, 200,  strip_w, 278);
+    add_axis_label(s_panel, 1000, strip_w, 278);
+    add_axis_label(s_panel, 1500, strip_w, 278);
+    add_axis_label(s_panel, 2000, strip_w, 278);
+    add_axis_label(s_panel, 2800, strip_w, 278);
 
     // Cyan MUST be in here. An earlier version listed only green/red/amber and
     // the operator immediately asked whether the cyan bar was their own tone -
@@ -617,12 +703,12 @@ static void modal_build(void)
                               "touch and drag to pick");
     lv_obj_set_style_text_color(legend, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
     lv_obj_set_style_text_font(legend, &lv_font_montserrat_20, 0);
-    lv_obj_align(legend, LV_ALIGN_TOP_LEFT, 0, 158);
+    lv_obj_align(legend, LV_ALIGN_TOP_LEFT, 0, 306);
 
     // ---- nudge / readout row ----
     // Row geometry derives from the strip width so it stays centred if the slot
     // count or cell width ever changes.
-    const int row_y     = 226;   // legend + 30: see the note on BELOW_LEGEND_DY
+    const int row_y     = 340;
     const int nudge_w   = 140;
     const int readout_w = 400;
     const int readout_x = (strip_w - readout_w) / 2;
@@ -632,10 +718,10 @@ static void modal_build(void)
     // at arm's length they read as unrelated controls.
     const int nudge_lx = (readout_x - nudge_w) / 2;
     const int nudge_rx = readout_x + readout_w + nudge_lx;
-    make_btn(s_panel, nudge_w, 80, LV_ALIGN_TOP_LEFT, nudge_lx, row_y, UI_COLOR_PRIMARY,
+    make_btn(s_panel, nudge_w, 72, LV_ALIGN_TOP_LEFT, nudge_lx, row_y, UI_COLOR_PRIMARY,
              "-50", &lv_font_montserrat_32, step_cb,
              (void *)(intptr_t)(-FT8_TX_TONE_STEP_HZ));
-    make_btn(s_panel, nudge_w, 80, LV_ALIGN_TOP_LEFT, nudge_rx, row_y,
+    make_btn(s_panel, nudge_w, 72, LV_ALIGN_TOP_LEFT, nudge_rx, row_y,
              UI_COLOR_PRIMARY, "+50", &lv_font_montserrat_32, step_cb,
              (void *)(intptr_t)FT8_TX_TONE_STEP_HZ);
 
@@ -643,7 +729,7 @@ static void modal_build(void)
     // header). Its border still carries the busy/clear verdict for the current
     // pick, which is the most useful single signal in here.
     s_readout = lv_obj_create(s_panel);
-    lv_obj_set_size(s_readout, readout_w, 80);
+    lv_obj_set_size(s_readout, readout_w, 72);
     lv_obj_align(s_readout, LV_ALIGN_TOP_LEFT, readout_x, row_y);
     lv_obj_set_style_bg_color(s_readout, lv_color_hex(0x263040), 0);
     lv_obj_set_style_bg_opa(s_readout, LV_OPA_COVER, 0);
@@ -658,7 +744,7 @@ static void modal_build(void)
     lv_obj_set_style_text_font(s_readout_lbl, &lv_font_montserrat_48, 0);
     lv_obj_center(s_readout_lbl);
 
-    make_btn(s_panel, readout_w, 64, LV_ALIGN_TOP_LEFT, readout_x, 322,
+    make_btn(s_panel, readout_w, 64, LV_ALIGN_TOP_LEFT, readout_x, 422,
              UI_COLOR_PRIMARY, "Find clear slot", &lv_font_montserrat_28,
              find_clear_cb, NULL);
 
@@ -687,7 +773,7 @@ static void modal_build(void)
         lv_checkbox_set_text(s_hold_cb, "");
         lv_obj_add_style(s_hold_cb, &st_ind, LV_PART_INDICATOR);
         lv_obj_add_style(s_hold_cb, &st_ind_chk, LV_PART_INDICATOR | LV_STATE_CHECKED);
-        lv_obj_align(s_hold_cb, LV_ALIGN_TOP_LEFT, 0, 330);
+        lv_obj_align(s_hold_cb, LV_ALIGN_TOP_LEFT, 0, 430);
         lv_obj_add_event_cb(s_hold_cb, hold_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
         lv_obj_t *hl = lv_label_create(s_panel);
@@ -702,7 +788,7 @@ static void modal_build(void)
         lv_obj_set_width(s_hold_note, readout_x - 16);
         lv_obj_set_style_text_color(s_hold_note, lv_color_hex(UI_COLOR_TEXT_MUTED), 0);
         lv_obj_set_style_text_font(s_hold_note, &lv_font_montserrat_20, 0);
-        lv_obj_align(s_hold_note, LV_ALIGN_TOP_LEFT, 0, 374);
+        lv_obj_align(s_hold_note, LV_ALIGN_TOP_LEFT, 0, 470);
     }
 
     // ---- free slots, in words ----
@@ -713,7 +799,7 @@ static void modal_build(void)
     lv_obj_set_style_text_color(s_freelist, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
     lv_obj_set_style_text_font(s_freelist, &lv_font_montserrat_20, 0);
     lv_obj_set_style_text_align(s_freelist, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(s_freelist, LV_ALIGN_TOP_LEFT, 0, 430);
+    lv_obj_align(s_freelist, LV_ALIGN_TOP_LEFT, 0, 520);
 
     s_hint = lv_label_create(s_panel);
     lv_label_set_text(s_hint, "");
@@ -722,7 +808,7 @@ static void modal_build(void)
     lv_obj_set_style_text_font(s_hint, &lv_font_montserrat_28, 0);
     lv_obj_set_style_text_color(s_hint, lv_color_hex(UI_COLOR_TEXT_MUTED), 0);
     lv_obj_set_style_text_align(s_hint, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(s_hint, LV_ALIGN_TOP_LEFT, 0, 482);
+    lv_obj_align(s_hint, LV_ALIGN_TOP_LEFT, 0, 546);
 
     s_cancel_btn = lv_btn_create(s_panel);
     lv_obj_set_size(s_cancel_btn, 200, 72);
@@ -785,6 +871,9 @@ void ft8_tone_modal_show(void)
     hint_set("", UI_COLOR_TEXT_MUTED);
     s_hint_hold_until = lv_tick_get();
     refresh_view();
+    s_wf_drawn = UINT32_MAX;
+    wf_paint();
+    if (!s_wf_tick) s_wf_tick = lv_timer_create(wf_tick_cb, TWF_TICK_MS, NULL);
     if (!s_tick) s_tick = lv_timer_create(tone_tick_cb, TONE_TICK_MS, NULL);
     ui_kbd_set_buttons(s_apply_btn, s_cancel_btn);   // see modal_build()
     lv_obj_clear_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
