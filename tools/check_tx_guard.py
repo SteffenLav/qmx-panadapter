@@ -151,18 +151,11 @@ RAW_SENDERS = re.compile(r"\bcat_send_raw_cmd\s*\(")
 # The guarded doors runtime input has to pass, and where each lives.
 #
 #   CAT port (T64)      - text from the web API or a future PC pass-through.
-#   terminal port (T65) - keystrokes forwarded to the radio's OWN menus, where
-#                         the sweeps, SSB Calibration, Test ADC I/Q, PA mod.
-#                         test and the beacon all key the transmitter, and `t`
-#                         on the Diagnostics screen does it at full PA voltage
-#                         with no SWR protection. Entering Diagnostics does
-#                         NOT key - see main/qmx_term_tx_rows.c.
 #
-# Each door must consult its classifier. The CAT door also calls the band
-# guard; the terminal door REFUSES instead, because a sweep emits across a
-# whole filter passband - there is no single frequency to hand the guard, and
-# most of what it emits is outside every allocation by design. See
-# main/qmx_term_tx_rows.h.
+# The radio-menu terminal is NOT a door any more. The operator had its refusal
+# of transmitting menu rows removed 2026-12-16: the radio's own tools (SSB
+# Calibration, the sweeps) run at the operator's decision, as on its own front
+# panel. /api/term keeps the subnet interlock in webserver.c.
 DOORS = [
     {
         "name": "cat_send_external_cmd",
@@ -177,28 +170,6 @@ DOORS = [
         "sinks": re.compile(r"\bcat_send_raw_cmd\s*\("),
         "sink_dirs": ("main/net/",),
         "sink_what": "a raw CAT send",
-    },
-    {
-        "name": "qmx_term_key_checked",
-        "file": "main/qmx_term.c",
-        # The door asks two helpers next door in the same file; they are what
-        # hold the screen lock. The real classifier has to be in the file.
-        "classifier": ["enter_would_transmit",
-                       "qmx_term_key_transmits_on_diagnostics"],
-        "classifier_in_file": "qmx_term_row_transmits",
-        "needs_band_guard": False,
-        # The terminal door refuses every row it knows transmits, so it has no
-        # keying to interlock. The interlock sits on /api/term in webserver.c
-        # instead, where the request and its socket are - and it is needed
-        # there because this door matches rows by LABEL from the manual, so a
-        # reworded row is unguarded and several of those rows key at full PA
-        # voltage with no SWR protection.
-        "needs_subnet_interlock": False,
-        # The unchecked wrapper is GONE, so the rule is absolute: this name
-        # must not appear in any .c but the door's own file.
-        "sinks": re.compile(r"\bqmx_term_key\s*\("),
-        "sink_dirs": ("main/",),
-        "sink_what": "a terminal keystroke that skips the transmit check",
     },
 ]
 
