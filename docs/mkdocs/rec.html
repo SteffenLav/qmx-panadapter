@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Record a voice message</title>
+<style>
+  /* The recorder for the QMX Panadapter web page. It lives here, on HTTPS,
+     because a browser gives the microphone to secure pages only and the Tab5
+     serves plain HTTP. The recording goes back to the Tab5 page that opened
+     this window; it is never sent to this server. */
+  body { background:#161b21; color:#e8e8e8; font:16px system-ui,sans-serif; margin:0; padding:1rem; }
+  h1 { font-size:1.2rem; color:#f0b932; margin:0 0 .8rem; }
+  button, select { font:inherit; border-radius:8px; border:1px solid #4a9fe0; background:#222a33; color:#e8e8e8; min-height:44px; }
+  button { padding:0 1rem; cursor:pointer; }
+  button:disabled { opacity:.4; cursor:default; }
+  select { width:100%; margin-bottom:.8rem; }
+  .row { display:flex; gap:.5rem; margin:.8rem 0; }
+  .row button { flex:1; }
+  #rec.on { background:#962020; border-color:#ff6060; }
+  #use { background:#2e7d32; border-color:#66bb6a; }
+  meter { width:100%; height:1.4rem; }
+  #msg { color:#ffc864; min-height:3em; }
+</style>
+</head>
+<body>
+<h1 id="title">Record a voice message</h1>
+<select id="dev" aria-label="Microphone" hidden></select>
+<meter id="level" min="0" max="1" value="0"></meter>
+<div id="time">0 s of 30 s</div>
+<div class="row">
+  <button id="rec">Record</button>
+  <button id="play" disabled>Listen</button>
+  <button id="use" disabled>Use</button>
+</div>
+<p id="msg"></p>
+<script>
+(function () {
+  "use strict";
+  const MAX_S = 30;
+  const $ = (id) => document.getElementById(id);
+  const q = new URLSearchParams(location.search);
+
+  /* The recording is only ever handed to a page on the local network: a public
+     web page must not be able to open this window and collect a recording. */
+  function localOrigin(s) {
+    try {
+      const u = new URL(s);
+      const h = u.hostname;
+      const ok = h === "localhost" || h.endsWith(".local") || h.indexOf(".") < 0 ||
+        /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)[\d.]+$/.test(h);
+      return ok ? u.origin : null;
+    } catch (e) { return null; }
+  }
+  const to = window.opener ? localOrigin(q.get("to")) : null;
+  const name = (q.get("name") || "").slice(0, 20);
+  if (name) $("title").textContent = "Record: " + name;
+
+  let stream = null, rec = null, blob = null, timer = null, ac = null, raf = 0;
+  const say = (t) => { $("msg").textContent = t; };
+  if (!to) say("Open this window with the Record button on your Tab5 page.");
+
+  async function openMic() {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    const id = $("dev").value;
+    stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      deviceId: id ? { exact: id } : undefined, noiseSuppression: false, echoCancellation: false } });
+    const mics = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+    if (mics.length > 1 && !$("dev").options.length) {
+      mics.forEach((d, i) => $("dev").add(new Option(d.label || "Microphone " + (i + 1), d.deviceId)));
+      $("dev").value = stream.getAudioTracks()[0].getSettings().deviceId || "";
+      $("dev").hidden = false;
+    }
+    if (ac) ac.close();
+    cancelAnimationFrame(raf);
+    ac = new AudioContext();
+    const an = ac.createAnalyser();
+    ac.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    (function meter() {
+      an.getFloatTimeDomainData(buf);
+      $("level").value = buf.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      raf = requestAnimationFrame(meter);
+    })();
+  }
+
+  function stop() {
+    clearInterval(timer);
+    if (rec && rec.state === "recording") rec.stop();
+  }
+
+  async function start() {
+    try { if (!stream) await openMic(); }
+    catch (e) { say("No microphone: " + (e.message || e.name)); return; }
+    const parts = [];
+    rec = new MediaRecorder(stream);
+    rec.ondataavailable = (e) => parts.push(e.data);
+    rec.onstop = () => {
+      blob = new Blob(parts, { type: rec.mimeType });
+      $("rec").textContent = "Record again"; $("rec").classList.remove("on");
+      $("play").disabled = false; $("use").disabled = false;
+    };
+    rec.start();
+    blob = null; say("");
+    $("rec").textContent = "Stop"; $("rec").classList.add("on");
+    $("play").disabled = true; $("use").disabled = true;
+    const t0 = Date.now();
+    timer = setInterval(() => {
+      const s = (Date.now() - t0) / 1000;
+      $("time").textContent = Math.floor(Math.min(s, MAX_S)) + " s of " + MAX_S + " s";
+      if (s >= MAX_S) stop();
+    }, 200);
+  }
+
+  $("rec").onclick = () => (rec && rec.state === "recording") ? stop() : start();
+  $("dev").onchange = () => openMic().catch((e) => say("No microphone: " + e.message));
+  $("play").onclick = () => new Audio(URL.createObjectURL(blob)).play();
+  $("use").onclick = async () => {
+    if (!to) {                          // no Tab5 page to hand it to: keep the file
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = "voice-message.webm"; a.click();
+      return;
+    }
+    say("Sending to the Tab5...");
+    const audio = await blob.arrayBuffer();
+    window.opener.postMessage({ type: "qmx-rec", audio: audio }, to);
+  };
+  window.addEventListener("message", (e) => {
+    if (e.origin === to && e.data && e.data.type === "qmx-rec-result") say(e.data.text);
+  });
+  if (!navigator.mediaDevices) say("This browser gives no microphone here.");
+})();
+</script>
+</body>
+</html>

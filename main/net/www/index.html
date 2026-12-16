@@ -1882,7 +1882,7 @@
         <a href="#" id="navtex-link" title="NavTex: adds NavTex to the Tab5 mode drawer.">NavTex: <span id="navtex-state">?</span></a>
         <a href="#" id="server-mode-link" title="Stop the Tab5 drawing its screen and running its speaker, and keep serving this page. Measured: it hands back about half of core 0 and a fifth of core 1. A touch on the Tab5 ends it.">Server mode: <span id="server-mode-state">off</span></a>
         <a href="#" id="rxrec-link" title="Record the demodulated receiver audio to a WAV file on the microSD card (12 kHz mono). Press again to stop.">Record RX audio: <span id="rxrec-state">?</span></a>
-        <a href="#" id="voice-link" title="Four SSB voice messages: upload a recording, listen, send it on the air. Needs the microSD card.">Voice messages (SSB)</a>
+        <a href="#" id="voice-link" title="Four SSB voice messages: record or upload, listen, send it on the air. Needs the microSD card.">Voice messages (SSB)</a>
         <a href="#" id="places-area-link" title="Fetch the parks, summits and other places around a grid square and keep them on the microSD card, so the Places list works for that area without internet.">Store places for a grid</a>
         <a href="#" id="reboot-link" title="Restart the Tab5 now. Receiving stops for about ten seconds. Until now this was only reachable after a firmware update.">Reboot the Tab5</a>
         <a href="#" id="poweroff-link" class="danger" title="Shut the Tab5 down. The radio is put back into receive FIRST, so a transmission in progress cannot be left keyed. It does NOT come back on its own - someone has to press the button, or cut and restore its power.">Power off the Tab5</a>
@@ -17057,7 +17057,7 @@ connectWs();
     <button id="voice-close" class="btn-neutral" style="flex:1;min-height:44px;">Close</button>
   </div>
   <p id="voice-msg" style="margin:.6rem 0 0;color:#ffc864;"></p>
-  <p style="margin:.4rem 0 0;color:#9aa4ae;font-size:.85rem;">Record on your phone or PC, then pick the file. Up to 30 s. The radio must be in USB or LSB.</p>
+  <p style="margin:.4rem 0 0;color:#9aa4ae;font-size:.85rem;">Record with this PC or phone, or pick a file. Up to 30 s. The radio must be in USB or LSB.</p>
 </dialog>
 <script>
 /* F17b: the uploaded file is decoded here and sent as 12 kHz mono WAV, so the
@@ -17103,24 +17103,52 @@ connectWs();
     return d.buffer;
   }
 
+  async function store(i, blob) {
+    msg.textContent = "Uploading...";
+    let text;
+    try {
+      const res = await (await fetch("/api/voice?slot=" + (i + 1), { method: "POST", body: await toWav(blob) })).json();
+      text = res.ok ? "Stored." : res.error;
+    } catch (e) { text = "Could not read that as audio."; }
+    msg.textContent = text;
+    poll();
+    return text;
+  }
+
+  /* Record: a browser gives the microphone to HTTPS pages only, and the Tab5
+     serves plain HTTP. So the recorder is a small window on tab5.lav.dk, which
+     hands the audio back here. localStorage.voiceRecUrl overrides it (testing). */
+  const recUrl = () => localStorage.getItem("voiceRecUrl") || "https://tab5.lav.dk/rec.html";
+  let recWin = null, recSlot = 0;
+  function record(i, name) {
+    recSlot = i;
+    recWin = window.open(recUrl() + "?to=" + encodeURIComponent(location.origin) +
+                         "&name=" + encodeURIComponent(name), "qmxrec", "width=420,height=420");
+    msg.textContent = recWin ? "Record in the small window (it needs internet)."
+                             : "The browser blocked the recorder window.";
+  }
+  window.addEventListener("message", async (e) => {
+    if (!recWin || e.source !== recWin || e.origin !== new URL(recUrl()).origin) return;
+    if (!e.data || e.data.type !== "qmx-rec") return;
+    const text = await store(recSlot, new Blob([e.data.audio]));
+    if (text === "Stored.") recWin.close();
+    else recWin.postMessage({ type: "qmx-rec-result", text: text }, e.origin);
+  });
+
   ["CQ", "Report", "QRZ", "73"].forEach((name, i) => {
     const r = document.createElement("div");
     r.style.cssText = "display:flex;gap:.5rem;align-items:center;margin:.35rem 0;";
     r.innerHTML = '<b style="flex:0 0 5.5rem">' + (i + 1) + " " + name + '</b><span class="len" style="flex:1"></span>' +
+      '<button class="rec btn-neutral" style="min-height:44px;">Record</button>' +
       '<label class="btn-neutral" style="min-height:44px;display:flex;align-items:center;">File<input type="file" accept="audio/*" hidden></label>' +
       '<button class="play btn-neutral" style="min-height:44px;">Listen</button>' +
       '<button class="send btn-danger" style="min-height:44px;">SEND</button>';
     rows.appendChild(r);
-    r.querySelector("input").onchange = async (ev) => {
+    r.querySelector("input").onchange = (ev) => {
       const f = ev.target.files[0]; ev.target.value = "";
-      if (!f) return;
-      msg.textContent = "Uploading...";
-      try {
-        const res = await (await fetch("/api/voice?slot=" + (i + 1), { method: "POST", body: await toWav(f) })).json();
-        msg.textContent = res.ok ? "Stored." : res.error;
-      } catch (e) { msg.textContent = "Could not read that file as audio."; }
-      poll();
+      if (f) store(i, f);
     };
+    r.querySelector(".rec").onclick = () => record(i, name);
     r.querySelector(".play").onclick = () => {
       if (player) player.pause();
       player = new Audio("/api/voice?slot=" + (i + 1) + "&t=" + Date.now());
