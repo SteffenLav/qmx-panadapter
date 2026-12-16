@@ -65,6 +65,19 @@ static int64_t           s_last_activity_us;
  * goes out, then log what came back, to separate "the radio sent nothing" from
  * "we got bytes and drew nothing". */
 static int64_t           s_runkey_us;
+/* The session applies the operator's CAT pause, and takes back only what it set.
+ * bench1 2026-12-16: SSB Calibration "O" did nothing with FA;/MD;/FW; polling
+ * (twice) and ran with this pause on (twice). A cat_poll_hold() bit was tried
+ * first and failed three times; why the two differ is unknown, so keep to the
+ * path that is proven. */
+static bool              s_paused_by_us;
+
+static void release_pause(void)
+{
+    if (!s_paused_by_us) return;
+    s_paused_by_us = false;
+    cat_user_pause_set(false);
+}
 static uint32_t          s_runkey_rx;
 static volatile int64_t  s_last_rx_us;
 static TaskHandle_t      s_idle_task;
@@ -520,6 +533,13 @@ static void close_locked(void)
     cat_request_iq_reassert();
     ui_flat_mode_reset();
 
+    /* The cached dial and mode are stale while paused. Resume (which also runs
+     * the IQ handshake, ~1 s) and let fresh replies arrive before comparing. */
+    if (s_paused_by_us) {
+        release_pause();
+        vTaskDelay(pdMS_TO_TICKS(2000));
+    }
+
     /* Put the dial back where it was (#261, Randy N4OPI). The radio comes out of
      * its own menus on 160 m regardless of where it started, which on a remote
      * station is the difference between carrying on and having to find your way
@@ -566,6 +586,7 @@ static void on_cdc_event(const cdc_acm_host_dev_event_data_t *ev, void *arg)
     if (!ev || ev->type != CDC_ACM_HOST_DEVICE_DISCONNECTED) return;
     ESP_LOGW(TAG, "the radio disconnected with a terminal session open");
     s_open = false;
+    release_pause();
     if (s_dev) { cdc_acm_host_close(s_dev); s_dev = NULL; }
 }
 
@@ -605,9 +626,8 @@ bool qmx_term_open(void)
     }
     ansi_term_reset(s_scr);
 
-    /* Snapshot the dial BEFORE the session touches anything. CAT keeps polling
-     * interface 0 throughout a terminal session (measured - see the header), so
-     * these are live values, not stale ones. */
+    /* Snapshot the dial BEFORE the session touches anything: the poll is paused
+     * only once the port is open, so these are live values. */
     s_pre_freq_hz = cat_get_frequency();
     {
         const char *m = cat_get_mode_str();
@@ -668,6 +688,10 @@ bool qmx_term_open(void)
     cdc_acm_host_set_control_line_state(s_dev, true, true);
 
     s_open = true;
+    if (!cat_user_pause_active()) {
+        s_paused_by_us = true;
+        cat_user_pause_set(true);
+    }
     s_last_activity_us = esp_timer_get_time();
     s_drawn = false;
     s_rx_bytes = s_rx_chunks = s_rx_dropped = s_rx_dropped_bytes = 0;
