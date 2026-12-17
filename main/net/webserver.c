@@ -1,5 +1,7 @@
 #include "feat/rx_rec.h"
+#ifdef QMX_CW_DEEP
 #include "feat/cw_deep.h"
+#endif
 #include "feat/places.h"
 #include "adif_log.h"     // ADIF_BENCH_FILL
 #if ADIF_BENCH_FILL
@@ -5081,6 +5083,7 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, body);
         return ESP_OK;
+#ifdef QMX_CW_DEEP
     } else if (action && strcmp(action, "cw_deep_selftest") == 0) {
         /* F05: load the embedded DeepCW model, run it on 4 s of silence, report
          * the run time and the internal heap cost. Never keys the radio, touches no
@@ -5107,6 +5110,7 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         httpd_resp_sendstr(req, buf);
         cJSON_Delete(root);
         return ESP_OK;
+#endif
     } else if (action && strcmp(action, "cw_enable") == 0) {
         /* The CW page's master switch. Same shape as wspr_enable above and
          * logged for the same measured reason - a route that writes NVS and
@@ -7324,6 +7328,53 @@ static esp_err_t voice_post_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, ok ? "{\"ok\":true}"
                   : "{\"ok\":false,\"error\":\"not stored (is there a microSD card?)\"}");
 }
+
+#ifdef QMX_CW_DEEP
+/* F05 test feed: POST /api/cw_deep_feed?op=start|stop, or op=feed with a raw body of
+ * int16 little-endian samples at 3200 Hz (tone at 800 Hz). Reply: {"ok","text","run_ms"},
+ * the text the decoder committed during this call. A feed of N s of audio blocks for
+ * about 3 s per second of audio (measured run time of one model run). Keys nothing. */
+static esp_err_t cw_deep_feed_handler(httpd_req_t *req)
+{
+    char q[48] = "", op[12] = "";
+    if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK) httpd_query_key_value(q, "op", op, sizeof op);
+    bool ok = false;
+    char text[200] = "";
+    if (!strcmp(op, "start")) {
+        ok = cw_deep_start();
+    } else if (!strcmp(op, "stop")) {
+        cw_deep_stop(); ok = true;
+    } else if (!strcmp(op, "feed") && cw_deep_running()) {
+        const size_t len = req->content_len & ~(size_t)1;
+        int16_t *b = len >= 2 && len <= 128 * 1024 ? heap_caps_malloc(len, MALLOC_CAP_SPIRAM) : NULL;
+        float *f = b ? heap_caps_malloc((len / 2) * sizeof(float), MALLOC_CAP_SPIRAM) : NULL;
+        size_t got = 0;
+        while (f && got < len) {
+            const int n = httpd_req_recv(req, (char *)b + got, len - got);
+            if (n <= 0) break;
+            got += n;
+        }
+        if (f && got == len) {
+            for (size_t i = 0; i < len / 2; i++) f[i] = b[i] / 32768.0f;
+            cw_deep_feed(f, len / 2);
+            cw_deep_take(text, sizeof text);
+            ok = true;
+        }
+        free(b); free(f);
+    }
+    for (char *c = text; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 32) *c = '?';
+    char body[300];
+    snprintf(body, sizeof body, "{\"ok\":%s,\"text\":\"%s\",\"run_ms\":%d}",
+             ok ? "true" : "false", text, cw_deep_last_run_ms());
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, body);
+}
+
+static const httpd_uri_t uri_cw_deep_feed = {
+    .uri = "/api/cw_deep_feed", .method = HTTP_POST, .handler = cw_deep_feed_handler,
+};
+
+#endif
 
 static const httpd_uri_t uri_voice_get = {
     .uri = "/api/voice", .method = HTTP_GET, .handler = voice_get_handler,
@@ -11331,6 +11382,9 @@ esp_err_t webserver_start(void)
     reg(&uri_pic_upload);
     reg(&uri_voice_get);
     reg(&uri_voice_post);
+#ifdef QMX_CW_DEEP
+    reg(&uri_cw_deep_feed);
+#endif
     reg(&uri_term_get);
     reg(&uri_term_post);
     reg(&uri_weblog);
