@@ -396,4 +396,3 @@ CONFIG_MQTT_USE_CORE_1=y
 # Costs one 512 B PSRAM allocation per mount and per open file, and saves the
 # same 512 B of INTERNAL DMA memory being taken and released per sector.
 CONFIG_FATFS_USE_DYN_BUFFERS=y
-CONFIG_ESPDL_COMPILE_STRIP=y

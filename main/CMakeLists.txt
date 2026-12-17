@@ -1,24 +1,4 @@
-# F05 DeepCW decoder: OFF until the model runs on esp-dl (2026-12-17). With it ON the
-# image carries esp-dl (+14 KB internal .bss: two attention tile buffers and the dual-core
-# worker stacks) and cw_deep_fe (+6 KB), which took internal free RAM at boot from 42-46 KB
-# to 14 KB, ran it to 0 after about 75 min and made FT8 lose decodes (T246). The model also
-# fails on the device (Conv group=64 unsupported). Turn on with -DQMX_CW_DEEP=ON.
-# cw_deep.lf moves the esp-dl attention tile buffers (8.4 KB) and the front-end tables (6 KB)
-# from internal .bss to PSRAM. The worker task stacks stay internal (a PSRAM task stack is
-# unsafe while flash is written).
-option(QMX_CW_DEEP "Build the F05 DeepCW decoder (esp-dl)" OFF)
-if(QMX_CW_DEEP)
-    set(CW_DEEP_SRCS "feat/cw_deep.cpp" "feat/cw_deep_fe.c" "feat/cw_deep_ctc.c" "feat/cw_deep_iq.c")
-    set(CW_DEEP_EMBED "../tools/models/cw_int8.espdl")
-    set(CW_DEEP_LF "cw_deep.lf")
-else()
-    set(CW_DEEP_SRCS "")
-    set(CW_DEEP_EMBED "")
-    set(CW_DEEP_LF "")
-endif()
-
 idf_component_register(
-    LDFRAGMENTS ${CW_DEEP_LF}
     SRCS
         "main.c"
         "cw_decode.c"
@@ -29,7 +9,6 @@ idf_component_register(
         "feat/sunline.c"
         "feat/rx_rec.c"
         "feat/voice_tx.c"
-        ${CW_DEEP_SRCS}
         "ui/voice_view.c"
         "feat/psk31.c"
         "feat/psk31_mode.c"
@@ -334,9 +313,6 @@ idf_component_register(
         esp_app_format
         fatfs
     EMBED_FILES
-        # F05 DeepCW model, int8 (393 KB), only with QMX_CW_DEEP. Embedded, not on the SD
-        # card: many units have no card.
-        ${CW_DEEP_EMBED}
         "net/www/forge.min.js.gz"
         # T18 web noise reduction: RNNoise v0.1.1 as WASM, run by the browser.
         # Built by tools/build_rnnoise_wasm.sh and committed. 141 KB.
@@ -545,15 +521,3 @@ add_custom_command(
 # ⚠ The wrap MUST be on the final link, not on this component alone - the linker
 # only rewrites calls it resolves at link time.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
-
-# F05: esp-dl runs the DeepCW model. Compile-time operator stripping keeps esp-dl at
-# about 270 KB instead of 1.8 MB; the strip needs the model at build time, and the
-# model itself is embedded too (EMBED_FILES above). The strip declaration stays even
-# with QMX_CW_DEEP off: CONFIG_ESPDL_COMPILE_STRIP refuses a build with none. Nothing
-# calls esp-dl then, so the linker drops its objects.
-idf_component_get_property(espdl_dir espressif__esp-dl COMPONENT_DIR)
-include(${espdl_dir}/cmake/strip.cmake)
-esp_dl_strip_add(${CMAKE_CURRENT_SOURCE_DIR}/../tools/models/cw_int8.espdl)
-if(QMX_CW_DEEP)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE QMX_CW_DEEP=1)
-endif()

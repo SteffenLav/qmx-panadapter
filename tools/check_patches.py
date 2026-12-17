@@ -177,24 +177,6 @@ PATCHES = [
      "closing a CDC interface while a URB is in flight abort()s the device, i.e. "
      "a reboot on a busy port"),
 
-    ("apply_esp_dl_split_num_outputs.ps1", "repo",
-     "managed_components/espressif__esp-dl/dl/module/include/dl_module_split.hpp",
-     "QMX_ESPDL_SPLIT_COUNT",
-     "esp-dl reads ONNX Split num_outputs as a chunk size: the CW model's GLU "
-     "split makes 2-channel chunks and the depthwise Conv refuses to run"),
-
-    ("apply_esp_dl_conv_scratch_psram.ps1", "repo",
-     "managed_components/espressif__esp-dl/dl/base/kernel/dl_conv_loop_common.hpp",
-     "QMX_ESPDL_SCRATCH_PSRAM",
-     "esp-dl conv scratch took internal RAM first; internal RAM is at 10-19 KB "
-     "free, so a model run starved other tasks"),
-
-    ("apply_esp_dl_softmax_c.ps1", "repo",
-     "managed_components/espressif__esp-dl/dl/base/dl_base_attention_softmax.hpp",
-     "QMX_ESPDL_SOFTMAX_C",
-     "esp-dl's PIE softmax row kernel returns 0 on ESP32-P4 v1.3: the "
-     "Attention output of the CW model is all zero"),
-
     ("apply_cdc_acm_in_error_rearm.ps1", "repo",
      "managed_components/espressif__usb_host_cdc_acm/cdc_acm_host.c",
      "QMX_CDC_IN_ERROR_REARM",
