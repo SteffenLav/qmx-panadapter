@@ -9,6 +9,9 @@ idf_component_register(
         "feat/sunline.c"
         "feat/rx_rec.c"
         "feat/voice_tx.c"
+        "feat/cw_deep.cpp"
+        "feat/cw_deep_fe.c"
+        "feat/cw_deep_ctc.c"
         "ui/voice_view.c"
         "feat/psk31.c"
         "feat/psk31_mode.c"
@@ -514,3 +517,10 @@ add_custom_command(
 # ⚠ The wrap MUST be on the final link, not on this component alone - the linker
 # only rewrites calls it resolves at link time.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
+
+# F05: esp-dl runs the DeepCW model. Compile-time operator stripping keeps esp-dl at
+# about 270 KB instead of 1.8 MB (the app slot has about 570 KB free); the strip needs the
+# model at build time, but the model itself is read from the SD card, not linked in.
+idf_component_get_property(espdl_dir espressif__esp-dl COMPONENT_DIR)
+include(${espdl_dir}/cmake/strip.cmake)
+esp_dl_strip_add(${CMAKE_CURRENT_SOURCE_DIR}/../tools/models/cw_int8.espdl)

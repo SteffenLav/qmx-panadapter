@@ -14,6 +14,9 @@ dependencies:
 
   espressif/esp-dsp: "^1.6.0"
 
+  # F05 DeepCW model runtime. Pinned: the operator strip API is from the 3.x line.
+  espressif/esp-dl: "==3.3.17"
+
   # ⛔ NO MP3 DECODER HERE ANY MORE, AND THAT IS THE POINT.
   # chmorgan/esp-libhelix-mp3 was removed 2026-11-18. The Component Registry
   # labels it Apache-2.0, but the label covers the WRAPPER: its submodule

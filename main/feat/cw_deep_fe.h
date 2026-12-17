@@ -16,4 +16,10 @@ static inline size_t cwd_frames(size_t n) { return 1 + n / CWD_HOP; }
 
 /* out needs cwd_frames(n) * CWD_BINS floats; scratch is 2 * (n + CWD_FFT) floats are NOT needed
  * (the padding is read on the fly). Returns frames, or 0 when n < CWD_FFT. */
+#ifdef __cplusplus
+extern "C" {
+#endif
 size_t cwd_spectrogram(const float *audio, size_t n, float *out);
+#ifdef __cplusplus
+}
+#endif

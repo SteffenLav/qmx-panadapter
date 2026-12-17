@@ -24,6 +24,9 @@ typedef struct {
     bool  transcript;              /* any text returned so far */
 } cwds_t;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 /* chars: the 42 symbols of the model, index = class. */
 bool   cwds_init(cwds_t *s, float *sums, float *weights);
 void   cwds_reset(cwds_t *s);
@@ -33,3 +36,6 @@ long   cwds_window_start(const cwds_t *s, long end_sample);
 void   cwds_add_window(cwds_t *s, long start_frame, const float *logits, int n_frames, bool final);
 /* Appends newly committed text to out (NUL terminated); returns the number of chars added. */
 size_t cwds_take(cwds_t *s, bool final, char *out, size_t cap);
+#ifdef __cplusplus
+}
+#endif

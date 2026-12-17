@@ -1,4 +1,5 @@
 #include "feat/rx_rec.h"
+#include "feat/cw_deep.h"
 #include "feat/places.h"
 #include "adif_log.h"     // ADIF_BENCH_FILL
 #if ADIF_BENCH_FILL
@@ -5079,6 +5080,32 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         snprintf(body, sizeof(body), "{\"ok\":true,\"on\":%s}", psk31_mode_enabled() ? "true" : "false");
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, body);
+        return ESP_OK;
+    } else if (action && strcmp(action, "cw_deep_selftest") == 0) {
+        /* F05: load the DeepCW model from the SD card, run it on 4 s of silence, report
+         * the run time and the internal heap cost. Never keys the radio, touches no
+         * settings. {"action":"cw_deep_selftest"} */
+        const size_t int0 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+        const size_t ps0 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+        bool ok = cw_deep_start("/sdcard/qmx-panadapter/cw_int8.espdl");
+        int ms = -1;
+        size_t int1 = int0, ps1 = ps0;
+        if (ok) {
+            static float zeros[3200];
+            for (int i = 0; i < 4; i++) cw_deep_feed(zeros, 3200);
+            ms = cw_deep_last_run_ms();
+            int1 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+            ps1 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+            cw_deep_stop();
+        }
+        ESP_LOGI(TAG, "cw_deep selftest: ok %d, run %d ms, internal -%u B, psram -%u B",
+                 ok, ms, (unsigned)(int0 - int1), (unsigned)(ps0 - ps1));
+        char buf[160];
+        snprintf(buf, sizeof(buf), "{\"ok\":%s,\"run_ms\":%d,\"internal_used\":%u,\"psram_used\":%u}",
+                 ok ? "true" : "false", ms, (unsigned)(int0 - int1), (unsigned)(ps0 - ps1));
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, buf);
+        cJSON_Delete(root);
         return ESP_OK;
     } else if (action && strcmp(action, "cw_enable") == 0) {
         /* The CW page's master switch. Same shape as wspr_enable above and
