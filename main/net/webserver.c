@@ -5082,12 +5082,12 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         httpd_resp_sendstr(req, body);
         return ESP_OK;
     } else if (action && strcmp(action, "cw_deep_selftest") == 0) {
-        /* F05: load the DeepCW model from the SD card, run it on 4 s of silence, report
+        /* F05: load the embedded DeepCW model, run it on 4 s of silence, report
          * the run time and the internal heap cost. Never keys the radio, touches no
          * settings. {"action":"cw_deep_selftest"} */
         const size_t int0 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
         const size_t ps0 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-        bool ok = cw_deep_start("/sdcard/qmx-panadapter/cw_int8.espdl");
+        bool ok = cw_deep_start();
         int ms = -1;
         size_t int1 = int0, ps1 = ps0;
         if (ok) {

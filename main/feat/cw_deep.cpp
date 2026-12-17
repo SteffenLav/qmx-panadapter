@@ -10,6 +10,8 @@
 
 static const char *TAG = "cw_deep";
 
+extern const uint8_t cw_model_start[] asm("_binary_cw_int8_espdl_start");
+
 #define WIN_SAMPLES   (12 * CWD_RATE)      /* the model takes 800 frames = 12 s */
 #define RING          (WIN_SAMPLES + 2 * CWD_RATE)
 #define MODEL_FRAMES  800
@@ -41,7 +43,7 @@ void cw_deep_stop(void)
     s_ring = s_spec = s_logits = s_sums = s_w = nullptr;
 }
 
-bool cw_deep_start(const char *path)
+bool cw_deep_start(void)
 {
     cw_deep_stop();
     s_ring   = (float *)heap_caps_malloc(RING * sizeof(float), MALLOC_CAP_SPIRAM);
@@ -50,7 +52,7 @@ bool cw_deep_start(const char *path)
     s_sums   = (float *)heap_caps_calloc(CWDS_ROWS * CWDS_CLASSES, sizeof(float), MALLOC_CAP_SPIRAM);
     s_w      = (float *)heap_caps_calloc(CWDS_ROWS, sizeof(float), MALLOC_CAP_SPIRAM);
     if (!s_ring || !s_spec || !s_logits || !s_sums || !s_w) { ESP_LOGE(TAG, "no PSRAM"); cw_deep_stop(); return false; }
-    s_model = new dl::Model(path, fbs::MODEL_LOCATION_IN_SDCARD);
+    s_model = new dl::Model((const char *)cw_model_start, fbs::MODEL_LOCATION_IN_FLASH_RODATA);
     auto &in = s_model->get_inputs(), &out = s_model->get_outputs();
     if (in.size() != 1 || out.size() != 1 ||
         in.begin()->second->get_size() != MODEL_FRAMES * CWD_BINS ||
