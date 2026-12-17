@@ -5,6 +5,7 @@
  * because many units have no card, and T241/T242/T244 made room for it.
  * Input: audio at 3200 Hz with the CW tone at 800 Hz (+-12 Hz). */
 #include <stdbool.h>
+#include <stdint.h>
 #include <stddef.h>
 #ifdef __cplusplus
 extern "C" {
@@ -15,6 +16,13 @@ bool   cw_deep_running(void);
 /* Push audio. Returns at once. A low-priority task runs the model once per second of new audio
  * once 2 s are in (a run takes about 0.7 s); a window that arrives while one runs is skipped. */
 void   cw_deep_feed(const float *audio, size_t n);
+/* From the radio: raw 48 kHz I/Q pairs; iq_hz = ui_get_if_offset_hz() (the dial). See cw_deep_iq.c. */
+void   cw_deep_iq_feed(const int16_t *iq, int pairs, int iq_hz);
+/* Record the 3200 Hz audio the model would see (works with the model stopped): start, poll active,
+ * read back int16 samples. Max 120 s. */
+bool   cw_deep_iq_rec_start(int seconds);
+bool   cw_deep_iq_rec_active(void);
+const int16_t *cw_deep_iq_rec_get(uint32_t *n);
 /* End of stream: run one last window and release the text it holds. Blocks up to 20 s. */
 void   cw_deep_flush(void);
 /* Newly decoded text since the last call. Returns chars written. */

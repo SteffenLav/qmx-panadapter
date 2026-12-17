@@ -31,6 +31,9 @@
 #include "ui.h"           // ui_get_passband_width_hz() - the QMX's actual selected filter width
 
 #include "util/mem_where.h"
+#ifdef QMX_CW_DEEP
+#include "feat/cw_deep.h"
+#endif
 
 static const char *TAG = "rx_audio";
 
@@ -1755,7 +1758,12 @@ static void rx_audio_task(void *arg)
          * the background feeds gate on someone hearing audio. */
         bool rtty = rtty_rx_is_on();
         bool rec  = rx_rec_is_on();   // F17: reads the chain like RTTY, plays nothing
-        if ((!s_enabled || s_suspended) && !s_web_en && !rtty && !rec) {
+#ifdef QMX_CW_DEEP
+        bool deep = cw_deep_running() || cw_deep_iq_rec_active();   // F05: DeepCW reads the raw I/Q, plays nothing
+#else
+        const bool deep = false;
+#endif
+        if ((!s_enabled || s_suspended) && !s_web_en && !rtty && !rec && !deep) {
             if (active_prev) { dsp_rxaudio_forward_enable(false); active_prev = false; }
             // Fully asleep - zero wakeups, zero cost - until
             // rx_audio_set_enabled(true) gives this notification. This is the
@@ -1773,12 +1781,12 @@ static void rx_audio_task(void *arg)
          * it back on disconnect. Nothing is persisted, so a reboot restores
          * whatever he set. */
         bool codec_out = (s_enabled && s_codec_ready && !s_web_en);
-        rxaud_mode_t mode = (codec_out || s_web_en || rtty || rec) ? mode_from_cat_str(cat_get_mode_str())
+        rxaud_mode_t mode = (codec_out || s_web_en || rtty || rec || deep) ? mode_from_cat_str(cat_get_mode_str())
                                                             : RXAUD_MODE_NONE;
         /* The QMX streams the same I/Q in every mode, so RTTY needs no
          * particular one; in a mode the audio path does not demodulate
          * (DIGI) it runs on the USB setup, D=8 = 6 kHz. */
-        if (mode == RXAUD_MODE_NONE && (rtty || rec)) mode = RXAUD_MODE_SSB;
+        if (mode == RXAUD_MODE_NONE && (rtty || rec || deep)) mode = RXAUD_MODE_SSB;
         bool active = (mode != RXAUD_MODE_NONE);
 
         if (!active) {
@@ -2095,6 +2103,9 @@ static void rx_audio_task(void *arg)
              * rtty_fe_run(). (The one-pitch CW error of R005 is covered there
              * too: the mapping is ui_get_if_offset_hz(), the spectrum's own.) */
             if (rtty) rtty_fe_run(s_rxbuf, pairs);
+#ifdef QMX_CW_DEEP
+            if (deep && mode == RXAUD_MODE_CW) cw_deep_iq_feed(s_rxbuf, pairs, ui_get_if_offset_hz());
+#endif
             // Stage 2: the actual mode-width selectivity, at the now-
             // decimated rate - see the FIR_LEN comment above for why this
             // has to be a second, non-decimating pass rather than folded

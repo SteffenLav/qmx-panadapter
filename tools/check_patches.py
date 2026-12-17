@@ -183,6 +183,12 @@ PATCHES = [
      "esp-dl reads ONNX Split num_outputs as a chunk size: the CW model's GLU "
      "split makes 2-channel chunks and the depthwise Conv refuses to run"),
 
+    ("apply_esp_dl_conv_scratch_psram.ps1", "repo",
+     "managed_components/espressif__esp-dl/dl/base/kernel/dl_conv_loop_common.hpp",
+     "QMX_ESPDL_SCRATCH_PSRAM",
+     "esp-dl conv scratch took internal RAM first; internal RAM is at 10-19 KB "
+     "free, so a model run starved other tasks"),
+
     ("apply_esp_dl_softmax_c.ps1", "repo",
      "managed_components/espressif__esp-dl/dl/base/dl_base_attention_softmax.hpp",
      "QMX_ESPDL_SOFTMAX_C",

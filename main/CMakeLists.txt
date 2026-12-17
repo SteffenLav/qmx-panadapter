@@ -8,7 +8,7 @@
 # unsafe while flash is written).
 option(QMX_CW_DEEP "Build the F05 DeepCW decoder (esp-dl)" OFF)
 if(QMX_CW_DEEP)
-    set(CW_DEEP_SRCS "feat/cw_deep.cpp" "feat/cw_deep_fe.c" "feat/cw_deep_ctc.c")
+    set(CW_DEEP_SRCS "feat/cw_deep.cpp" "feat/cw_deep_fe.c" "feat/cw_deep_ctc.c" "feat/cw_deep_iq.c")
     set(CW_DEEP_EMBED "../tools/models/cw_int8.espdl")
     set(CW_DEEP_LF "cw_deep.lf")
 else()

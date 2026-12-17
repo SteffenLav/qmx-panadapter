@@ -7347,6 +7347,38 @@ static esp_err_t cw_deep_feed_handler(httpd_req_t *req)
         free(d);
         return er;
     }
+    if (!strcmp(op, "iqrec")) {   /* start recording: &s=<seconds> */
+        char sv[8] = "";
+        if (q[0]) httpd_query_key_value(q, "s", sv, sizeof sv);
+        bool r = cw_deep_iq_rec_start(atoi(sv));
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, r ? "{\"ok\":true}" : "{\"ok\":false}");
+    }
+    if (!strcmp(op, "iqget")) {   /* raw int16 LE, 3200 Hz; header X-Active says if still recording */
+        uint32_t n = 0;
+        const int16_t *p = cw_deep_iq_rec_get(&n);
+        httpd_resp_set_type(req, "application/octet-stream");
+        httpd_resp_set_hdr(req, "X-Active", cw_deep_iq_rec_active() ? "1" : "0");
+        return httpd_resp_send(req, (const char *)p, p ? n * 2 : 0);
+    }
+    if (!strcmp(op, "qmx")) {
+        /* The QMX's own decoded text (TB; poll, runs while the CW page is shown), for the
+         * side-by-side comparison with DeepCW. clear=1 empties the scrollback first. */
+        char cl[4] = "";
+        if (q[0]) httpd_query_key_value(q, "clear", cl, sizeof cl);
+        if (cl[0] == '1') cw_decode_clear();
+        char *t = heap_caps_malloc(1024, MALLOC_CAP_SPIRAM);
+        if (!t) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
+        cw_decode_snapshot(t, 1024);
+        for (char *c = t; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 32) *c = '?';
+        char *b = heap_caps_malloc(1100, MALLOC_CAP_SPIRAM);
+        if (!b) { free(t); return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory"); }
+        snprintf(b, 1100, "{\"ok\":true,\"text\":\"%s\",\"total\":%u}", t, cw_decode_total());
+        httpd_resp_set_type(req, "application/json");
+        esp_err_t er = httpd_resp_sendstr(req, b);
+        free(t); free(b);
+        return er;
+    }
     bool ok = false;
     char text[200] = "";
     if (!strcmp(op, "start")) {

@@ -41,6 +41,7 @@ static int8_t *s_dump_in, *s_dump_out;     /* PSRAM, test only */
 static bool   s_dump_ok;
 static SemaphoreHandle_t s_lock;           /* ring, text, counters */
 static SemaphoreHandle_t s_wake;           /* feed -> worker */
+static volatile bool s_stopping;           /* stop requested: the worker starts no new window */
 static volatile bool s_busy;               /* a window is queued or running */
 static long   s_job_end;
 static bool   s_job_final;                 /* last window of a stream: flush the pending text */
@@ -52,7 +53,12 @@ int  cw_deep_last_run_ms(void) { return s_run_ms; }
 
 void cw_deep_stop(void)
 {
-    for (int i = 0; i < 100 && s_busy; i++) vTaskDelay(pdMS_TO_TICKS(100));   /* let a running window end */
+    /* ⛔ Set the flag FIRST. Without it the catch-up run below keeps s_busy true whenever a run takes
+     * longer than the step, this wait timed out, and the model was deleted under the running worker
+     * (null Model::run, panic on bench1 2026-12-17). */
+    s_stopping = true;
+    for (int i = 0; i < 150 && s_busy; i++) vTaskDelay(pdMS_TO_TICKS(100));   /* let a running window end */
+    if (s_busy) { ESP_LOGE(TAG, "stop: worker still busy after 15 s, model kept"); return; }
     delete s_model; s_model = nullptr;
     heap_caps_free(s_ring); heap_caps_free(s_spec); heap_caps_free(s_logits);
     heap_caps_free(s_sums); heap_caps_free(s_w);
@@ -62,6 +68,8 @@ void cw_deep_stop(void)
 bool cw_deep_start(void)
 {
     cw_deep_stop();
+    if (s_model) return false;           /* stop refused: worker busy */
+    s_stopping = false;
     s_ring   = (float *)heap_caps_malloc(RING * sizeof(float), MALLOC_CAP_SPIRAM);
     s_spec   = (float *)heap_caps_malloc((WIN_SAMPLES / CWD_HOP + 2) * CWD_BINS * sizeof(float), MALLOC_CAP_SPIRAM);
     s_logits = (float *)heap_caps_malloc(OUT_FRAMES * CWDS_CLASSES * sizeof(float), MALLOC_CAP_SPIRAM);
@@ -111,9 +119,12 @@ static int run_window(long start_sample, long end_sample)
         q[i] = (int8_t)(r > 127 ? 127 : (r < -128 ? -128 : r));
     }
     int64_t t0 = esp_timer_get_time();
-    heap_caps_malloc_extmem_enable(0);
+    /* No global malloc-limit flip here. heap_caps_malloc_extmem_enable() is global: for the length of a run
+     * EVERY task's small allocations (mutexes, spinlocks) would land in PSRAM. Hypothesis (2026-12-17), under
+     * test: that caused the rst:0x7 WDT resets and the spinlock_release assert (core 1 in the PIE context
+     * save, core 0 in the panic handler). Internal RAM is protected instead by the standing patch
+     * apply_esp_dl_conv_scratch_psram.ps1. */
     s_model->run();
-    heap_caps_malloc_extmem_enable(16384);
     s_run_ms = (int)((esp_timer_get_time() - t0) / 1000);
     ESP_LOGW(TAG, "run %d ms, internal free %u min %u, largest %u", s_run_ms,
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
@@ -157,7 +168,7 @@ static void worker(void *)
         }
         /* A run that took longer than the step leaves a window due: run it now rather than
          * waiting for the next feed, so no second of audio is skipped (F05). */
-        if (s_model && !s_job_final && s_total >= s_next_run) {
+        if (s_model && !s_stopping && !s_job_final && s_total >= s_next_run) {
             s_job_end = s_total;
             s_next_run = s_total + STEP_SAMPLES;
             xSemaphoreGive(s_wake);
@@ -169,12 +180,14 @@ static void worker(void *)
 
 void cw_deep_flush(void)
 {
+    s_stopping = true;                /* no catch-up chain: let the running window end */
     for (int i = 0; i < 200 && s_busy; i++) vTaskDelay(pdMS_TO_TICKS(100));
-    if (!s_model || !s_task || s_busy || s_total < MIN_SAMPLES) return;
+    if (!s_model || !s_task || s_busy || s_total < MIN_SAMPLES) { s_stopping = false; return; }
     s_job_end = s_total; s_job_final = true; s_busy = true;
     xSemaphoreGive(s_wake);
     for (int i = 0; i < 200 && s_busy; i++) vTaskDelay(pdMS_TO_TICKS(100));
     s_job_final = false;
+    s_stopping = false;
 }
 
 void cw_deep_feed(const float *audio, size_t n)
@@ -182,16 +195,25 @@ void cw_deep_feed(const float *audio, size_t n)
     if (!s_model) return;
     if (!s_lock) { s_lock = xSemaphoreCreateMutex(); s_wake = xSemaphoreCreateBinary(); }
     if (!s_task && s_lock && s_wake) {
-        /* priority 1: below every other task, so the 1.8 s run only uses idle time. Stack in PSRAM. */
-        if (xTaskCreatePinnedToCoreWithCaps(worker, "cw_deep", 8192, NULL, 1, &s_task, tskNO_AFFINITY,
-                                            MALLOC_CAP_SPIRAM) != pdPASS) { s_task = NULL; return; }
+        /* Core 1, priority 1 (below every other task), stack in PSRAM. On the Tab5 the esp-dl PIE kernels end in an
+         * HP watchdog reset at the first run (core 1 in rtos_save_pie_coproc). Falsified as causes: task affinity,
+         * PSRAM stack, global malloc-limit flip, esp-dl worker stack 4096. Without PIE kernels no reset, 95 s per run.
+         * F05 is parked; QMX_CW_DEEP stays OFF. */
+        /* Stack in PSRAM: internal RAM is nearly full, a 6144 B internal stack failed to allocate (2026-12-17)
+         * and no run started. Core 1 only: a stack in PSRAM was NOT the cause of the earlier WDT resets. */
+        if (xTaskCreatePinnedToCoreWithCaps(worker, "cw_deep", 8192, NULL, 1, &s_task, 1, MALLOC_CAP_SPIRAM) != pdPASS) {
+            ESP_LOGE(TAG, "worker task not created, internal free %u largest %u",
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+            s_task = NULL; return;
+        }
     }
     if (!s_task) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     for (size_t i = 0; i < n; i++) s_ring[(s_total + (long)i) % RING] = audio[i];
     s_total += (long)n;
     xSemaphoreGive(s_lock);
-    if (s_total >= s_next_run && !s_busy) {
+    if (s_total >= s_next_run && !s_busy && !s_stopping) {
         s_job_end = s_total;
         s_next_run = s_total + STEP_SAMPLES;
         s_busy = true;
