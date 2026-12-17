@@ -183,6 +183,12 @@ PATCHES = [
      "esp-dl reads ONNX Split num_outputs as a chunk size: the CW model's GLU "
      "split makes 2-channel chunks and the depthwise Conv refuses to run"),
 
+    ("apply_esp_dl_softmax_c.ps1", "repo",
+     "managed_components/espressif__esp-dl/dl/base/dl_base_attention_softmax.hpp",
+     "QMX_ESPDL_SOFTMAX_C",
+     "esp-dl's PIE softmax row kernel returns 0 on ESP32-P4 v1.3: the "
+     "Attention output of the CW model is all zero"),
+
     ("apply_cdc_acm_in_error_rearm.ps1", "repo",
      "managed_components/espressif__usb_host_cdc_acm/cdc_acm_host.c",
      "QMX_CDC_IN_ERROR_REARM",

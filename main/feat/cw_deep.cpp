@@ -9,7 +9,6 @@
 #include <string.h>
 
 static const char *TAG = "cw_deep";
-extern "C" volatile bool g_qmx_trace;
 
 extern const uint8_t cw_model_start[] asm("_binary_cw_int8_espdl_start");
 
@@ -34,6 +33,7 @@ static size_t s_text_n;
 static int    s_run_ms;
 static int8_t *s_dump_in, *s_dump_out;     /* PSRAM, test only */
 static bool   s_dump_ok;
+#define DUMP_OUT_BYTES (400 * CWDS_CLASSES * 4)   /* float32 output */
 
 bool cw_deep_running(void) { return s_model != nullptr; }
 int  cw_deep_last_run_ms(void) { return s_run_ms; }
@@ -55,7 +55,13 @@ bool cw_deep_start(void)
     s_sums   = (float *)heap_caps_calloc(CWDS_ROWS * CWDS_CLASSES, sizeof(float), MALLOC_CAP_SPIRAM);
     s_w      = (float *)heap_caps_calloc(CWDS_ROWS, sizeof(float), MALLOC_CAP_SPIRAM);
     if (!s_ring || !s_spec || !s_logits || !s_sums || !s_w) { ESP_LOGE(TAG, "no PSRAM"); cw_deep_stop(); return false; }
+    /* CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384 puts every small allocation in internal RAM first,
+     * and a Model is ~190 module and tensor objects. Force PSRAM while it is built (F05). */
+    size_t int_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    heap_caps_malloc_extmem_enable(0);
     s_model = new dl::Model((const char *)cw_model_start, fbs::MODEL_LOCATION_IN_FLASH_RODATA);
+    heap_caps_malloc_extmem_enable(16384);
+    ESP_LOGW(TAG, "model built: internal %u -> %u B", (unsigned)int_before, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     auto &in = s_model->get_inputs(), &out = s_model->get_outputs();
     if (in.size() != 1 || out.size() != 1 ||
         in.begin()->second->get_size() != MODEL_FRAMES * CWD_BINS ||
@@ -92,20 +98,29 @@ static int run_window(long start_sample, long end_sample)
         q[i] = (int8_t)(r > 127 ? 127 : (r < -128 ? -128 : r));
     }
     int64_t t0 = esp_timer_get_time();
-    static int s_nrun; g_qmx_trace = (++s_nrun == 1);
+    heap_caps_malloc_extmem_enable(0);
     s_model->run();
-    g_qmx_trace = false;
+    heap_caps_malloc_extmem_enable(16384);
     s_run_ms = (int)((esp_timer_get_time() - t0) / 1000);
     ESP_LOGW(TAG, "run %d ms, internal free %u min %u, largest %u", s_run_ms,
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     dl::TensorBase *out = s_model->get_outputs().begin()->second;
-    const int8_t *o = (const int8_t *)out->get_element_ptr();
-    if (!s_dump_in) { s_dump_in = (int8_t *)heap_caps_malloc(800 * CWD_BINS, MALLOC_CAP_SPIRAM); s_dump_out = (int8_t *)heap_caps_malloc(400 * CWDS_CLASSES, MALLOC_CAP_SPIRAM); }
-    if (s_dump_in && s_dump_out) { memcpy(s_dump_in, q, 800 * CWD_BINS); memcpy(s_dump_out, o, 400 * CWDS_CLASSES); s_dump_ok = true; }
-    float os = ldexpf(1.0f, (int)out->exponent);
+    /* The model ends in log_softmax, so its output tensor is float32, not int8.
+     * Reading it as int8 gave a period-4 byte pattern and a 0 % argmax match
+     * against the PC model (F05). Both types are handled. */
+    const bool out_f32 = out->get_dtype() == dl::DATA_TYPE_FLOAT;
+    const size_t out_bytes = (size_t)OUT_FRAMES * CWDS_CLASSES * (out_f32 ? 4 : 1);
+    if (!s_dump_in) { s_dump_in = (int8_t *)heap_caps_malloc(800 * CWD_BINS, MALLOC_CAP_SPIRAM); s_dump_out = (int8_t *)heap_caps_malloc(DUMP_OUT_BYTES, MALLOC_CAP_SPIRAM); }
+    if (s_dump_in && s_dump_out && out_bytes <= DUMP_OUT_BYTES) { memcpy(s_dump_in, q, 800 * CWD_BINS); memcpy(s_dump_out, out->get_element_ptr(), out_bytes); s_dump_ok = true; }
     int nout = (int)((fr - 1) / 2 + 1);
-    for (int i = 0; i < nout * CWDS_CLASSES; i++) s_logits[i] = o[i] * os;
+    if (out_f32) {
+        memcpy(s_logits, out->get_element_ptr(), (size_t)nout * CWDS_CLASSES * sizeof(float));
+    } else {
+        const int8_t *o = (const int8_t *)out->get_element_ptr();
+        float os = ldexpf(1.0f, (int)out->exponent);
+        for (int i = 0; i < nout * CWDS_CLASSES; i++) s_logits[i] = o[i] * os;
+    }
     return nout;
 }
 
@@ -139,6 +154,6 @@ size_t cw_deep_take(char *out, size_t cap)
 bool cw_deep_dump(signed char *in, signed char *out)
 {
     if (!s_dump_ok) return false;
-    memcpy(in, s_dump_in, 800 * CWD_BINS); memcpy(out, s_dump_out, 400 * CWDS_CLASSES);
+    memcpy(in, s_dump_in, 800 * CWD_BINS); memcpy(out, s_dump_out, DUMP_OUT_BYTES);
     return true;
 }
