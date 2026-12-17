@@ -105,8 +105,10 @@ def main():
     # first-character buckets, so a lookup never scans the whole table
     firsts = sorted({r[0][0] for r in recs})
     bucket = collections.OrderedDict()
-    for i, r in enumerate(recs):
+    short_recs = [r for r in recs if len(r[0]) <= 4]
+    for i, r in enumerate(short_recs):
         bucket.setdefault(r[0][0], [i, i])[1] = i
+    firsts = sorted(bucket)
 
     w = io.open(OUT, "w", encoding="utf-8", newline="\n")
     W = w.write
@@ -125,13 +127,29 @@ def main():
                                      ('"%s"' % iso) if iso else "NULL",
                                      dx if dx else "0"))
     W("};\n\n")
-    W("// exact: 1 = a single station, matches the whole call only (see the script).\n")
-    W("typedef struct { const char *prefix; int16_t lat_c; int16_t lon_c; uint16_t ent; uint8_t exact; } prefix_coord_t;\n")
+    # Layout (T244, 2026-12-17): a row of <= 4 characters keeps its prefix INLINE
+    # (char p[4], zero padded, no NUL): 10 bytes a row instead of a 12-byte row
+    # plus a pointed-to string, -175 KB of flash for the same data. The few rows
+    # with a longer string (5+ characters: whole-call rows and odd prefixes) sit
+    # in PREFIX_LONG, which keeps the pointer. Both tables stay sorted by prefix.
+    short = [r for r in recs if len(r[0]) <= 4]
+    longr = [r for r in recs if len(r[0]) > 4]
+    assert len({r[0] for r in recs}) == len(recs), "duplicate prefix string"
+    assert all(e < 0x8000 for _, _, _, e, _ in recs)
+    W("// ent_x: bit 15 = exact (a single station, matches the whole call only, see\n")
+    W("// the script), bits 0-14 = index into ENTITIES.\n")
+    W("typedef struct { int16_t lat_c; int16_t lon_c; uint16_t ent_x; char p[4]; } prefix_coord_t;\n")
     W("static const prefix_coord_t PREFIX_COORDS[] = {\n")
-    for p, la, lo, e, x in recs:
-        W('    {"%s",%d,%d,%d,%d},\n' % (p, la, lo, e, x))
+    for p, la, lo, e, x in short:
+        W('    {%d,%d,%d,"%s"},\n' % (la, lo, e | (0x8000 if x else 0), p))
     W("};\n")
     W("#define N_PREFIX_COORDS ((int)(sizeof(PREFIX_COORDS)/sizeof(PREFIX_COORDS[0])))\n\n")
+    W("typedef struct { const char *prefix; int16_t lat_c; int16_t lon_c; uint16_t ent_x; } prefix_long_t;\n")
+    W("static const prefix_long_t PREFIX_LONG[] = {\n")
+    for p, la, lo, e, x in longr:
+        W('    {"%s",%d,%d,%d},\n' % (p, la, lo, e | (0x8000 if x else 0)))
+    W("};\n")
+    W("#define N_PREFIX_LONG ((int)(sizeof(PREFIX_LONG)/sizeof(PREFIX_LONG[0])))\n\n")
     W("// First character -> [lo,hi] slice of PREFIX_COORDS, so a lookup scans one\n")
     W("// bucket instead of all %d rows.\n" % len(recs))
     W("typedef struct { char c; uint16_t lo, hi; } bucket_t;\n")
