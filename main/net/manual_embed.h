@@ -16,12 +16,19 @@
 // are now unnecessary. Cost: ~136 KB in an 8 MB app partition with ~5.5 MB free,
 // and zero SPIFFS, which stays entirely for the QSO log and diagnostics.
 //
-// The data is memory-mapped rodata, so a "read" is just a pointer: the returned
-// buffer is NOT NUL-terminated and must not be freed or written to.
+// Entries are stored deflated (T241, 2026-12-17: 926 KB -> 356 KB of flash).
+// manual_embed_get() inflates into a PSRAM buffer that is NUL-terminated and OWNED
+// BY THE CALLER: release it with manual_embed_free(). It is safe to call from any
+// task; it uses no shared state.
 
 // Look up one entry by its relative path ("toc.json", "guide/ft8-tx.md").
-// Returns false if the manual blob is missing/corrupt or the path is not in it.
-bool manual_embed_get(const char *rel, const char **out_data, size_t *out_len);
+// Returns false if the manual blob is missing/corrupt, the path is not in it, or
+// there is no memory to inflate it.
+bool manual_embed_get(const char *rel, char **out_data, size_t *out_len);
+void manual_embed_free(char *data);
+
+// True if the path is in the manual. Inflates nothing.
+bool manual_embed_exists(const char *rel);
 
 // Number of packed entries (pages + toc), or 0 if the blob is unusable.
 int manual_embed_count(void);

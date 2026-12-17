@@ -33,8 +33,11 @@ FORMAT (little-endian, matches the ESP32; parsed by main/net/manual_embed.c)
     0   char magic[8]   "QMXMAN\0\0"
     8   u32  version    1
     12  u32  count
-    16  count * 72-byte records:  char path[64] (NUL-padded), u32 off, u32 len
-    ... payload (each entry's bytes at its own absolute offset)
+    16  count * 76-byte records:  char path[64] (NUL-padded), u32 off,
+        u32 clen (stored bytes), u32 rawlen (inflated bytes)
+    ... payload: each entry is a RAW deflate stream (zlib wbits=-15, level 9)
+        at its own absolute offset. Version 2 (2026-12-17, T241): version 1
+        stored the text uncompressed, 926 KB; compressed it is ~330 KB.
 """
 
 import argparse
@@ -42,12 +45,13 @@ import json
 import os
 import re
 import struct
+import zlib
 import sys
 
 MAGIC = b"QMXMAN\0\0"
-VERSION = 1
+VERSION = 2
 PATH_MAX = 64
-REC_SIZE = PATH_MAX + 8
+REC_SIZE = PATH_MAX + 12
 
 
 def nav_from_mkdocs(path):
@@ -302,10 +306,12 @@ def main():
 
     index, payload = b"", b""
     for rel, data in entries:
+        co = zlib.compressobj(9, zlib.DEFLATED, -15)
+        comp = co.compress(data) + co.flush()
         index += rel.encode("utf-8").ljust(PATH_MAX, b"\0")
-        index += struct.pack("<II", off, len(data))
-        payload += data
-        off += len(data)
+        index += struct.pack("<III", off, len(comp), len(data))
+        payload += comp
+        off += len(comp)
 
     verify_help_topics(entries)
 

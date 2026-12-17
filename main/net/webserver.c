@@ -10332,7 +10332,7 @@ static esp_err_t manual_handler(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    const char *data = NULL;
+    char *data = NULL;
     size_t len = 0;
     if (!manual_embed_get(page, &data, &len) || !data) {
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no such page in the built-in manual");
@@ -10343,7 +10343,9 @@ static esp_err_t manual_handler(httpd_req_t *req)
                                                    : "text/markdown; charset=utf-8");
     // The manual only changes when the firmware does, so let the browser keep it.
     httpd_resp_set_hdr(req, "Cache-Control", "max-age=3600");
-    return httpd_resp_send(req, data, len);
+    esp_err_t mrc = httpd_resp_send(req, data, len);
+    manual_embed_free(data);
+    return mrc;
 }
 
 // ---------------------------------------------------------------------------

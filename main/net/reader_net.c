@@ -63,22 +63,17 @@ static void fetch_task(void *arg)
     (void)arg;
 
     if (s_job_toc) {
-        const char *toc = NULL;
-        size_t toclen = 0;
-        if (manual_embed_get("toc.json", &toc, &toclen)) {
+        if (manual_embed_exists("toc.json")) {
             reader_view_notify_toc_loaded();
         } else {
             ESP_LOGW(TAG, "contents list missing from the embedded manual");
         }
     }
 
-    const char *data = NULL;
-    size_t len = 0;
-    // reader_view reads the blob itself, so resolving the page here is only a
-    // check that it EXISTS - hence the deliberately unused data/len. Keeping the
-    // lookup means a missing page is still reported as a missing page rather
-    // than as a blank screen.
-    if (!manual_embed_get(s_job_path, &data, &len)) {
+    // reader_view reads the blob itself, so this is only a check that the page
+    // EXISTS (nothing is inflated). Keeping it means a missing page is still
+    // reported as a missing page rather than as a blank screen.
+    if (!manual_embed_exists(s_job_path)) {
         ESP_LOGW(TAG, "page '%s' is not in the embedded manual", s_job_path);
         reader_view_notify_status("Page not found in the built-in manual");
         // true keeps the status text above; notify_loaded(false) clears it.

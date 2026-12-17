@@ -1109,7 +1109,7 @@ static void render_markdown(char *buf)
 // into PSRAM first rather than cast away.
 static void render_from_cache(void)
 {
-    const char *data = NULL;
+    char *data = NULL;
     size_t len = 0;
     if (!manual_embed_get(s_current_path, &data, &len) || !data) {
         lv_obj_clean(s_body);
@@ -1120,12 +1120,9 @@ static void render_from_cache(void)
         return;
     }
     if (len > MD_MAX_BYTES - 1) len = MD_MAX_BYTES - 1;
-    char *buf = heap_caps_malloc(MD_MAX_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!buf) { ESP_LOGW(TAG, "OOM rendering page"); return; }
-    memcpy(buf, data, len);
-    buf[len] = '\0';
-    render_markdown(buf);
-    heap_caps_free(buf);
+    data[len] = '\0';           // inflated copy is ours to modify (render mutates it)
+    render_markdown(data);
+    manual_embed_free(data);
 }
 
 // ============================ table of contents ============================
@@ -1138,16 +1135,12 @@ static void parse_toc_file(void)
     // the embedded manual, so read it there rather than via a SPIFFS copy that can
     // fail to be written on a full partition.
     s_toc_n = 0;
-    const char *data = NULL;
+    char *data = NULL;
     size_t n = 0;
     if (!manual_embed_get("toc.json", &data, &n) || !data) return;
-    if (n > 16 * 1024 - 1) n = 16 * 1024 - 1;
-    char *buf = heap_caps_malloc(16 * 1024, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!buf) return;
-    memcpy(buf, data, n);
 
-    cJSON *root = cJSON_Parse(buf);
-    heap_caps_free(buf);
+    cJSON *root = cJSON_Parse(data);
+    manual_embed_free(data);
     if (!root) return;
 
     cJSON *pages = cJSON_GetObjectItem(root, "pages");
@@ -1225,19 +1218,15 @@ static char index_bucket(const char *term)
 static void parse_index_file(void)
 {
     if (s_idx || s_idx_n) return;
-    const char *data = NULL;
+    char *data = NULL;
     size_t n = 0;
     if (!manual_embed_get("index.json", &data, &n) || !data) {
         ESP_LOGW(TAG, "index: no index.json in the embedded manual");
         return;
     }
-    char *buf = heap_caps_malloc(n + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!buf) return;
-    memcpy(buf, data, n);
-    buf[n] = '\0';
 
-    cJSON *root = cJSON_Parse(buf);
-    heap_caps_free(buf);
+    cJSON *root = cJSON_Parse(data);
+    manual_embed_free(data);
     if (!root) { ESP_LOGW(TAG, "index: index.json did not parse"); return; }
 
     cJSON *terms = cJSON_GetObjectItem(root, "terms");
