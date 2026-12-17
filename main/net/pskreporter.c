@@ -51,7 +51,7 @@ typedef struct {
     char     grid[8];
     uint32_t freq_hz;
     int8_t   snr_db;
-    char     mode[6];     // "FT8" / "FT4" (ADIF values)
+    char     mode[6];     // "FT8" / "FT4" / "WSPR" (ADIF values)
     uint32_t utc_sec;
 } spot_t;
 

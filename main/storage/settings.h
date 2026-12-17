@@ -801,7 +801,7 @@ typedef struct {
     // the menu at this time and selecting it seems to nuisance upon each
     // boot-up."
     bool     drawer_expert;
-    bool     pskreporter_en;  // FT8/FT4: report real decodes to pskreporter.info (UDP, batched ~5 min;
+    bool     pskreporter_en;  // FT8/FT4/WSPR: report real decodes to pskreporter.info (UDP, batched ~5 min;
                               // needs callsign+grid; never in simulation mode; default TRUE - same
                               // as WSJT-X ships; drawer checkbox turns it off)
     uint16_t tx_tone_hz;      // FT8/FT4 TX audio tone preference in Hz (default 1500). What the pane's

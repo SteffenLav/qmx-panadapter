@@ -39,6 +39,7 @@
 #define WSPR_RX_TX_IMMINENT_S  10
 #include "cat/cat.h"   /* #290 PA-voltage guard */
 #include "wspr_spots.h"
+#include "net/pskreporter.h"
 #include "adif/adif_log.h"   /* adif_log_band_for_freq() - which band Calibrate Power's table is keyed on */
 
 /* main/ui/power_cal_modal.h also pulls in lvgl.h for its UI declarations,
@@ -973,6 +974,20 @@ static void file_spot(const wspr_decode_result_t *r, int64_t cycle_utc,
      * after it was switched off. */
     if (qs->sim_mode_en || wspr_sim_is_phantom(sp.call)) sp.sent = 1;
     wspr_spots_add(&sp);
+
+    /* PSK Reporter, as WSJT-X does for WSPR. Until 2026-12-13 only FT8/FT4
+     * decodes reached it, so a WSPR-only station showed on WSPRnet and never
+     * on the PSK Reporter map (Mark N8MH, Test 31). Same rules as the WSPRnet
+     * upload: nothing unmeasured is published, and the frequency is the
+     * transmitter's (the dial the spot was HEARD on + audio centre), not
+     * whatever the hopper has tuned since. pskreporter_spot() applies the
+     * on/off setting, the test-mode block and the callsign check. */
+    if (sp.dial_hz != 0 && snr_db != WSPR_SNR_UNKNOWN &&
+        strcasecmp(sp.call, qs.my_callsign) != 0) {
+        const uint32_t tx_hz = sp.dial_hz +
+            (uint32_t)lround((double)sp.freq_hz + 1.5 * 12000.0 / 8192.0);
+        pskreporter_spot(sp.call, sp.grid, tx_hz, snr_db, "WSPR", cycle_utc);
+    }
 }
 
 static int64_t now_ms(void)
