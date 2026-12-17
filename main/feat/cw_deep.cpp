@@ -9,6 +9,7 @@
 #include <string.h>
 
 static const char *TAG = "cw_deep";
+extern "C" volatile bool g_qmx_trace;
 
 extern const uint8_t cw_model_start[] asm("_binary_cw_int8_espdl_start");
 
@@ -31,6 +32,8 @@ static long   s_next_run;
 static char   s_text[TEXT_CAP];
 static size_t s_text_n;
 static int    s_run_ms;
+static int8_t *s_dump_in, *s_dump_out;     /* PSRAM, test only */
+static bool   s_dump_ok;
 
 bool cw_deep_running(void) { return s_model != nullptr; }
 int  cw_deep_last_run_ms(void) { return s_run_ms; }
@@ -89,10 +92,17 @@ static int run_window(long start_sample, long end_sample)
         q[i] = (int8_t)(r > 127 ? 127 : (r < -128 ? -128 : r));
     }
     int64_t t0 = esp_timer_get_time();
+    static int s_nrun; g_qmx_trace = (++s_nrun == 1);
     s_model->run();
+    g_qmx_trace = false;
     s_run_ms = (int)((esp_timer_get_time() - t0) / 1000);
+    ESP_LOGW(TAG, "run %d ms, internal free %u min %u, largest %u", s_run_ms,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     dl::TensorBase *out = s_model->get_outputs().begin()->second;
     const int8_t *o = (const int8_t *)out->get_element_ptr();
+    if (!s_dump_in) { s_dump_in = (int8_t *)heap_caps_malloc(800 * CWD_BINS, MALLOC_CAP_SPIRAM); s_dump_out = (int8_t *)heap_caps_malloc(400 * CWDS_CLASSES, MALLOC_CAP_SPIRAM); }
+    if (s_dump_in && s_dump_out) { memcpy(s_dump_in, q, 800 * CWD_BINS); memcpy(s_dump_out, o, 400 * CWDS_CLASSES); s_dump_ok = true; }
     float os = ldexpf(1.0f, (int)out->exponent);
     int nout = (int)((fr - 1) / 2 + 1);
     for (int i = 0; i < nout * CWDS_CLASSES; i++) s_logits[i] = o[i] * os;
@@ -124,4 +134,11 @@ size_t cw_deep_take(char *out, size_t cap)
     memcpy(out, s_text, n); out[n] = 0;
     memmove(s_text, s_text + n, s_text_n - n + 1); s_text_n -= n;
     return n;
+}
+
+bool cw_deep_dump(signed char *in, signed char *out)
+{
+    if (!s_dump_ok) return false;
+    memcpy(in, s_dump_in, 800 * CWD_BINS); memcpy(out, s_dump_out, 400 * CWDS_CLASSES);
+    return true;
 }

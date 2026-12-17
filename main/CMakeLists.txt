@@ -3,16 +3,22 @@
 # worker stacks) and cw_deep_fe (+6 KB), which took internal free RAM at boot from 42-46 KB
 # to 14 KB, ran it to 0 after about 75 min and made FT8 lose decodes (T246). The model also
 # fails on the device (Conv group=64 unsupported). Turn on with -DQMX_CW_DEEP=ON.
+# cw_deep.lf moves the esp-dl attention tile buffers (8.4 KB) and the front-end tables (6 KB)
+# from internal .bss to PSRAM. The worker task stacks stay internal (a PSRAM task stack is
+# unsafe while flash is written).
 option(QMX_CW_DEEP "Build the F05 DeepCW decoder (esp-dl)" OFF)
 if(QMX_CW_DEEP)
     set(CW_DEEP_SRCS "feat/cw_deep.cpp" "feat/cw_deep_fe.c" "feat/cw_deep_ctc.c")
     set(CW_DEEP_EMBED "../tools/models/cw_int8.espdl")
+    set(CW_DEEP_LF "cw_deep.lf")
 else()
     set(CW_DEEP_SRCS "")
     set(CW_DEEP_EMBED "")
+    set(CW_DEEP_LF "")
 endif()
 
 idf_component_register(
+    LDFRAGMENTS ${CW_DEEP_LF}
     SRCS
         "main.c"
         "cw_decode.c"

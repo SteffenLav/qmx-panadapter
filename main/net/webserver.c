@@ -7338,6 +7338,15 @@ static esp_err_t cw_deep_feed_handler(httpd_req_t *req)
 {
     char q[48] = "", op[12] = "";
     if (httpd_req_get_url_query_str(req, q, sizeof q) == ESP_OK) httpd_query_key_value(q, "op", op, sizeof op);
+    if (!strcmp(op, "dump")) {
+        const size_t dn = 800 * 3 + 400 * 42;
+        signed char *d = heap_caps_malloc(dn, MALLOC_CAP_SPIRAM);
+        if (!d || !cw_deep_dump(d, d + 800 * 3)) { free(d); return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "no run"); }
+        httpd_resp_set_type(req, "application/octet-stream");
+        esp_err_t er = httpd_resp_send(req, (const char *)d, dn);
+        free(d);
+        return er;
+    }
     bool ok = false;
     char text[200] = "";
     if (!strcmp(op, "start")) {

@@ -18,6 +18,8 @@ void   cw_deep_feed(const float *audio, size_t n);
 /* Newly decoded text since the last call. Returns chars written. */
 size_t cw_deep_take(char *out, size_t cap);
 int    cw_deep_last_run_ms(void);
+/* Test: last model input (800*3 int8) and output (400*42 int8) as the model saw them. */
+bool   cw_deep_dump(signed char *in, signed char *out);
 #ifdef __cplusplus
 }
 #endif
