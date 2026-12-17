@@ -7353,6 +7353,10 @@ static esp_err_t cw_deep_feed_handler(httpd_req_t *req)
         ok = cw_deep_start();
     } else if (!strcmp(op, "stop")) {
         cw_deep_stop(); ok = true;
+    } else if (!strcmp(op, "flush") && cw_deep_running()) {
+        cw_deep_flush(); cw_deep_take(text, sizeof text); ok = true;
+    } else if (!strcmp(op, "take") && cw_deep_running()) {
+        cw_deep_take(text, sizeof text); ok = true;
     } else if (!strcmp(op, "feed") && cw_deep_running()) {
         const size_t len = req->content_len & ~(size_t)1;
         int16_t *b = len >= 2 && len <= 128 * 1024 ? heap_caps_malloc(len, MALLOC_CAP_SPIRAM) : NULL;

@@ -12,9 +12,11 @@ extern "C" {
 bool   cw_deep_start(void);                  /* load the embedded model, allocate buffers (PSRAM) */
 void   cw_deep_stop(void);
 bool   cw_deep_running(void);
-/* Push audio. Runs the model once per second of new audio once 2 s are in (blocks about
- * the model run time: call from a worker task). */
+/* Push audio. Returns at once. A low-priority task runs the model once per second of new audio
+ * once 2 s are in (a run takes about 0.7 s); a window that arrives while one runs is skipped. */
 void   cw_deep_feed(const float *audio, size_t n);
+/* End of stream: run one last window and release the text it holds. Blocks up to 20 s. */
+void   cw_deep_flush(void);
 /* Newly decoded text since the last call. Returns chars written. */
 size_t cw_deep_take(char *out, size_t cap);
 int    cw_deep_last_run_ms(void);

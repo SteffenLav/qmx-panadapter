@@ -5,6 +5,10 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include <math.h>
 #include <string.h>
 
@@ -16,7 +20,9 @@ extern const uint8_t cw_model_start[] asm("_binary_cw_int8_espdl_start");
 #define RING          (WIN_SAMPLES + 2 * CWD_RATE)
 #define MODEL_FRAMES  800
 #define OUT_FRAMES    400
-#define STEP_SAMPLES  CWD_RATE             /* one model run per second of audio */
+#define STEP_SAMPLES  CWD_RATE             /* one model run per second of audio. Measured: step 4 s gives CER 10.7 %,
+                                              step 1 s gives 0.0 % (m20_6db). A run is 0.7 s in the priority-1 task;
+                                              runs back to back at HIGH priority reset the Tab5 (F05) */
 #define MIN_SAMPLES   (2 * CWD_RATE)
 #define TEXT_CAP      256
 
@@ -33,6 +39,12 @@ static size_t s_text_n;
 static int    s_run_ms;
 static int8_t *s_dump_in, *s_dump_out;     /* PSRAM, test only */
 static bool   s_dump_ok;
+static SemaphoreHandle_t s_lock;           /* ring, text, counters */
+static SemaphoreHandle_t s_wake;           /* feed -> worker */
+static volatile bool s_busy;               /* a window is queued or running */
+static long   s_job_end;
+static bool   s_job_final;                 /* last window of a stream: flush the pending text */
+static TaskHandle_t s_task;                /* created once, never deleted (WithCaps + vTaskDelete leaks) */
 #define DUMP_OUT_BYTES (400 * CWDS_CLASSES * 4)   /* float32 output */
 
 bool cw_deep_running(void) { return s_model != nullptr; }
@@ -40,6 +52,7 @@ int  cw_deep_last_run_ms(void) { return s_run_ms; }
 
 void cw_deep_stop(void)
 {
+    for (int i = 0; i < 100 && s_busy; i++) vTaskDelay(pdMS_TO_TICKS(100));   /* let a running window end */
     delete s_model; s_model = nullptr;
     heap_caps_free(s_ring); heap_caps_free(s_spec); heap_caps_free(s_logits);
     heap_caps_free(s_sums); heap_caps_free(s_w);
@@ -124,30 +137,75 @@ static int run_window(long start_sample, long end_sample)
     return nout;
 }
 
+static void worker(void *)
+{
+    for (;;) {
+        xSemaphoreTake(s_wake, portMAX_DELAY);
+        long end = s_job_end;
+        if (s_model) {
+            long sf = cwds_window_start(&s_st, end);
+            int nout = run_window(sf * CWDS_HOP, end);
+            if (nout > 0) {
+                cwds_add_window(&s_st, sf, s_logits, nout, false);
+                char t[64];
+                size_t k = cwds_take(&s_st, s_job_final, t, sizeof t);
+                xSemaphoreTake(s_lock, portMAX_DELAY);
+                for (size_t j = 0; j < k && s_text_n + 1 < TEXT_CAP; j++) s_text[s_text_n++] = t[j];
+                s_text[s_text_n] = 0;
+                xSemaphoreGive(s_lock);
+            }
+        }
+        /* A run that took longer than the step leaves a window due: run it now rather than
+         * waiting for the next feed, so no second of audio is skipped (F05). */
+        if (s_model && !s_job_final && s_total >= s_next_run) {
+            s_job_end = s_total;
+            s_next_run = s_total + STEP_SAMPLES;
+            xSemaphoreGive(s_wake);
+        } else {
+            s_busy = false;
+        }
+    }
+}
+
+void cw_deep_flush(void)
+{
+    for (int i = 0; i < 200 && s_busy; i++) vTaskDelay(pdMS_TO_TICKS(100));
+    if (!s_model || !s_task || s_busy || s_total < MIN_SAMPLES) return;
+    s_job_end = s_total; s_job_final = true; s_busy = true;
+    xSemaphoreGive(s_wake);
+    for (int i = 0; i < 200 && s_busy; i++) vTaskDelay(pdMS_TO_TICKS(100));
+    s_job_final = false;
+}
+
 void cw_deep_feed(const float *audio, size_t n)
 {
     if (!s_model) return;
+    if (!s_lock) { s_lock = xSemaphoreCreateMutex(); s_wake = xSemaphoreCreateBinary(); }
+    if (!s_task && s_lock && s_wake) {
+        /* priority 1: below every other task, so the 1.8 s run only uses idle time. Stack in PSRAM. */
+        if (xTaskCreatePinnedToCoreWithCaps(worker, "cw_deep", 8192, NULL, 1, &s_task, tskNO_AFFINITY,
+                                            MALLOC_CAP_SPIRAM) != pdPASS) { s_task = NULL; return; }
+    }
+    if (!s_task) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
     for (size_t i = 0; i < n; i++) s_ring[(s_total + (long)i) % RING] = audio[i];
     s_total += (long)n;
-    while (s_total >= s_next_run) {
-        long end = s_next_run;
-        s_next_run += STEP_SAMPLES;
-        long sf = cwds_window_start(&s_st, end);
-        int nout = run_window(sf * CWDS_HOP, end);
-        if (nout <= 0) continue;
-        cwds_add_window(&s_st, sf, s_logits, nout, false);
-        char t[64];
-        size_t k = cwds_take(&s_st, false, t, sizeof t);
-        for (size_t j = 0; j < k && s_text_n + 1 < TEXT_CAP; j++) s_text[s_text_n++] = t[j];
-        s_text[s_text_n] = 0;
+    xSemaphoreGive(s_lock);
+    if (s_total >= s_next_run && !s_busy) {
+        s_job_end = s_total;
+        s_next_run = s_total + STEP_SAMPLES;
+        s_busy = true;
+        xSemaphoreGive(s_wake);
     }
 }
 
 size_t cw_deep_take(char *out, size_t cap)
 {
+    if (s_lock) xSemaphoreTake(s_lock, portMAX_DELAY);
     size_t n = s_text_n < cap - 1 ? s_text_n : cap - 1;
     memcpy(out, s_text, n); out[n] = 0;
     memmove(s_text, s_text + n, s_text_n - n + 1); s_text_n -= n;
+    if (s_lock) xSemaphoreGive(s_lock);
     return n;
 }
 
