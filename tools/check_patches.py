@@ -177,6 +177,12 @@ PATCHES = [
      "closing a CDC interface while a URB is in flight abort()s the device, i.e. "
      "a reboot on a busy port"),
 
+    ("apply_esp_dl_split_num_outputs.ps1", "repo",
+     "managed_components/espressif__esp-dl/dl/module/include/dl_module_split.hpp",
+     "QMX_ESPDL_SPLIT_COUNT",
+     "esp-dl reads ONNX Split num_outputs as a chunk size: the CW model's GLU "
+     "split makes 2-channel chunks and the depthwise Conv refuses to run"),
+
     ("apply_cdc_acm_in_error_rearm.ps1", "repo",
      "managed_components/espressif__usb_host_cdc_acm/cdc_acm_host.c",
      "QMX_CDC_IN_ERROR_REARM",
