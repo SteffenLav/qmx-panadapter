@@ -651,6 +651,11 @@ static void search_done_cb(lv_event_t *e)
 {
     (void)e;
     if (s_search_kb) lv_obj_add_flag(s_search_kb, LV_OBJ_FLAG_HIDDEN);
+    /* The check mark hid the keyboard but left the box focused: the cursor kept
+     * blinking and a second tap raised no FOCUSED event, so the keyboard never
+     * came back (operator, 2026-12-18). Drop the focus; CLICKED below also
+     * raises the keyboard on every tap. */
+    if (s_search_ta) lv_obj_remove_state(s_search_ta, LV_STATE_FOCUSED | LV_STATE_FOCUS_KEY);
 }
 
 static void play_cb(lv_event_t *e)
@@ -922,7 +927,8 @@ static void modal_build(void)
     lv_obj_set_style_text_font(s_search_ta, &font_ui_latin_28, 0);
     ui_theme_style_textarea(s_search_ta);
     lv_obj_set_style_radius(s_search_ta, 28, 0);
-        lv_obj_add_event_cb(s_search_ta, search_focus_cb, LV_EVENT_FOCUSED,       NULL);
+    lv_obj_add_event_cb(s_search_ta, search_focus_cb, LV_EVENT_FOCUSED,       NULL);
+    lv_obj_add_event_cb(s_search_ta, search_focus_cb, LV_EVENT_CLICKED,       NULL);
     lv_obj_add_event_cb(s_search_ta, search_done_cb,  LV_EVENT_DEFOCUSED,     NULL);
 
     lv_obj_t *rb = lv_button_create(s_panel);
