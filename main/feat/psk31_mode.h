@@ -5,11 +5,7 @@
 #include <stdint.h>
 #include "psk31.h"
 
-// The feature setting. Default on (operator 2026-12-14); a stored "off" stays off.
-bool psk31_mode_enabled(void);
-void psk31_mode_set_enabled(bool on);
-
-// True while the RTTY page runs as PSK31 (enabled AND last picked in the drawer).
+// True while the RTTY page runs as PSK31 (last picked in the drawer).
 bool psk31_mode_active(void);
 void psk31_mode_select(bool psk31);
 

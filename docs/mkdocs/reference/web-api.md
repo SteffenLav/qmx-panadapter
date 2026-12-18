@@ -171,7 +171,6 @@ to the panadapter.
 | `mute` | `on` (optional) | Mute the speaker. Without `on` it toggles. The answer carries `muted`. |
 | `cq_parity` | `value`: -1 any, 0 EVEN, 1 ODD | Set the CQ slot window of the FT8 page, the same as the TXCQ button |
 | `hop` | `page`: `ft8` or `wspr`; `op`: `hold`, `resume` or `next` | Hold band, Resume and Next band. Only while band hopping is on. Keys nothing. |
-| `psk31`, `olivia`, `navtex`, `wefax`, `sstv` | `on` | Switch that page on or off. All five default on. Without `on` it only reports. |
 | `cw_clear` | none | Clear the decoded-CW window. The transcript on the SD card stays. |
 | `cw_enable` | `on` | Switch the CW page on or off (default on) |
 | `cw_profile` | `idx` (profile number). The answer means "asked for"; it takes about a second. | Apply a stored CW profile to the radio |

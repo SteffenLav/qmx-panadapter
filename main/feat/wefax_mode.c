@@ -15,7 +15,7 @@ const wefax_station_t wefax_stations[] = {
 };
 const int wefax_nstations = sizeof wefax_stations / sizeof wefax_stations[0];
 
-static int s_en = -1, s_sel, s_stn, s_slant;    // s_en -1: not read yet
+static int s_loaded, s_sel, s_stn, s_slant;
 
 static void store(const char *key, uint8_t v)
 {
@@ -30,11 +30,10 @@ static void store(const char *key, uint8_t v)
  * asks, never reaches NVS. */
 static void load_all(void)
 {
-    if (s_en >= 0) return;
-    uint8_t en = 1, sel = 0, stn = 1;          // 7880 kHz
+    if (s_loaded) return;
+    uint8_t sel = 0, stn = 1;          // 7880 kHz
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_u8(h, "en", &en);
         nvs_get_u8(h, "sel", &sel);
         nvs_get_u8(h, "stn", &stn);
         int16_t sl = 0;
@@ -44,19 +43,10 @@ static void load_all(void)
     }
     s_sel = sel != 0;
     s_stn = stn < wefax_nstations ? stn : 1;
-    s_en = en != 0;
+    s_loaded = 1;
 }
 
-bool wefax_mode_enabled(void) { load_all(); return s_en; }
-
-void wefax_mode_set_enabled(bool on)
-{
-    if (wefax_mode_enabled() == on) return;
-    s_en = on;
-    store("en", on);
-}
-
-bool wefax_mode_active(void) { load_all(); return s_sel && s_en; }
+bool wefax_mode_active(void) { load_all(); return s_sel; }
 
 void wefax_mode_select(bool wefax)
 {

@@ -3,11 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// The feature setting. Default on (operator 2026-12-14); a stored "off" stays off.
-bool wefax_mode_enabled(void);
-void wefax_mode_set_enabled(bool on);
-
-// True while the RTTY page runs as WeFax (enabled AND last picked in the drawer).
+// True while the RTTY page runs as WeFax (last picked in the drawer).
 bool wefax_mode_active(void);
 void wefax_mode_select(bool wefax);
 

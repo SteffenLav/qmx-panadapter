@@ -1,8 +1,7 @@
 # PSK31, Olivia, NavTex, WeFax and SSTV
 
-These five modes share one page with RTTY. The Tab5 decodes them itself from the radio's audio, and the picture and text modes need no PC. To open one, open the **page picker** (swipe right from the left edge, or tap the left grip) and tap its tile: **PSK31/63**, **OLIVIA**, **NAVTEX**, **WEFAX** or **SSTV**. The picker is one screen with a tile for every mode. Each tile has a pictogram, the mode name, a small picture of the page, and a frame in the colour of its group. A small gold dot marks the page you came from. A mode that is switched off is dimmed and does not react to a tap. In the browser, use the same names in the menu.
+These five modes share one page with RTTY. The Tab5 decodes them itself from the radio's audio, and the picture and text modes need no PC. To open one, open the **page picker** (swipe right from the left edge, or tap the left grip) and tap its tile: **PSK31/63**, **OLIVIA**, **NAVTEX**, **WEFAX** or **SSTV**. The picker is one screen with a tile for every mode. Each tile has a pictogram, the mode name, a small picture of the page, and a frame in the colour of its group. A small gold dot marks the page you came from. The browser has the same board.
 
-All five are **on by default**. Each has its own switch: the browser's Misc menu, or `{"action":"psk31","on":false}` (and `olivia`, `navtex`, `wefax`, `sstv`) in the [Web API](../reference/web-api.md). A mode that is switched off has no door.
 
 !!! note "What has been proven"
     Each decoder is tested on the PC against generated signals. PSK31 and Olivia are also tested against fldigi. Olivia and PSK31 sending, and SSTV sending, were keyed on 20 m into a dummy load. **NavTex and WeFax were not received off air by the author.** Their frequencies are listed below so users can test them.

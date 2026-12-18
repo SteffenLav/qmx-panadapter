@@ -3,11 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// The feature setting. Default on (operator 2026-12-14); a stored "off" stays off.
-bool sstv_mode_enabled(void);
-void sstv_mode_set_enabled(bool on);
-
-// True while the RTTY page runs as SSTV (enabled AND last picked in the drawer).
+// True while the RTTY page runs as SSTV (last picked in the drawer).
 bool sstv_mode_active(void);
 void sstv_mode_select(bool sstv);
 

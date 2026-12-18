@@ -1007,11 +1007,6 @@ static esp_err_t status_handler(httpd_req_t *req)
         cJSON_AddStringToObject(root, "rtty_var", v == RTTY_VAR_SSTV ? "sstv" :
                                 v == RTTY_VAR_WEFAX ? "wefax" : v == RTTY_VAR_NAVTEX ? "navtex" :
                                 v == RTTY_VAR_PSK31 ? "psk31" : v == RTTY_VAR_OLIVIA ? "olivia" : "");
-        cJSON_AddBoolToObject(root, "psk31_on", psk31_mode_enabled());
-        cJSON_AddBoolToObject(root, "olivia_on", olivia_mode_enabled());
-        cJSON_AddBoolToObject(root, "sstv_on", sstv_mode_enabled());
-        cJSON_AddBoolToObject(root, "wefax_on", wefax_mode_enabled());
-        cJSON_AddBoolToObject(root, "navtex_on", navtex_mode_enabled());
     }
     /* ⚠ ALSO IN /api/settings, AND BOTH ARE NEEDED. The web UI shows or hides
      * the whole WSPR card from THIS field, on the 1 Hz status poll - it never
@@ -2963,11 +2958,11 @@ static esp_err_t cmd_handler(httpd_req_t *req)
                     ui_request_rtty_variant(RTTY_VAR_RTTY);   /* the others have their own names */
                 else ui_request_base_mode_m(UI_MODE_RTTY);
             }
-            else if (!strcmp(scr, "psk31") && psk31_mode_enabled())   ui_request_rtty_variant(RTTY_VAR_PSK31);
-            else if (!strcmp(scr, "olivia") && olivia_mode_enabled()) ui_request_rtty_variant(RTTY_VAR_OLIVIA);
-            else if (!strcmp(scr, "sstv") && sstv_mode_enabled())     ui_request_rtty_variant(RTTY_VAR_SSTV);
-            else if (!strcmp(scr, "wefax") && wefax_mode_enabled())   ui_request_rtty_variant(RTTY_VAR_WEFAX);
-            else if (!strcmp(scr, "navtex") && navtex_mode_enabled()) ui_request_rtty_variant(RTTY_VAR_NAVTEX);
+            else if (!strcmp(scr, "psk31"))   ui_request_rtty_variant(RTTY_VAR_PSK31);
+            else if (!strcmp(scr, "olivia")) ui_request_rtty_variant(RTTY_VAR_OLIVIA);
+            else if (!strcmp(scr, "sstv"))     ui_request_rtty_variant(RTTY_VAR_SSTV);
+            else if (!strcmp(scr, "wefax"))   ui_request_rtty_variant(RTTY_VAR_WEFAX);
+            else if (!strcmp(scr, "navtex")) ui_request_rtty_variant(RTTY_VAR_NAVTEX);
             else if (!strcmp(scr, "pan") || !strcmp(scr, "panadapter")) {
                 ui_request_base_mode_m(UI_MODE_PANADAPTER);
             }
@@ -5062,20 +5057,6 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         const esp_err_t pe = web_pic_cmd(req, action, root);
         cJSON_Delete(root);
         return pe;
-    } else if (action && strcmp(action, "olivia") == 0) {
-        /* F08: {"action":"olivia","on":true} puts the MODE: OLIVIA button in
-         * the drawer (saved in NVS); without "on" it only reports. */
-        cJSON *j = cJSON_GetObjectItem(root, "on");
-        if (cJSON_IsBool(j)) {
-            olivia_mode_set_enabled(cJSON_IsTrue(j));
-            ESP_LOGI(TAG, "olivia: %s", cJSON_IsTrue(j) ? "on" : "off");
-        }
-        cJSON_Delete(root);
-        char body[64];
-        snprintf(body, sizeof(body), "{\"ok\":true,\"on\":%s}", olivia_mode_enabled() ? "true" : "false");
-        httpd_resp_set_type(req, "application/json");
-        httpd_resp_sendstr(req, body);
-        return ESP_OK;
     } else if (action && strcmp(action, "wavelog_live") == 0) {
         /* F43: {"action":"wavelog_live","on":true} sends the dial frequency and
          * mode to Cloudlog / Wavelog (api/radio). Without "on" it only reports.
@@ -5089,20 +5070,6 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         snprintf(body, sizeof body,
                  "{\"ok\":true,\"on\":%s,\"sent\":%d,\"status\":%d,\"hz\":%u,\"mode\":\"%s\",\"error\":\"%s\"}",
                  wavelog_radio_enabled() ? "true" : "false", st.sent, st.last_status, st.hz, st.mode, st.error);
-        httpd_resp_set_type(req, "application/json");
-        httpd_resp_sendstr(req, body);
-        return ESP_OK;
-    } else if (action && strcmp(action, "psk31") == 0) {
-        /* F06: {"action":"psk31","on":true} puts the MODE: PSK31 button in the
-         * drawer (saved in NVS); without "on" it only reports. Receive only. */
-        cJSON *j = cJSON_GetObjectItem(root, "on");
-        if (cJSON_IsBool(j)) {
-            psk31_mode_set_enabled(cJSON_IsTrue(j));
-            ESP_LOGI(TAG, "psk31: %s", cJSON_IsTrue(j) ? "on" : "off");
-        }
-        cJSON_Delete(root);
-        char body[64];
-        snprintf(body, sizeof(body), "{\"ok\":true,\"on\":%s}", psk31_mode_enabled() ? "true" : "false");
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, body);
         return ESP_OK;

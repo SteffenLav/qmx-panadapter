@@ -23,7 +23,7 @@ swipe, as a Bluetooth mouse click always did. From **v2.0.2** a tap on the
 bottom grip opens the memory channel picker, and on the SelfSpotter map a tap on
 the right grip opens its drawer.
 
-**The page picker is a wall of mode tiles.** It fills the screen. Each of the 12 modes has one tile, and the tiles are colour-coded in four groups: Operate (Panadapter, CW), Weak signal (FT8, FT4, JS8, WSPR), Keyboard text (RTTY, PSK31/63, Olivia) and Pictures and charts (SSTV, WeFax, NavTex). One tap on a tile opens that mode and closes the picker. A small gold dot marks the page you came from. A mode that is switched off is dimmed and does not react. There is no close button: you always pick one of the tiles, and the tile of the current page keeps you where you are.
+**The page picker is a wall of mode tiles.** It fills the screen. Each of the 12 modes has one tile, and the tiles are colour-coded in four groups: Operate (Panadapter, CW), Weak signal (FT8, FT4, JS8, WSPR), Keyboard text (RTTY, PSK31/63, Olivia) and Pictures and charts (SSTV, WeFax, NavTex). One tap on a tile opens that mode and closes the picker. A small gold dot marks the page you came from. The CW tile is dimmed and does not react while the CW page is switched off. There is no close button: you always pick one of the tiles, and the tile of the current page keeps you where you are.
 
 | Group | Tiles | Picture on the tile |
 |---|---|---|

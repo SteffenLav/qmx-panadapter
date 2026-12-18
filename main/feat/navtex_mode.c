@@ -5,7 +5,7 @@
 
 #define NS "navtex"
 
-static int s_en = -1, s_sel;    // s_en -1: not read yet
+static int s_loaded, s_sel;
 
 static void store(const char *key, bool v)
 {
@@ -18,28 +18,18 @@ static void store(const char *key, bool v)
 
 static void load_all(void)
 {
-    if (s_en >= 0) return;
-    uint8_t en = 1, sel = 0;
+    if (s_loaded) return;
+    uint8_t sel = 0;
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READONLY, &h) == ESP_OK) {
-        nvs_get_u8(h, "en", &en);
         nvs_get_u8(h, "sel", &sel);
         nvs_close(h);
     }
     s_sel = sel != 0;
-    s_en = en != 0;
+    s_loaded = 1;
 }
 
-bool navtex_mode_enabled(void) { load_all(); return s_en; }
-
-void navtex_mode_set_enabled(bool on)
-{
-    if (navtex_mode_enabled() == on) return;
-    s_en = on;
-    store("en", on);
-}
-
-bool navtex_mode_active(void) { load_all(); return s_sel && s_en; }
+bool navtex_mode_active(void) { load_all(); return s_sel; }
 
 void navtex_mode_select(bool navtex)
 {

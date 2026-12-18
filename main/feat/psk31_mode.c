@@ -7,7 +7,7 @@
 
 #define NS "psk31"
 
-static int s_en = -1, s_sel = -1, s_63 = -1;    // -1: not read yet
+static int s_loaded, s_sel, s_63;
 
 static int load(const char *key, uint8_t def)
 {
@@ -33,10 +33,10 @@ static void store(const char *key, bool v)
  * so the audio task, which also asks, never reaches NVS. */
 static void load_all(void)
 {
-    if (s_en >= 0) return;
+    if (s_loaded) return;
     s_sel = load("sel", 0);
-    s_en = load("en", 1);
     s_63 = load("b63", 0);
+    s_loaded = 1;
 }
 
 bool psk31_mode_is_63(void)
@@ -52,23 +52,10 @@ void psk31_mode_set_63(bool on)
     store("b63", on);
 }
 
-bool psk31_mode_enabled(void)
-{
-    load_all();
-    return s_en;
-}
-
-void psk31_mode_set_enabled(bool on)
-{
-    if (psk31_mode_enabled() == on) return;
-    s_en = on;
-    store("en", on);
-}
-
 bool psk31_mode_active(void)
 {
     load_all();
-    return s_sel && s_en;
+    return s_sel;
 }
 
 void psk31_mode_select(bool psk31)

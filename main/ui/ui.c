@@ -23514,11 +23514,6 @@ static bool ld_mode_offered(int m)
 {
     switch (m) {
     case LD_M_CW:     return settings_get_cw_page_en();
-    case LD_M_PSK31:  return psk31_mode_enabled();
-    case LD_M_OLIVIA: return olivia_mode_enabled();
-    case LD_M_NAVTEX: return navtex_mode_enabled();
-    case LD_M_SSTV:   return sstv_mode_enabled();
-    case LD_M_WEFAX:  return wefax_mode_enabled();
     default:          return true;
     }
 }

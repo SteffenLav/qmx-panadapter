@@ -1289,7 +1289,6 @@
 #mode-board .mb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
 #mode-board .mb-tile { position: relative; display: block; text-align: left; background: #0b121a; border: 2px solid var(--g); border-radius: 20px; padding: 14px 18px 12px; min-height: 150px; cursor: pointer; font: inherit; }
 #mode-board .mb-tile:hover { background: #111b27; }
-#mode-board .mb-tile[disabled] { opacity: .3; cursor: default; }
 #mode-board .mb-row { display: flex; align-items: center; gap: 12px; color: var(--g); }
 #mode-board .mb-ic { width: 40px; height: 40px; flex: none; }
 #mode-board .mb-name { font-size: 28px; font-weight: 700; color: var(--n); }
@@ -1905,11 +1904,6 @@
         <a href="#" id="prop-btn" title="Who has heard YOU lately, from PSK Reporter - receivers, distance, bearing and the signal report they gave you">Who has heard me (24 h)</a>
         <a href="/ss.bmp" id="ss-link" target="_blank" title="Opens in a new tab straight away - quickest way to just look at the screen">Tab5 screenshot</a> <a href="#" id="ss-save" title="Saves a PNG file - slower, but the format forums and apps accept">(save PNG)</a>
         <a href="#" id="wl-live-link" title="Tell your Cloudlog or Wavelog server which frequency and mode the radio is on, so its radio box and log form follow the dial. One way: Wavelog does not tune the radio. Uses the server and API key set under Cloudlog upload.">Wavelog live: <span id="wl-live-state">?</span></a>
-        <a href="#" id="psk31-link" title="PSK31: adds a MODE: PSK31 button to the Tab5 mode drawer.">PSK31: <span id="psk31-state">?</span></a>
-        <a href="#" id="olivia-link" title="Olivia: adds Olivia to the Tab5 mode drawer.">Olivia: <span id="olivia-state">?</span></a>
-        <a href="#" id="sstv-link" title="SSTV: adds SSTV to the Tab5 mode drawer.">SSTV: <span id="sstv-state">?</span></a>
-        <a href="#" id="wefax-link" title="WeFax: adds WeFax to the Tab5 mode drawer.">WeFax: <span id="wefax-state">?</span></a>
-        <a href="#" id="navtex-link" title="NavTex: adds NavTex to the Tab5 mode drawer.">NavTex: <span id="navtex-state">?</span></a>
         <a href="#" id="server-mode-link" title="Stop the Tab5 drawing its screen and running its speaker, and keep serving this page. Measured: it hands back about half of core 0 and a fifth of core 1. A touch on the Tab5 ends it.">Server mode: <span id="server-mode-state">off</span></a>
         <a href="#" id="rxrec-link" title="Record the demodulated receiver audio to a WAV file on the microSD card (12 kHz mono). Press again to stop.">Record RX audio: <span id="rxrec-state">?</span></a>
         <a href="#" id="voice-link" title="Four SSB voice messages: record or upload, listen, send it on the air. Needs the microSD card.">Voice messages (SSB)</a>
@@ -2000,11 +1994,11 @@
         <a href="#" class="screen-to" data-screen="panadapter" style="color:#FFFFFF" title="Show the spectrum and waterfall on the Tab5">Switch to Panadapter</a>
         <a href="#" class="screen-to" data-screen="cw" style="color:#5CB4F0" title="Open the CW page on the Tab5">Switch to CW</a>
         <a href="#" class="screen-to" data-screen="rtty" style="color:#E08AE0" title="Open the RTTY page on the Tab5">Switch to RTTY</a>
-        <a href="#" class="screen-to" data-screen="psk31" style="color:#E08AE0; display:none" title="Open the PSK31 page on the Tab5">Switch to PSK31</a>
-        <a href="#" class="screen-to" data-screen="olivia" style="color:#E08AE0; display:none" title="Open the Olivia page on the Tab5">Switch to Olivia</a>
-        <a href="#" class="screen-to" data-screen="sstv" style="color:#E08AE0; display:none" title="Open the SSTV page on the Tab5">Switch to SSTV</a>
-        <a href="#" class="screen-to" data-screen="wefax" style="color:#E08AE0; display:none" title="Open the WeFax page on the Tab5">Switch to WeFax</a>
-        <a href="#" class="screen-to" data-screen="navtex" style="color:#E08AE0; display:none" title="Open the NavTex page on the Tab5">Switch to NavTex</a>
+        <a href="#" class="screen-to" data-screen="psk31" style="color:#E08AE0" title="Open the PSK31 page on the Tab5">Switch to PSK31</a>
+        <a href="#" class="screen-to" data-screen="olivia" style="color:#E08AE0" title="Open the Olivia page on the Tab5">Switch to Olivia</a>
+        <a href="#" class="screen-to" data-screen="sstv" style="color:#E08AE0" title="Open the SSTV page on the Tab5">Switch to SSTV</a>
+        <a href="#" class="screen-to" data-screen="wefax" style="color:#E08AE0" title="Open the WeFax page on the Tab5">Switch to WeFax</a>
+        <a href="#" class="screen-to" data-screen="navtex" style="color:#E08AE0" title="Open the NavTex page on the Tab5">Switch to NavTex</a>
         <a href="#" class="screen-to" data-screen="ft8" style="color:#FFD700" title="Open the FT8 page on the Tab5 and select FT8">Switch to FT8</a>
         <a href="#" class="screen-to" data-screen="ft4" style="color:#FF6A00" title="Open the FT8 page on the Tab5 and select FT4">Switch to FT4</a>
         <a href="#" class="screen-to" data-screen="js8" style="color:#E040FB" title="Open the FT8 page on the Tab5 and select JS8">Switch to JS8</a>
@@ -3820,28 +3814,6 @@ function adifImportMessage(j) {
     }
   });
 })();
-
-/* The optional-mode switches. The device holds the state; this only asks. */
-["psk31", "olivia", "sstv", "wefax", "navtex"].forEach(function (mode) {
-  const link = document.getElementById(mode + "-link");
-  const out = document.getElementById(mode + "-state");
-  if (!link || !out) return;
-  async function cmd(body) {
-    const r = await fetch("/api/cmd", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    });
-    const j = await r.json();
-    out.textContent = j.on ? "on" : "off";
-    return j.on;
-  }
-  cmd({ action: mode }).catch(function () {});
-  link.addEventListener("click", function (e) {
-    e.preventDefault();
-    cmd({ action: mode, on: out.textContent !== "on" })
-      .catch(function () { alert("No answer from the Tab5."); });
-  });
-});
 
 /* F43: Wavelog live link switch. The device holds the state; this only asks. */
 (function () {
@@ -9339,7 +9311,7 @@ async function rttySend(body, poll = true) {
 
 
 /* ⭐ THE MODE BOARD - see the CSS note. Same destinations as the Switch-to
-   links (set_screen), same switched-off rule as the Tab5. Esc or a click on
+   links (set_screen), Esc or a click on
    the empty background closes it without choosing. */
 function modeBoardOpen() { const b = document.getElementById("mode-board"); if (b) b.hidden = false; }
 function modeBoardClose() { const b = document.getElementById("mode-board"); if (b) b.hidden = true; }
@@ -9353,8 +9325,6 @@ function modeBoardSync(s) {
   const page = s.rtty_var || s.screen || "panadapter";
   b.querySelectorAll(".mb-tile").forEach((t) => {
     const k = t.dataset.screen;
-    const off = /^(psk31|olivia|sstv|wefax|navtex)$/.test(k) && !s[k + "_on"];
-    t.disabled = off;
     const here = page === "ft8" ? k === ft8Proto().toLowerCase() : k === page;
     t.querySelector(".mb-dot").hidden = !here;
   });
@@ -9367,7 +9337,6 @@ function modeBoardSync(s) {
   b.addEventListener("click", async (e) => {
     const t = e.target.closest(".mb-tile");
     if (!t) { if (e.target === b || e.target.classList.contains("mb-wrap")) modeBoardClose(); return; }
-    if (t.disabled) return;
     modeBoardClose();
     await sendCmd({ action: "set_screen", screen: t.dataset.screen }, { quiet: true });
   });
@@ -9857,8 +9826,6 @@ async function tick() {
          already here in lastFtProto, so ask the page which of the three it is
          and dim only that one. */
       const page = s.rtty_var || s.screen || "panadapter";
-      if (/^(psk31|olivia|sstv|wefax|navtex)$/.test(a.dataset.screen))
-        a.style.display = s[a.dataset.screen + "_on"] ? "" : "none";
       const here = page === "ft8"
                  ? a.dataset.screen === ft8Proto().toLowerCase()
                  : a.dataset.screen === page;

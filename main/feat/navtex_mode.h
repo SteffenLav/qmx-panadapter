@@ -4,11 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// The feature setting. Default on (operator 2026-12-14); a stored "off" stays off.
-bool navtex_mode_enabled(void);
-void navtex_mode_set_enabled(bool on);
-
-// True while the RTTY page runs as NavTex (enabled AND last picked in the drawer).
+// True while the RTTY page runs as NavTex (last picked in the drawer).
 bool navtex_mode_active(void);
 void navtex_mode_select(bool navtex);
 

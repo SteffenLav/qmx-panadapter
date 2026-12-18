@@ -189,8 +189,6 @@ static void add_names(cJSON *r, const char *key, char (*names)[40], int n)
 
 static void sstv(const cJSON *root, cJSON *r)
 {
-    const cJSON *j = cJSON_GetObjectItem(root, "on");
-    if (cJSON_IsBool(j)) sstv_mode_set_enabled(cJSON_IsTrue(j));
     int v;
     if (num(root, "freq", &v) && v >= 0 && v < sstv_nfreqs && sstv_mode_freq_ok(v)) {
         sstv_mode_set_freq(v);
@@ -213,7 +211,6 @@ static void sstv(const cJSON *root, cJSON *r)
         }
     }
     const char *m = sstv_rx_mode(), *h = sstv_rx_hunting();
-    cJSON_AddBoolToObject(r, "on", sstv_mode_enabled());
     cJSON_AddBoolToObject(r, "active", sstv_mode_active());
     cJSON_AddStringToObject(r, "mode", m ? m : "");
     cJSON_AddStringToObject(r, "hunting", h ? h : "");
@@ -232,8 +229,6 @@ static void sstv(const cJSON *root, cJSON *r)
 
 static void wefax(const cJSON *root, cJSON *r)
 {
-    const cJSON *j = cJSON_GetObjectItem(root, "on");
-    if (cJSON_IsBool(j)) wefax_mode_set_enabled(cJSON_IsTrue(j));
     int v;
     if (num(root, "station", &v) && v >= 0 && v < wefax_nstations && v != wefax_mode_station()) {
         wefax_mode_set_station(v);
@@ -251,7 +246,6 @@ static void wefax(const cJSON *root, cJSON *r)
         char (*names)[40] = heap_caps_malloc(PIC_GALLERY_MAX * 40, MALLOC_CAP_SPIRAM);
         if (names) { add_names(r, "names", names, wefax_rx_list(names, PIC_GALLERY_MAX)); free(names); }
     }
-    cJSON_AddBoolToObject(r, "on", wefax_mode_enabled());
     cJSON_AddBoolToObject(r, "active", wefax_mode_active());
     cJSON_AddNumberToObject(r, "rows", wefax_rx_rows());
     cJSON_AddNumberToObject(r, "gen", wefax_rx_gen());
@@ -270,8 +264,6 @@ static void wefax(const cJSON *root, cJSON *r)
 
 static void navtex(const cJSON *root, cJSON *r)
 {
-    const cJSON *j = cJSON_GetObjectItem(root, "on");
-    if (cJSON_IsBool(j)) navtex_mode_set_enabled(cJSON_IsTrue(j));
     int v;
     // The channel in Hz, as the Tab5's buttons name it.
     if (num(root, "chan", &v) && v > 1000000 && v < 30000000) {
@@ -284,7 +276,6 @@ static void navtex(const cJSON *root, cJSON *r)
         const navtex_msg_t *m = v < 0 ? navtex_msg_open(log) : navtex_msg_get(log, v);
         cJSON_AddStringToObject(r, "text", m ? m->text : "");
     }
-    cJSON_AddBoolToObject(r, "on", navtex_mode_enabled());
     cJSON_AddBoolToObject(r, "active", navtex_mode_active());
     cJSON_AddNumberToObject(r, "dial", navtex_mode_dial_hz() + NAVTEX_AUDIO_HZ);
     cJSON *a = cJSON_AddArrayToObject(r, "msgs");

@@ -8,7 +8,7 @@
 
 #define NS "olivia"
 
-static int s_en = -1, s_sel = -1, s_idx;    // -1: not read yet
+static int s_loaded, s_sel, s_idx;
 
 static int load(const char *key, uint8_t def)
 {
@@ -34,30 +34,17 @@ static void store(const char *key, uint8_t v)
  * audio task, which also asks, never reaches NVS. */
 static void load_all(void)
 {
-    if (s_en >= 0) return;
+    if (s_loaded) return;
     s_sel = load("sel", 0) != 0;
     s_idx = load("mode", 0);                    // 0 = 8/250
     if (s_idx >= olivia_nmodes) s_idx = 0;
-    s_en = load("en", 1) != 0;
-}
-
-bool olivia_mode_enabled(void)
-{
-    load_all();
-    return s_en;
-}
-
-void olivia_mode_set_enabled(bool on)
-{
-    if (olivia_mode_enabled() == on) return;
-    s_en = on;
-    store("en", on);
+    s_loaded = 1;
 }
 
 bool olivia_mode_active(void)
 {
     load_all();
-    return s_sel && s_en;
+    return s_sel;
 }
 
 void olivia_mode_select(bool olivia)
