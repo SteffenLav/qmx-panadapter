@@ -1079,6 +1079,10 @@ The session persists across a restart on purpose — a battery change in the fie
 should not lose it — but it is deliberately **not** included in a config backup,
 so restoring an old backup can never re-activate a park you are nowhere near.
 
+### Places nearby, On air now and Self-spot
+
+The Activation window also has **Places nearby** (parks, summits and other places around your grid, 20 kinds of place), **On air now** (activators spotted in the last 30 minutes) and, for POTA, **Self-spot**. A tap on a place fills in the programme and the reference. See [Activations: Self-spot, On air now, Places nearby and Spot alerts](field-work.md).
+
 ### Scheduled events — what is on
 
 The Activation window carries a **Scheduled events** button (keyboard shortcut
