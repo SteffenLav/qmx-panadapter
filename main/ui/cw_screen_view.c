@@ -382,7 +382,7 @@ static void refresh_mem_labels(void)
     /* ASCII fallback only - an em-dash is outside the compiled montserrat
      * glyph range and renders as a tofu box (hardware-observed 2026-08-01).
      *
-     * ⛔ NO "Park: " PREFIX ON THE INHERITED FORM, and the reason is pixels,
+     * ⛔ NO "Ref: " PREFIX ON THE INHERITED FORM (it said "Park: " until 2026-12-18; it is not only parks), and the reason is pixels,
      * not taste. The button is PANE_W-20 = 300 px and the label is
      * montserrat_22; act_ref holds up to 15 characters and the longest
      * programme word is WWBOTA, so "Park: DL/BE-001 (WWBOTA)" is about 30
@@ -392,9 +392,9 @@ static void refresh_mem_labels(void)
     if (s_lbl_park) {
         char ref[16];
         const char *prog = NULL;
-        if (!park_resolve(ref, sizeof(ref), &prog)) lv_label_set_text(s_lbl_park, "Park: --");
+        if (!park_resolve(ref, sizeof(ref), &prog)) lv_label_set_text(s_lbl_park, "Ref: --");
         else if (prog)  lv_label_set_text_fmt(s_lbl_park, "%s %s", prog, ref);
-        else            lv_label_set_text_fmt(s_lbl_park, "Park: %s", ref);
+        else            lv_label_set_text_fmt(s_lbl_park, "Ref: %s", ref);
     }
 }
 
@@ -952,7 +952,7 @@ static void park_build(void)
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *title = lv_label_create(panel);
-    lv_label_set_text(title, "POTA park reference");
+    lv_label_set_text(title, "Reference for {PARK}");
     lv_obj_set_style_text_color(title, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_text_font(title, &lv_font_montserrat_28, 0);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -2392,7 +2392,7 @@ void cw_screen_view_init(lv_obj_t *parent)
     lv_obj_t *bpark = make_pane_btn(s_pane, 10, 110, 150, 44, 0x1c2128, 0x7a4a10);
     lv_obj_add_event_cb(bpark, park_clicked_cb, LV_EVENT_CLICKED, NULL);
     s_lbl_park = lv_label_create(bpark);
-    lv_label_set_text(s_lbl_park, "Park: --");
+    lv_label_set_text(s_lbl_park, "Ref: --");
     lv_obj_set_style_text_color(s_lbl_park, lv_color_hex(0xFFA040), 0);
     lv_obj_set_style_text_font(s_lbl_park, &lv_font_montserrat_22, 0);
     lv_obj_center(s_lbl_park);
