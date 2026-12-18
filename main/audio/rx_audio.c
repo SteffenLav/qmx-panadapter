@@ -3391,7 +3391,27 @@ bool rx_audio_is_enabled(void) { return s_enabled; }
  * periodic users on the device - and MEASURED 2026-10-15, their transfers also
  * pause the WebSocket for 300-716 ms EVERY ~31 SECONDS, which a web listener
  * hears as a break-up twice a minute. Same cost, same answer. */
-bool rx_audio_any_listener(void) { return s_enabled || s_web_en; }
+/* ⭐ THE SELFSPOTTER OWNS THE BOARD WHILE IT IS OPEN (operator, 2026-12-18:
+ * "why does the user need to listen while self-spotting?"). The speaker chain is
+ * suspended for that time and the feeds run; leaving restores it. Session only,
+ * never persisted. A browser listener is not ours to remove: s_web_en still
+ * holds the feeds off, exactly as before. */
+static bool s_map_claim = false;
+static bool s_map_suspended = false;   /* true only if WE did the suspending */
+
+void rx_audio_map_claim(bool on)
+{
+    if (on == s_map_claim) return;
+    s_map_claim = on;
+    if (on) {
+        if (s_enabled && !s_suspended) { s_map_suspended = true; rx_audio_suspend(true); }
+    } else if (s_map_suspended) {
+        s_map_suspended = false;
+        rx_audio_suspend(false);
+    }
+}
+
+bool rx_audio_any_listener(void) { return (s_enabled && !s_map_claim) || s_web_en; }
 
 /* See rx_audio.h at RX_AUDIO_HOLDS_OFF_FEEDS for why this is separate. */
 bool rx_audio_holds_off_feeds(void)

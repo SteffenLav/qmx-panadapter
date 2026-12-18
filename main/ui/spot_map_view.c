@@ -3191,9 +3191,8 @@ void spot_map_view_init(lv_obj_t *parent)
      * alongside s_grid_warn. */
     s_audio_warn = lv_label_create(s_overlay);
     lv_label_set_text(s_audio_warn,
-        LV_SYMBOL_WARNING " Held off while anyone is listening - "
-        "turn RX audio off, and stop any browser listening, to collect "
-        "spots again");
+        LV_SYMBOL_WARNING " Spots held off while a browser is listening - "
+        "close the web audio to collect spots");
     lv_obj_set_style_text_font(s_audio_warn, &lv_font_montserrat_20, 0);
     lv_obj_set_style_text_color(s_audio_warn, lv_color_hex(0xFFA040), 0);
     lv_obj_set_style_bg_color(s_audio_warn, lv_color_hex(0x1a1206), 0);
@@ -3603,6 +3602,7 @@ void spot_map_view_show(void)
     // order". An overlay has to raise itself every time it is shown.
     lv_obj_move_foreground(s_overlay);
     s_active = true;
+    rx_audio_map_claim(true);   /* the speaker steps aside while the SelfSpotter is open */
     if (s_refresh_timer) lv_timer_resume(s_refresh_timer);
     if (s_pinch_timer) lv_timer_resume(s_pinch_timer);
     map_mark_dirty();
@@ -3615,6 +3615,7 @@ void spot_map_view_hide(void)
 {
     if (!s_overlay) return;
     s_active = false;
+    rx_audio_map_claim(false);   /* and comes back when it closes */
     if (s_refresh_timer) lv_timer_pause(s_refresh_timer);
     if (s_pinch_timer) lv_timer_pause(s_pinch_timer);
     if (s_map_cache_timer) lv_timer_pause(s_map_cache_timer);

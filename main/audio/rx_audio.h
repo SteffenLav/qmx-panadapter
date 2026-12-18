@@ -224,6 +224,11 @@ void rx_audio_apply_settings(void);
  * Muting is not a substitute: a muted chain still filters, demodulates, runs
  * the AGC and writes the codec. It costs the same and produces silence. */
 void     rx_audio_suspend(bool on);
+
+/* The SelfSpotter is open: suspend the speaker chain (if it was on) and let the
+ * spot feeds run; false restores it. Session only. A web listener still holds
+ * the feeds off. */
+void     rx_audio_map_claim(bool on);
 bool     rx_audio_is_suspended(void);
 /* Wake the task out of its idle block - a consumer that is not the speaker
  * or the browser (rtty_rx) has just turned on. */
