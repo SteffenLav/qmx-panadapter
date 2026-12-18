@@ -164,8 +164,8 @@ auto-notch are measured and not yet judged by ear on a live band *(Samuel W7STF)
 [Web DSP](#web-dsp).
 
 **Web Radio** *(needs WiFi)* — An internet radio player on the Tab5, for when the bands
-are quiet: search and a genre filter over the radio-browser.info directory, six memory
-slots, and playback that continues after you close the player. See
+are quiet: search and a genre filter over the radio-browser.info directory, six favourite
+tiles, and playback that stops when you close the player's window. See
 [Web Radio](#web-radio).
 
 ### Tune and control the radio
@@ -834,10 +834,9 @@ Full chapter: [tab5.lav.dk/guide/rtty](https://tab5.lav.dk/guide/rtty/)
 An internet radio player on the Tab5, for when the bands are quiet *(from v1.24.0)*. Opens from **Web Radio** in the settings drawer. Browses the
 [radio-browser.info](https://www.radio-browser.info) directory with a text
 search and a genre filter that compose together, shows the station's ICY
-title as it changes track to track, and keeps **six memory slots**: tap plays
-a saved station, long-press stores whatever is currently playing. Closing the
-player does not stop it — playback is a background task, so you can go back
-to the panadapter and keep listening. Decoding runs on the Tab5 itself; the
+title as it changes track to track, and keeps **six favourite tiles**: tap plays
+a saved station, long-press stores whatever is currently playing. **It plays only
+while its window is open**: closing the window stops the stream. Decoding runs on the Tab5 itself; the
 radio and its I/Q are untouched.
 
 Full chapter: [tab5.lav.dk/guide/webradio](https://tab5.lav.dk/guide/webradio/)
