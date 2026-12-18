@@ -64,6 +64,8 @@ Below the list:
 
 - **DX** — the furthest station of the session, which is usually the number you actually want.
 - **WSPRNET** — whether spots are being published. **"N calls heard"** is the number of different callsigns in the decode list. Every decode is sent to wsprnet, the same as WSJT-X does. Up to v2.2.0 a station was only sent after it had been heard twice, which with band hopping left most single sightings unreported. The **sent** count beside it is the total accepted by wsprnet since the Tab5 started *(v2.0.0)*, so after a night it shows the whole night, not the last two-minute pass. It starts again from zero after a restart. In `/api/wspr` it is `net.sent_total`.
+- **PSK Reporter** — every decoded WSPR spot is also reported to PSK Reporter when **Report to PSK Reporter** is on (the default; see [Settings](settings.md)). The report carries the transmitter frequency (the dial plus the audio centre) and the mode `WSPR`. A spot with no measured signal-to-noise, an unknown dial, or your own callsign is not reported. A WSPR-only station therefore shows on the PSK Reporter map.
+- **Simulation:** a simulated (phantom) station's spot is never sent to wsprnet.org or to PSK Reporter.
 - **Flush** — empties the decode list. It asks first, because the list is also the upload queue: anything not yet sent to wsprnet goes with it.
 
 !!! tip "With a mouse, point at a trace to see whose it is"
@@ -260,6 +262,7 @@ A few things worth knowing before you leave it running:
 
 - **Your radio is keyed for real,** for about 110 seconds at a time. Make sure it is connected to an antenna or a dummy load, and that the power it is producing matches what you declared.
 - **SWR protection still applies.** If the SWR limit in **Radio -> SWR protection** is exceeded, transmitting stops. From v1.19.0 that means the burst in flight is cut where it stands rather than running to its end, and arming the next one is refused until you clear the latch. Before v1.19.0 this page said so and the firmware did not do it - WSPR measured the SWR, wrote it in the log and carried on.
+  While the SWR latch is set, the **TX button on the WSPR page reads `SWR TRIP` and `tap to clear`**, and the countdown to the next burst stops. A tap clears the latch and **switches WSPR transmit off**. Switch it on again with the button when the antenna is fixed.
 - **The Tab5 wakes up on the page you left it on, but not transmitting.** It returns to the WSPR page after a power cycle and starts receiving; the **TX** button is off, so it will not resume beaconing on its own. Switch it on again when you are ready.
 - **Split stops it, and says so.** WSPR is transmitted on the dial frequency, and
   the spot you publish names that frequency. If your radio is in split it keys VFO
