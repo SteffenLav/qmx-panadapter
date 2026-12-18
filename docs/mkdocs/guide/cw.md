@@ -22,7 +22,7 @@ all from a browser.
 |---|---|
 | **MODE: CW** | Header. The page forces the radio into CW mode whenever you enter it. |
 | **WPM** with `-` / `+` | Keyer speed, read back from the radio so the number always matches what the QMX itself thinks. **Tap the number itself** *(v1.24.2)* for a numeric keypad instead of stepping one WPM at a time. |
-| **Park** | Your POTA park reference, used by the `{PARK}` macro. Tap to edit. |
+| **Ref:** | Your activation reference (POTA, SOTA, WWFF and the other programmes), used by the `{PARK}` macro. The button shows `Ref: --` when none is set. Tap to edit. |
 | **TX offset** *(v1.24.2)* | Opens the CW transmit offset popup — see [TX offset](#tx-offset) below. |
 | **NEXT** | The one-tap QSO ladder — see [Running a QSO](#running-a-qso). |
 | **Six memory buttons** | Your keyer messages. |

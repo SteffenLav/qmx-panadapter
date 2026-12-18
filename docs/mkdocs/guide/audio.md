@@ -264,6 +264,8 @@ The window lists RX audio and the background network feeds that compete with it 
 - **SelfSpotter**, **RBN**, **DX cluster**, **PSK Reporter — who's hearing me** — these grey out and are held off while RX audio is on
 - **POTA / SOTA spots**, **PSK Reporter — report my decodes** — these keep running
 
+**The SelfSpotter window owns the board while it is open.** When you open it, the Tab5 suspends the speaker for that time, so the spot feeds can run. When you leave it, the speaker comes back. This is for the session only and is not saved. A **browser that listens** is not touched: while a browser listens, the feeds stay held off, and the SelfSpotter banner says *Spots held off while a browser is listening - close the web audio to collect spots*.
+
 The list scrolls; the **Close** button stays put at the bottom.
 
 **Toggle audio on and off as needed** — the resource footprint is immediate, and disabling a feature instantly frees that headroom.

@@ -1026,6 +1026,8 @@ browser, or a card reader) and restore it with **ADIF restore ↑**.
 
 ## Activation (POTA / SOTA / WWFF and four more)
 
+*The drawer now lists the station sections in this order: **Activation (POTA, SOTA etc...)**, **Log a contact**, **Callsign & Grid square**, **Web radio**.*
+
 When you are activating a park, a summit, a nature reserve or a castle, every
 contact you make has to be logged as belonging to **that reference** — it is
 what the programme reads to credit the activation, for you and for the people
