@@ -42,11 +42,13 @@ typedef struct { const char *name; int x, w; } col_t;
 static const col_t k_air_cols[] = {
     {"Freq", 8, 112}, {"Mode", 126, 84}, {"Call", 218, 170},
     {"Type", 396, 112}, {"Reference", 516, 190}, {"Age", 714, 120} };   /* ends before the pane's 922 */
+/* Left to right in the order a row reads: type icon and tag, name, reference,
+ * distance at the right edge. The enum below is the table's index. */
 static const col_t k_place_cols[] = {
-    {"Distance", 8, 170}, {"Type", 190, 120}, {"Reference", 320, 210},
-    {"Name", 540, 300} };
+    {"Type", 8, 140}, {"Name", 156, 330}, {"Reference", 494, 180},
+    {"Distance", 682, 170} };
 enum { AIR_FREQ, AIR_MODE, AIR_CALL, AIR_TYPE, AIR_REF, AIR_AGE };
-enum { PL_DIST, PL_TYPE, PL_REF, PL_NAME };
+enum { PL_TYPE, PL_NAME, PL_REF, PL_DIST };
 
 static lv_obj_t *s_btn_col[COLS_MAX];
 /* [0] on air, [1] places; kept between openings. Newest and nearest first. */
