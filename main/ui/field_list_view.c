@@ -470,6 +470,11 @@ static void show(bool places, int filter)
     lv_obj_clear_flag(s_root, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_root);
     if (!places && time(NULL) - (time_t)air_fetched_unix() > 60) fetch_now();
+    /* Places: nothing stored for the operator's grid (no file on the SD card, or a
+     * new grid) - fetch it now, as On air does. Before 2026-12-18 only the Update
+     * button did, so a fresh grid showed an empty page. A failed fetch (no WiFi,
+     * no grid) is toasted by fetch_now() and tried again at the next open. */
+    else if (places && !places_busy() && !places_get(s_shown_place, 1, -1, NULL, 0)) fetch_now();
     fill();
 }
 
