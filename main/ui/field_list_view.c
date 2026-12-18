@@ -63,6 +63,7 @@ static void close_list(void)
 {
     if (s_timer) { lv_timer_del(s_timer); s_timer = NULL; }
     if (s_root) lv_obj_add_flag(s_root, LV_OBJ_FLAG_HIDDEN);
+    places_ram_log("list closed");
 }
 
 static void close_cb(lv_event_t *e) { (void)e; close_list(); }
@@ -472,10 +473,12 @@ static void fill(void)
         lv_label_set_text(s_empty, "Turn on the cluster in Settings first.");
     else lv_label_set_text(s_empty, places_busy() ? "Fetching..." : "Nothing here right now.");
     lv_obj_move_foreground(s_empty);
+    if (s_places) places_ram_log("list filled");
 }
 
 static void show(bool places, int filter)
 {
+    if (places) places_ram_log("list open, before");
     build();
     s_places = places;
     s_filter = filter >= 0 && filter <= CAT_COUNT ? filter : 0;

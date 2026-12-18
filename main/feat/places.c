@@ -30,7 +30,9 @@ static const char *TAG = "places";
 // DMA-capable internal memory (a 64 B aligned block); "free" alone hid that
 // on 2026-12-18. int = all internal free, blk = its largest block, dma = the
 // DMA-capable part, dblk = its largest block. All in bytes.
-static void ram_log(const char *what)
+void places_ram_log(const char *what);
+static void ram_log(const char *what) { places_ram_log(what); }
+void places_ram_log(const char *what)
 {
     ESP_LOGI(TAG, "ram %s: int %u blk %u dma %u dblk %u", what,
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
@@ -128,7 +130,13 @@ static bool cache_save(const char *grid, const cats_t *c, bool shown)
 
 static bool cache_save_try(const char *grid, const cats_t *c, bool shown, const char *ap)
 {
-    (void)grid;
+    // 2026-12-18: the card driver needs a 64 B aligned DMA block. With the
+    // Places list open, DMA RAM fell to 379 B (largest block 152 B) and five
+    // tries in 2 s all failed. Wait up to 30 s for a block before trying.
+    for (int w = 0; w < 60 && heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) < 512; w++) {
+        if (w == 0) ram_log("save waits for DMA RAM");
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
     for (int tries = 0; tries < 5; tries++) {
         if (tries) vTaskDelay(pdMS_TO_TICKS(400));
         ram_log(tries ? "save retry" : "save start");
