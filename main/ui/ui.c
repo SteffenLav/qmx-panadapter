@@ -23601,7 +23601,7 @@ static void mb_art(lv_obj_t *tile, int m)
         for (int i = 0; i < 4; i++) { mb_box(tile, x, y0 + 18, W2[i], 8, c, LV_OPA_COVER, 3); x += W2[i] + 5; }
         break;
     }
-    case LD_M_FT8:
+    case LD_M_FT8: case LD_M_FT4:   /* FT4 draws the same picture (operator) */
         for (int s = 0; s < 3; s++) {
             const int sx = x0 + s * 52;
             for (int k = 0; k < 8; k++) {                       /* 8 tones, one step each */
@@ -23619,7 +23619,28 @@ static void mb_art(lv_obj_t *tile, int m)
                 mb_box(tile, x0 + X[t] + J[(r + t * 3) % 8], y0 + r * 6 + 1, 3, 6, c, t == 2 ? LV_OPA_50 : LV_OPA_COVER, 1);
         break;
     }
-    case LD_M_SSTV: case LD_M_WEFAX: {
+    case LD_M_WEFAX: {   /* a weather map: isobars round two pressure centres and a front */
+        lv_obj_t *f = mb_box(tile, x0, y0, MB_ART_W, MB_ART_H, c, LV_OPA_10, 6);
+        lv_obj_set_style_border_color(f, lv_color_hex(c), 0);
+        lv_obj_set_style_border_width(f, 2, 0);
+        static const int8_t R[4][3] = { {38, 22, 34}, {38, 22, 18}, {108, 22, 26}, {108, 22, 12} };  /* cx, cy, diameter */
+        for (int i = 0; i < 4; i++) {
+            lv_obj_t *o = mb_box(tile, x0 + R[i][0] - R[i][2] / 2, y0 + R[i][1] - R[i][2] / 2, R[i][2], R[i][2],
+                                 c, LV_OPA_TRANSP, LV_RADIUS_CIRCLE);
+            lv_obj_set_style_border_color(o, lv_color_hex(c), 0);
+            lv_obj_set_style_border_width(o, 2, 0);
+        }
+        static lv_point_precise_t front[] = { {4, 38}, {26, 36}, {50, 30}, {74, 22}, {96, 12}, {118, 6} };
+        lv_obj_t *ln = lv_line_create(tile);
+        lv_line_set_points(ln, front, 6);
+        lv_obj_set_pos(ln, x0 + 12, y0 + 2);
+        lv_obj_set_style_line_width(ln, 3, 0);
+        lv_obj_set_style_line_color(ln, lv_color_hex(c), 0);
+        lv_obj_set_style_line_dash_width(ln, 8, 0);
+        lv_obj_set_style_line_dash_gap(ln, 5, 0);
+        break;
+    }
+    case LD_M_SSTV: {
         lv_obj_t *f = mb_box(tile, x0, y0, MB_ART_W, MB_ART_H, c, LV_OPA_10, 6);
         lv_obj_set_style_border_color(f, lv_color_hex(c), 0);
         lv_obj_set_style_border_width(f, 2, 0);
