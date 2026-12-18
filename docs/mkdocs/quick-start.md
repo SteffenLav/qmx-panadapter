@@ -127,7 +127,7 @@ The entire app runs on **edge swipes and taps on the top bar**:
 
 | Action | Does |
 |---|---|
-| Swipe → from **left edge** | Open the **page picker** - tap a mode tile |
+| Swipe → from **left edge** | Open the **page picker**: a full-screen wall of 12 mode tiles. One tap opens the mode (see [Gestures](reference/gestures.md)) |
 | Swipe ← from **right edge** | Open settings drawer |
 | Swipe ↑ from **bottom edge** | Open memory channel picker |
 | Tap any **top bar item** | Open that item's selector (Freq, Mode, BW, etc.) |

@@ -559,7 +559,7 @@ The whole app is driven by **one-finger swipes from the screen edges** and **tap
 
 | Gesture | From | Does |
 |---------|------|------|
-| Swipe → | Left edge | Open the **page picker** — tap a mode tile |
+| Swipe → | Left edge | Open the **page picker**: a full-screen wall of 12 mode tiles in four colour groups (Operate, Weak signal, Keyboard text, Pictures and charts). One tap opens the mode |
 | Swipe ← | Right edge | Open settings drawer |
 | Swipe ↑ | Bottom edge | Open memory channel picker |
 | Tap or swipe ↓ | Any top-bar item | Open that item's selector |

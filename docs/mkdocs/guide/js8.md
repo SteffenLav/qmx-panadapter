@@ -6,7 +6,7 @@ JS8 arrived in v1.17.0. What is proven and what is not is spelled out in [sectio
 
 ### 1. Selecting JS8
 
-Swipe → from the left edge to reach the FT8/FT4/JS8 view, then pick **JS8** from the **Preset** dropdown in the left pane. The dropdown is three wide now — FT8, FT4 and JS8.
+Swipe → from the left edge to open the **page picker** and tap the **JS8** tile. The page opens in JS8. You can also change between FT8, FT4 and JS8 with the **Preset** dropdown in the left pane.
 
 **All four JS8 speeds are selectable from v1.19.0** — Slow, Normal, Fast and Turbo — from the **JS8 speed** row in the settings drawer, and from the JS8 tab in the browser. Normal is the default and the one to use: 15-second slots, the same slot length as FT8.
 
