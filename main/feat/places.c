@@ -438,6 +438,10 @@ void places_areas(char *out, size_t sz)
         }
         sd_archive_unlock();
     }
+    // 2026-12-18: the dialog showed 2 of 3 stored grids right after a save and
+    // 3 later; this line shows what each read returned and the RAM at that time.
+    ESP_LOGI(TAG, "list read: '%s'", out);
+    ram_log("list read");
 }
 
 // F12: remove the list stored for one grid from the SD card. Only that file;
