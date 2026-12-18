@@ -644,6 +644,11 @@ static void search_focus_cb(lv_event_t *e)
     (void)e;
     if (!s_search_kb) return;
     lv_keyboard_set_textarea(s_search_kb, s_search_ta);
+    /* The cursor is drawn only in the FOCUSED state. The check mark removes that
+     * state (search_done_cb) while the input group still names this box as its
+     * focus, so the group never sets it again on the next tap: no cursor at all
+     * (bench1, 2026-12-18). Set it here on every tap. */
+    lv_obj_add_state(s_search_ta, LV_STATE_FOCUSED);
     ui_osk_show(s_search_kb);
 }
 
