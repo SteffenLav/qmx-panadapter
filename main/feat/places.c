@@ -101,14 +101,34 @@ static bool write_file(const char *path, const char *grid, const cats_t *c)
     return true;
 }
 
+static bool cache_save_try(const char *grid, const cats_t *c, bool shown, const char *ap);
+
 // True only when every file asked for was written whole. 2026-12-18: with
 // internal RAM at 11-26 KB the card driver failed (sdmmc 0x101 = no memory) and
 // the old code, which checked nothing, reported "stored" for a file that was
 // not on the card. So each file is retried, and the caller learns the result.
+// The write runs above audio (3), FFT (4) and CAT (4-5): operator's rule
+// 2026-12-18, a list write is short and must not wait behind them. 20 KB took
+// 3.8 s at priority 3. Below the tcpip task (18). Restored on every exit.
+#define SAVE_PRIO 7
 static bool cache_save(const char *grid, const cats_t *c, bool shown)
 {
     char ap[64];
     if (!area_path(grid, ap, sizeof ap)) return false;
+    UBaseType_t old_prio = uxTaskPriorityGet(NULL);
+    int64_t t0 = esp_timer_get_time();
+    bool raise = old_prio < SAVE_PRIO;      // never lower a caller that is already higher
+    if (raise) vTaskPrioritySet(NULL, SAVE_PRIO);
+    bool ok = cache_save_try(grid, c, shown, ap);
+    if (raise) vTaskPrioritySet(NULL, old_prio);
+    ESP_LOGI(TAG, "save %s in %d ms (prio %u -> %d -> %u)", ok ? "ok" : "FAILED",
+             (int)((esp_timer_get_time() - t0) / 1000), (unsigned)old_prio, SAVE_PRIO, (unsigned)old_prio);
+    return ok;
+}
+
+static bool cache_save_try(const char *grid, const cats_t *c, bool shown, const char *ap)
+{
+    (void)grid;
     for (int tries = 0; tries < 5; tries++) {
         if (tries) vTaskDelay(pdMS_TO_TICKS(400));
         ram_log(tries ? "save retry" : "save start");
