@@ -6,6 +6,7 @@
 #include "util/format_freq.h"   // #302: ONE frequency format
 #include "util/freq_gridlines.h"
 #include "webradio_modal.h"
+#include "mode_icons.h"
 #include "ui_theme.h"
 #include "gps_status_view.h"   // tapping the UTC field opens the GPS page
 #include "cw_decode.h"   /* the QMX decodes CW itself; this just shows it */
@@ -23564,80 +23565,98 @@ static lv_obj_t *mb_label(lv_obj_t *p, int x, int y, const lv_font_t *f, uint32_
     return l;
 }
 
-/* The picture under the name: what the page looks like, in the group colour.
- * A strip 260 x 44 px. */
+/* The picture under the name: a simplified picture of the signal, in the group
+ * colour, HALF the tile wide (operator, 2026-12-18). 148 x 44 px.
+ *   Panadapter  spectrum with three signals over a typical waterfall
+ *   CW          -.-. --.-   (CQ)
+ *   FT8         three 15 s slots, each a staircase of 8 tones
+ *   WSPR        thin wandering traces in a waterfall
+ *   SSTV/WeFax  a landscape picture
+ *   the rest    lines of text */
 #define MB_ART_Y   64
 #define MB_ART_H   44
+#define MB_ART_W  148
 static void mb_art(lv_obj_t *tile, int m)
 {
     const uint32_t c  = MB_GROUPS[LD_MODES[m].group].colour;
     const int      x0 = 18, y0 = MB_ART_Y;
     switch (m) {
-    case LD_M_CW:   /* dit dah dit dah */
-        for (int i = 0, x = x0; i < 7; i++) {
-            int w = (i % 2) ? 40 : 12;
-            mb_box(tile, x, y0 + 18, w, 8, c, LV_OPA_80, 3);
-            x += w + 14;
+    case LD_M_PAN: {
+        static const uint8_t PK[3][2] = { {26, 20}, {70, 14}, {112, 18} };   /* x, height */
+        for (int x = 0; x < MB_ART_W; x += 5)                                /* noise floor */
+            mb_box(tile, x0 + x, y0 + 20 - 3 - ((x * 7) % 4), 3, 3 + ((x * 7) % 4), c, LV_OPA_50, 1);
+        for (int i = 0; i < 3; i++) {
+            mb_box(tile, x0 + PK[i][0], y0 + 20 - PK[i][1], 5, PK[i][1], c, LV_OPA_COVER, 2);
+            mb_box(tile, x0 + PK[i][0] - 1, y0 + 24, 7, 20, c, LV_OPA_60, 2);        /* its waterfall trace */
+        }
+        mb_box(tile, x0, y0 + 24, MB_ART_W, 20, c, LV_OPA_20, 3);                    /* waterfall background */
+        break;
+    }
+    case LD_M_CW: {   /* -.-.  --.-  : dah 14, dit 5, gap 5, letter gap 12 */
+        const uint8_t W1[] = { 14, 5, 14, 5 };                 /* dah dit dah dit  = C */
+        const uint8_t W2[] = { 14, 14, 5, 14 };                /* dah dah dit dah  = Q */
+        int x = x0;
+        for (int i = 0; i < 4; i++) { mb_box(tile, x, y0 + 18, W1[i], 8, c, LV_OPA_COVER, 3); x += W1[i] + 5; }
+        x += 7;
+        for (int i = 0; i < 4; i++) { mb_box(tile, x, y0 + 18, W2[i], 8, c, LV_OPA_COVER, 3); x += W2[i] + 5; }
+        break;
+    }
+    case LD_M_FT8:
+        for (int s = 0; s < 3; s++) {
+            const int sx = x0 + s * 52;
+            for (int k = 0; k < 8; k++) {                       /* 8 tones, one step each */
+                static const uint8_t T[3][8] = { {3,1,5,0,6,2,7,4}, {6,2,0,5,3,7,1,4}, {1,5,3,7,0,4,6,2} };
+                mb_box(tile, sx + k * 5, y0 + 4 + T[s][k] * 5, 5, 4, c, LV_OPA_COVER, 1);
+            }
+            mb_box(tile, sx, y0 + MB_ART_H - 4, 40, 3, c, LV_OPA_40, 1);   /* the slot */
         }
         break;
-    case LD_M_RTTY: case LD_M_OLIVIA: case LD_M_JS8: case LD_M_NAVTEX: { /* text lines */
-        static const uint8_t W[3] = { 240, 180, 220 };
-        for (int i = 0; i < 3; i++) mb_box(tile, x0, y0 + 6 + i * 14, W[i], 6, c, i ? LV_OPA_60 : LV_OPA_80, 3);
+    case LD_M_WSPR: {
+        static const uint8_t X[3] = { 30, 82, 124 };
+        static const int8_t  J[8] = { 0, 3, 1, -2, -3, 0, 2, -1 };
+        for (int t = 0; t < 3; t++)
+            for (int r = 0; r < 7; r++)
+                mb_box(tile, x0 + X[t] + J[(r + t * 3) % 8], y0 + r * 6 + 1, 3, 6, c, t == 2 ? LV_OPA_50 : LV_OPA_COVER, 1);
         break;
     }
-    case LD_M_SSTV: case LD_M_WEFAX: {  /* a picture frame */
-        lv_obj_t *f = mb_box(tile, x0, y0, 150, MB_ART_H, c, LV_OPA_10, 6);
+    case LD_M_SSTV: case LD_M_WEFAX: {
+        lv_obj_t *f = mb_box(tile, x0, y0, MB_ART_W, MB_ART_H, c, LV_OPA_10, 6);
         lv_obj_set_style_border_color(f, lv_color_hex(c), 0);
         lv_obj_set_style_border_width(f, 2, 0);
-        mb_box(tile, x0 + 16, y0 + 12, 14, 14, c, LV_OPA_COVER, LV_RADIUS_CIRCLE);
-        mb_box(tile, x0 + 40, y0 + 26, 50, 12, c, LV_OPA_60, 3);
-        mb_box(tile, x0 + 84, y0 + 14, 50, 24, c, LV_OPA_60, 3);
+        mb_box(tile, x0 + 112, y0 + 8, 14, 14, c, LV_OPA_COVER, LV_RADIUS_CIRCLE);   /* sun */
+        static lv_point_precise_t ridge[] = { {6, 38}, {32, 14}, {52, 30}, {80, 10}, {106, 38} };
+        lv_obj_t *ln = lv_line_create(tile);
+        lv_line_set_points(ln, ridge, 5);
+        lv_obj_set_pos(ln, x0 + 4, y0 + 2);
+        lv_obj_set_style_line_width(ln, 4, 0);
+        lv_obj_set_style_line_color(ln, lv_color_hex(c), 0);
+        lv_obj_set_style_line_rounded(ln, true, 0);
         break;
     }
-    default: {  /* spectrum bars */
-        static const uint8_t H[MB_ART_BARS] = { 10, 16, 12, 34, 14, 10, 22, 40, 13, 10, 18, 12 };
-        for (int i = 0; i < MB_ART_BARS; i++)
-            mb_box(tile, x0 + i * 22, y0 + MB_ART_H - H[i], 12, H[i], c, LV_OPA_70, 3);
+    default: {  /* RTTY, PSK31/63, OLIVIA, JS8, NAVTEX: lines of text */
+        static const uint8_t W[3] = { 148, 108, 132 };
+        for (int i = 0; i < 3; i++) mb_box(tile, x0, y0 + 6 + i * 14, W[i], 6, c, i ? LV_OPA_60 : LV_OPA_COVER, 3);
         break;
     }
     }
 }
 
-/* The pictogram left of the name, 36 x 36 px. Built-in symbols where the font
- * has one; FT8 (a clock), CW and Panadapter are drawn. */
+/* The Tabler icon left of the name: 40 x 40, the same glyphs as the approved
+ * mockup, rasterised by tools/gen_mode_icons.py. Recoloured to the group colour. */
 static void mb_icon(lv_obj_t *tile, int m, uint32_t c)
 {
-    const char *sym = NULL;
-    switch (m) {
-    case LD_M_FT4:    sym = LV_SYMBOL_CHARGE;   break;
-    case LD_M_JS8:    sym = LV_SYMBOL_ENVELOPE; break;
-    case LD_M_WSPR:   sym = LV_SYMBOL_WIFI;     break;
-    case LD_M_RTTY:   sym = LV_SYMBOL_KEYBOARD; break;
-    case LD_M_PSK31:  sym = LV_SYMBOL_AUDIO;    break;
-    case LD_M_OLIVIA: sym = LV_SYMBOL_EDIT;     break;
-    case LD_M_SSTV:   sym = LV_SYMBOL_IMAGE;    break;
-    case LD_M_WEFAX:  sym = LV_SYMBOL_FILE;     break;
-    case LD_M_NAVTEX: sym = LV_SYMBOL_GPS;      break;
-    default: break;
-    }
-    if (sym) {
-        mb_label(tile, 16, 14, &lv_font_montserrat_32, c, sym);
-        return;
-    }
-    if (m == LD_M_FT8) {                      /* a clock */
-        lv_obj_t *r = mb_box(tile, 16, 14, 34, 34, c, LV_OPA_TRANSP, LV_RADIUS_CIRCLE);
-        lv_obj_set_style_border_color(r, lv_color_hex(c), 0);
-        lv_obj_set_style_border_width(r, 3, 0);
-        mb_box(tile, 31, 21, 3, 14, c, LV_OPA_COVER, 1);
-        mb_box(tile, 31, 32, 10, 3, c, LV_OPA_COVER, 1);
-    } else if (m == LD_M_CW) {                /* dit dah */
-        mb_box(tile, 16, 28, 8, 8, c, LV_OPA_COVER, 2);
-        mb_box(tile, 30, 28, 20, 8, c, LV_OPA_COVER, 2);
-    } else {                                  /* Panadapter: three bars */
-        mb_box(tile, 18, 32, 8, 14, c, LV_OPA_COVER, 2);
-        mb_box(tile, 30, 18, 8, 28, c, LV_OPA_COVER, 2);
-        mb_box(tile, 42, 26, 8, 20, c, LV_OPA_COVER, 2);
-    }
+    static const lv_image_dsc_t *const I[LD_M_N] = {
+        [LD_M_PAN] = &mode_icon_pan,   [LD_M_CW] = &mode_icon_cw,       [LD_M_FT8] = &mode_icon_ft8,
+        [LD_M_FT4] = &mode_icon_ft4,   [LD_M_JS8] = &mode_icon_js8,     [LD_M_WSPR] = &mode_icon_wspr,
+        [LD_M_RTTY] = &mode_icon_rtty, [LD_M_PSK31] = &mode_icon_psk31, [LD_M_OLIVIA] = &mode_icon_olivia,
+        [LD_M_SSTV] = &mode_icon_sstv, [LD_M_WEFAX] = &mode_icon_wefax, [LD_M_NAVTEX] = &mode_icon_navtex,
+    };
+    lv_obj_t *im = lv_image_create(tile);
+    lv_image_set_src(im, I[m]);
+    lv_obj_set_pos(im, 14, 10);
+    lv_obj_set_style_image_recolor(im, lv_color_hex(c), 0);
+    lv_obj_set_style_image_recolor_opa(im, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(im, LV_OBJ_FLAG_CLICKABLE);
 }
 
 /* ⛔ RUN ON EVERY OPEN, NOT ONCE AT BUILD. The board is built lazily and then
@@ -23708,7 +23727,7 @@ static void left_drawer_build(void)
         mb_art(t, m);
         s_mb_sub[m] = mb_label(t, 18, MB_ART_Y + MB_ART_H + 10, &lv_font_montserrat_22,
                                UI_COLOR_TEXT_MUTED, LD_MODES[m].sub);
-        s_mb_dot[m] = mb_box(t, MB_TILE_W - 34, 16, 14, 14, 0xf0b429, LV_OPA_COVER, LV_RADIUS_CIRCLE);
+        s_mb_dot[m] = mb_box(t, 18 + MB_ART_W + 40, MB_ART_Y + MB_ART_H / 2 - 10, 20, 20, 0xf0b429, LV_OPA_COVER, LV_RADIUS_CIRCLE);
         lv_obj_add_flag(s_mb_dot[m], LV_OBJ_FLAG_HIDDEN);
         s_mb_tile[m] = t;
     }
@@ -23717,8 +23736,8 @@ static void left_drawer_build(void)
     const int ly = MB_HEADER_H + MB_ROWS * MB_TILE_H + (MB_ROWS - 1) * MB_GAP + 22;
     for (int g = 0; g < MB_N_GROUPS; g++) {
         const int x = MB_MARGIN + 8 + g * 300;
-        mb_box(s_mb, x, ly + 6, 16, 16, MB_GROUPS[g].colour, LV_OPA_COVER, LV_RADIUS_CIRCLE);
-        mb_label(s_mb, x + 26, ly, &lv_font_montserrat_22, UI_COLOR_TEXT_MUTED, MB_GROUPS[g].name);
+        mb_box(s_mb, x, ly, 32, 32, MB_GROUPS[g].colour, LV_OPA_COVER, LV_RADIUS_CIRCLE);
+        mb_label(s_mb, x + 44, ly + 3, &lv_font_montserrat_22, UI_COLOR_TEXT_MUTED, MB_GROUPS[g].name);
     }
 }
 

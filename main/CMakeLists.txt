@@ -76,6 +76,7 @@ idf_component_register(
         "ui/places_area_modal.c" "ui/font_ui_icons_28.c" "ui/font_ui_icons_48.c" "ui/type_rail.c"
         "ui/js8_macro_modal.c"
         "ui/webradio_modal.c"
+        "ui/mode_icons.c"
         "ui/manual_log_modal.c"
         "ui/sched_modal.c"
         "ui/ft8_time_modal.c"
