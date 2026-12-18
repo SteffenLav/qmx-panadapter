@@ -4,7 +4,7 @@
 
 A standalone real-time panadapter — spectrum analyser and waterfall — for the [QRP Labs QMX/QMX+](https://www.qrp-labs.com/qmxp.html) HF transceiver, running on the [M5Stack Tab5](https://docs.m5stack.com/en/core/tab5) (ESP32-P4 with a 5" 720×1280 touch display).
 
-The QMX exposes I/Q audio over USB UAC plus CAT control over USB CDC-ACM. The Tab5 connects to the QMX as a USB host, decodes the I/Q in real time on the ESP32-P4, and renders a touch-driven panadapter with tap-to-tune, pinch-zoom, onboard FT8, FT4, JS8, RTTY and WSPR decoding and transmit, a CW page, ADIF logging, and a matching browser web UI.
+The QMX exposes I/Q audio over USB UAC plus CAT control over USB CDC-ACM. The Tab5 connects to the QMX as a USB host, decodes the I/Q in real time on the ESP32-P4, and renders a touch-driven panadapter with tap-to-tune, pinch-zoom, a 12-tile mode picker, onboard FT8, FT4, JS8, RTTY, PSK31, PSK63, Olivia and WSPR decoding and transmit, SSTV, WeFax and NavTex, a CW page, portable-activation tools, ADIF logging, and a matching browser web UI.
 
 **Documentation:** [tab5.lav.dk](https://tab5.lav.dk) — the user guide, quick-start, and reference as plain web pages. A more approachable read than this page if you just want to set the device up; the source code and release downloads stay here on GitHub.
 
@@ -33,9 +33,8 @@ items marked *(needs WiFi)* need a network.
 
 ### The short version
 
-- **A complete station with no PC.** A panadapter, the digital modes **FT8, FT4, JS8, RTTY
-  and WSPR**, and a CW page - each one a page of its own in the left drawer - on a
-  5-inch tablet that connects to the QMX with one USB cable. Decoding, transmitting,
+- **A complete station with no PC.** A panadapter, the digital modes **FT8, FT4, JS8, RTTY,
+  PSK31, PSK63, Olivia and WSPR**, and a CW page, on a 5-inch tablet that connects to the QMX with one USB cable. Decoding, transmitting,
   logging and uploading all run on the device.
 - **A real panadapter.** 48 kHz of spectrum and waterfall at 30 frames a second, a true
   zoom-FFT to ×24, tap and drag to tune, and a spectrum that holds still while you tune
@@ -55,6 +54,15 @@ items marked *(needs WiFi)* need a network.
   type live - on the Tab5 or in the browser.
 - **You see who is there, and who hears you** *(needs WiFi)*. POTA, RBN and DX cluster
   spots drawn on the trace, and a world map of the stations that reported your signal.
+- **One tap to any of 12 modes.** Swipe in from the left edge, or tap the **MODE:** title, and a
+  wall of tiles opens, grouped Operate, Weak signal, Keyboard text and Pictures and charts. The
+  browser has the same board.
+- **Keyboard text and pictures, decoded on the device.** PSK31, PSK63 and Olivia send and receive
+  text. SSTV, WeFax and NavTex receive pictures, weather charts and maritime messages; SSTV also sends.
+- **Portable activation** *(needs WiFi)*. Self-spot, On air now, Places nearby (stored on the SD
+  card per grid square), spot alerts and NCDXF beacons on the spot map.
+- **Voice messages and a recorder.** Four SSB voice messages you record in the browser, and an
+  RX audio recorder to the SD card. WSJT-X UDP output feeds GridTracker and JTAlert.
 - **WSPR with measured power.** The Tab5 measures real RF output per band, so the power
   you declare is the power that goes out.
 - **The QMX's own menus on the screen.** For a QMX+ with no control panel this is the only
