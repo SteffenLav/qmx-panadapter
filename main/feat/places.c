@@ -421,3 +421,20 @@ const char *places_remove(const char *grid)
     if (rc != 0) return err == ENOENT ? "Not stored on the SD card" : "Could not delete the file";
     return NULL;
 }
+
+// F12: make a stored grid the operator's own grid. The list on show then
+// follows it (follow_my_grid). Only a grid that is stored on the SD card.
+const char *places_use(const char *grid)
+{
+    if (!init_once()) return "Out of memory";
+    char path[64], name[8];
+    if (!grid || !area_path(grid, path, sizeof path) || !places_area_name(grid, name, sizeof name))
+        return "Grid must be 4 or 6 characters";
+    if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) return "No SD card";
+    struct stat st;
+    bool there = (stat(path, &st) == 0);
+    sd_archive_unlock();
+    if (!there) return "Not stored on the SD card";
+    settings_set_my_grid(name);
+    return NULL;
+}

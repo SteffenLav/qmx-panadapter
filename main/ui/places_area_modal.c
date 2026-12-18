@@ -5,11 +5,12 @@
 #include "ui_theme.h"
 #include "ui.h"
 #include "lvgl.h"
+#include "storage/settings.h"
 #include <string.h>
 #include <stdio.h>
 
 static lv_obj_t *s_modal = NULL, *s_panel = NULL, *s_ta = NULL, *s_keyboard = NULL;
-static lv_obj_t *s_stored_lbl = NULL;
+static lv_obj_t *s_list = NULL;             /* one button per grid stored on the SD card */
 static bool      s_open = false;
 
 static void modal_close(void)
@@ -27,6 +28,45 @@ static void ta_focused_cb(lv_event_t *e)
     lv_obj_align(s_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_keyboard_set_textarea(s_keyboard, ta);
     ui_osk_show(s_keyboard);
+}
+
+static void list_row_cb(lv_event_t *e)
+{
+    lv_obj_t *row = lv_event_get_target(e);
+    lv_obj_t *lbl = lv_obj_get_child(row, 0);
+    if (!lbl || !s_ta) return;
+    lv_textarea_set_text(s_ta, lv_label_get_text(lbl));
+    for (uint32_t i = 0; i < lv_obj_get_child_count(s_list); i++)
+        lv_obj_set_style_bg_color(lv_obj_get_child(s_list, i),
+            lv_color_hex(lv_obj_get_child(s_list, i) == row ? UI_COLOR_PRIMARY : UI_COLOR_SURFACE_RAISED), 0);
+}
+
+/* Rebuild the rows from the grids stored on the SD card. */
+static void list_fill(void)
+{
+    lv_obj_clean(s_list);
+    char st[96];
+    places_areas(st, sizeof st);
+    if (!st[0]) {
+        lv_obj_t *l = lv_label_create(s_list);
+        lv_label_set_text(l, "Nothing stored on the SD card yet.\nStore needs internet and an SD card.");
+        lv_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
+        return;
+    }
+    for (char *tok = strtok(st, ","); tok; tok = strtok(NULL, ",")) {
+        lv_obj_t *b = lv_button_create(s_list);
+        lv_obj_set_size(b, LV_PCT(100), 50);
+        lv_obj_set_style_bg_color(b, lv_color_hex(UI_COLOR_SURFACE_RAISED), 0);
+        lv_obj_set_style_radius(b, 8, 0);
+        lv_obj_set_style_border_width(b, 0, 0);
+        lv_obj_add_event_cb(b, list_row_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, tok);
+        lv_obj_set_style_text_font(l, &lv_font_montserrat_28, 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT), 0);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 8, 0);
+    }
 }
 
 static void store_cb(lv_event_t *e)
@@ -51,12 +91,23 @@ static void delete_cb(lv_event_t *e)
     snprintf(g, sizeof g, "%s", txt);
     const char *why = places_remove(g);
     if (why) { ui_toast(why); return; }
-    char st[96], line[160];
-    places_areas(st, sizeof st);
-    snprintf(line, sizeof line, st[0] ? "On the SD card: %s" : "Nothing stored on the SD card.", st);
-    lv_label_set_text(s_stored_lbl, line);
+    list_fill();
     lv_textarea_set_text(s_ta, "");
     ui_toast("Deleted from the SD card");
+}
+
+/* Make the grid in the box (picked from the list) the operator's own grid. */
+static void mine_cb(lv_event_t *e)
+{
+    (void)e;
+    const char *txt = s_ta ? lv_textarea_get_text(s_ta) : NULL;
+    if (!txt || !txt[0]) { ui_toast("Pick a grid in the list"); return; }
+    char g[8];
+    snprintf(g, sizeof g, "%s", txt);
+    const char *why = places_use(g);
+    if (why) { ui_toast(why); return; }
+    ui_toast("This grid is now your grid");
+    modal_close();
 }
 
 static void cancel_cb(lv_event_t *e) { (void)e; modal_close(); }
@@ -83,8 +134,8 @@ static void modal_build(void)
     lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
 
     s_panel = lv_obj_create(s_modal);
-    lv_obj_set_size(s_panel, 640, 340);
-    lv_obj_align(s_panel, LV_ALIGN_TOP_MID, 0, 70);
+    lv_obj_set_size(s_panel, 640, 420);
+    lv_obj_align(s_panel, LV_ALIGN_TOP_MID, 0, 10);
     lv_obj_set_style_bg_color(s_panel, lv_color_hex(UI_COLOR_SURFACE), 0);
     lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(s_panel, lv_color_hex(UI_COLOR_BORDER), 0);
@@ -94,7 +145,7 @@ static void modal_build(void)
     lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *title = lv_label_create(s_panel);
-    lv_label_set_text(title, "Places stored for a grid");
+    lv_label_set_text(title, "Places stored on the SD card");
     lv_obj_set_style_text_font(title, &lv_font_montserrat_28, 0);
     lv_obj_set_style_text_color(title, lv_color_hex(UI_COLOR_TEXT), 0);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -112,22 +163,25 @@ static void modal_build(void)
     lv_obj_add_event_cb(s_ta, ta_focused_cb, LV_EVENT_FOCUSED, NULL);
     lv_obj_add_event_cb(s_ta, ta_focused_cb, LV_EVENT_CLICKED, NULL);
 
-    s_stored_lbl = lv_label_create(s_panel);
-    lv_label_set_long_mode(s_stored_lbl, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(s_stored_lbl, LV_PCT(100));
-    lv_obj_align(s_stored_lbl, LV_ALIGN_TOP_LEFT, 0, 134);
-    lv_obj_set_style_text_font(s_stored_lbl, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(s_stored_lbl, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
+    s_list = lv_obj_create(s_panel);
+    lv_obj_set_size(s_list, LV_PCT(100), 150);
+    lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, 0, 126);
+    lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(s_list, 0, 0);
+    lv_obj_set_style_pad_all(s_list, 0, 0);
+    lv_obj_set_style_pad_row(s_list, 6, 0);
+    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
 
-    struct { const char *lbl; uint32_t col; lv_event_cb_t cb; int dx; } btns[3] = {
-        { "Store",  UI_COLOR_SUCCESS, store_cb,  0    },
-        { "Cancel", UI_COLOR_SURFACE_RAISED, cancel_cb, -196 },
-        { "Delete", UI_COLOR_DANGER, delete_cb, -392 },
+    struct { const char *lbl; uint32_t col; lv_event_cb_t cb; int dx; } btns[4] = {
+        { "Store",     UI_COLOR_SUCCESS,        store_cb,  0    },
+        { "Cancel",    UI_COLOR_SURFACE_RAISED, cancel_cb, -148 },
+        { "Delete",    UI_COLOR_DANGER,         delete_cb, -296 },
+        { "Make mine", UI_COLOR_PRIMARY,        mine_cb,   -444 },
     };
     lv_obj_t *b_store = NULL, *b_cancel = NULL;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         lv_obj_t *b = lv_button_create(s_panel);
-        lv_obj_set_size(b, 180, 64);
+        lv_obj_set_size(b, 136, 64);
         lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, btns[i].dx, 0);
         lv_obj_set_style_bg_color(b, lv_color_hex(btns[i].col), 0);
         lv_obj_set_style_radius(b, 8, 0);
@@ -158,10 +212,7 @@ void places_area_modal_show(void)
 {
     modal_build();
     if (s_open) return;
-    char st[96], line[160];
-    places_areas(st, sizeof st);
-    snprintf(line, sizeof line, st[0] ? "On the SD card: %s" : "Nothing stored yet. Needs internet and an SD card.", st);
-    lv_label_set_text(s_stored_lbl, line);
+    list_fill();
     lv_textarea_set_text(s_ta, "");
     lv_obj_clear_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_modal);

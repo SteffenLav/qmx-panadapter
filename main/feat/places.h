@@ -20,6 +20,7 @@ typedef struct {
 // Start a fetch. NULL if started, else why not.
 const char *places_update(void);      // places around the operator's grid
 const char *places_preload(const char *grid);   // F12: store an area on the card in advance
+const char *places_use(const char *grid);       // F12: make a stored grid my own grid; NULL = done, else why not
 const char *places_remove(const char *grid);    // F12: delete one stored grid from the SD card; NULL = done, else why not
 void places_areas(char *out, size_t sz);         // F12: stored grids, comma separated
 const char *air_update(void);         // activators on all bands, last 30 minutes

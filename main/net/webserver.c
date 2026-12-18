@@ -4098,6 +4098,17 @@ static esp_err_t cmd_handler(httpd_req_t *req)
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, body);
         return ESP_OK;
+    } else if (action && strcmp(action, "places_use") == 0) {
+        /* F12: make a grid stored on the SD card the operator's own grid.
+         * {"action":"places_use","grid":"JO65"}. Nothing here keys the radio. */
+        const char *g = cJSON_GetStringValue(cJSON_GetObjectItem(root, "grid"));
+        const char *why = g ? places_use(g) : "Missing grid";
+        char body[160];
+        snprintf(body, sizeof body, "{\"ok\":%s,\"error\":\"%s\"}", why ? "false" : "true", why ? why : "");
+        cJSON_Delete(root);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, body);
+        return ESP_OK;
     } else if (action && strcmp(action, "rx_rec") == 0) {
         /* F17: record the demodulated RX audio to the card (WAV, 12 kHz mono).
          *   {"action":"rx_rec","on":true}   start     {"on":false} stop
