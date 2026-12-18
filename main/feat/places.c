@@ -14,6 +14,7 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "net/spots.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -296,8 +297,26 @@ static int fetch(const char *url, job_t *j, bool *done)
         esp_http_client_fetch_headers(c);
         status = esp_http_client_get_status_code(c);
         int r;
-        while (status == 200 && (r = esp_http_client_read(c, chunk, 4096)) > 0)
+        // Time the network read and the parse apart: 2026-12-18 a 493 KB answer
+        // took 225 s here and 0.2 s from the PC.
+        int64_t t_read = 0, t_feed = 0, t0 = esp_timer_get_time();
+        size_t bytes = 0;
+        int reads = 0;
+        for (;;) {
+            int64_t a = esp_timer_get_time();
+            r = status == 200 ? esp_http_client_read(c, chunk, 4096) : 0;
+            int64_t b = esp_timer_get_time();
+            t_read += b - a;
+            if (r <= 0) break;
             json_split_feed(&sp, chunk, (size_t)r);
+            t_feed += esp_timer_get_time() - b;
+            bytes += (size_t)r;
+            reads++;
+        }
+        if (status == 200)
+            ESP_LOGI(TAG, "fetch: %u B in %d reads, total %d ms = read %d ms + parse %d ms, last read %d",
+                     (unsigned)bytes, reads, (int)((esp_timer_get_time() - t0) / 1000),
+                     (int)(t_read / 1000), (int)(t_feed / 1000), r);
     }
     if (c) esp_http_client_cleanup(c);
     *done = json_split_done(&sp);
