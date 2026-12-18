@@ -1977,6 +1977,12 @@
       </div>
     </div>
     <div class="bot-menu-wrap">
+      <!-- ⭐ THE ONE DOOR THAT WORKS ON EVERY PAGE, the Panadapter included: it has
+           no MODE heading, so without this the board was only reachable from the
+           Radio menu's twelve links (operator, 2026-12-18). -->
+      <button type="button" class="bot-btn" id="modes-btn" title="Open the mode board">Modes</button>
+    </div>
+    <div class="bot-menu-wrap">
       <button type="button" class="bot-btn" id="radio-group-btn">Radio &#9650;</button>
       <div class="bot-menu" id="radio-menu">
         <!-- ⛔ SIX ENTRIES (CW added 2026-11-09), NOT ONE CYCLING LINK. It
@@ -8141,6 +8147,9 @@ document.addEventListener("click", (e) => {
     /* JS8 only. In FT8, FT4 and WSPR the heading is a heading and nothing
        else - there is no submode to pick. */
     if (ft8Proto() !== "JS8") { modeBoardOpen(); return; }   /* every other page: the heading opens the mode board */
+    /* JS8: the first click opens the submode list, a second click on the open
+       heading goes on to the mode board (operator, 2026-12-18). */
+    if (document.getElementById("submode-pop")) { js8SubmodeClose(); modeBoardOpen(); return; }
     e.stopPropagation();
     js8SubmodePopup(mb);
   });
@@ -9343,6 +9352,8 @@ function modeBoardSync(s) {
 (function wireModeBoard() {
   const b = document.getElementById("mode-board");
   if (!b) return;
+  const mbtn = document.getElementById("modes-btn");
+  if (mbtn) mbtn.addEventListener("click", modeBoardOpen);
   b.addEventListener("click", async (e) => {
     const t = e.target.closest(".mb-tile");
     if (!t) { if (e.target === b || e.target.classList.contains("mb-wrap")) modeBoardClose(); return; }
