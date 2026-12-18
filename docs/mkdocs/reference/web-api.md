@@ -164,6 +164,35 @@ scripts written before 2026-10-24 use it, and `/api/status` reports it under
 `set_screen` likewise refuses a name it does not know instead of falling back
 to the panadapter.
 
+**More actions** (all through `POST /api/cmd`; each reads from the code):
+
+| Action | Parameters | Effect |
+|---|---|---|
+| `mute` | `on` (optional) | Mute the speaker. Without `on` it toggles. The answer carries `muted`. |
+| `cq_parity` | `value`: -1 any, 0 EVEN, 1 ODD | Set the CQ slot window of the FT8 page, the same as the TXCQ button |
+| `hop` | `page`: `ft8` or `wspr`; `op`: `hold`, `resume` or `next` | Hold band, Resume and Next band. Only while band hopping is on. Keys nothing. |
+| `psk31`, `olivia`, `navtex`, `wefax`, `sstv` | `on` | Switch that page on or off. All five default on. Without `on` it only reports. |
+| `cw_clear` | none | Clear the decoded-CW window. The transcript on the SD card stays. |
+| `cw_enable` | `on` | Switch the CW page on or off (default on) |
+| `cw_profile` | `idx` (profile number). The answer means "asked for"; it takes about a second. | Apply a stored CW profile to the radio |
+| `wspr_enable` | `on` | Switch the WSPR page on or off |
+| `rx_rec` | `on` (optional) | Start or stop the receive recorder (WAV, 12 kHz mono, on the SD card). Without `on` it returns the status: `on`, `seconds`, `bytes`, `dropped`. Keys nothing. |
+| `wsjtx_udp` | `host`, `port` (default 2237) | Set the target for [WSJT-X UDP](../guide/wsjtx-udp.md). An empty `host` turns it off. Without `host` it returns the stored target. |
+| `spot_alert` | `list` | Set the [spot alert](../guide/field-work.md) list. An empty list turns it off. Without `list` it returns the stored list. |
+| `air_list` | `filter`, `update` | The On air now list: `rows` with `hz`, `mode`, `call`, `sig`, `ref`, `age` |
+| `air_tune` | `hz`, `call`, `mode` (the `m` number of the row) | Tune to a row of On air now |
+| `places_list` | `filter`, `update` | The Places nearby list: `rows` with `km`, `dir`, `sig`, `ref`, `name`, `type`, and the grid used |
+| `places_preload` | `grid` | Store the places around a grid on the SD card. It answers at once and runs in the background; `busy` and `stored` show the progress. |
+| `places_remove` | `grid` | Delete the stored list for one grid. Your own grid is refused. |
+| `places_use` | `grid` | Make a stored grid your own grid |
+| `self_spot` | none: preview. `post`:true and `comment`: post. `status`:true: how the last post ended | POTA self-spot. A post is public and follows the TX interlock. |
+| `touch` | `x`, `y` (screen coordinates); `ms` to hold; `x2`, `y2` to drag; `b` for a second finger | A finger on the Tab5 glass. It can press a button that transmits, so the TX interlock applies. |
+| `heap` | `mark`:true | Internal heap reading: free, minimum and DMA. `mark` restarts the low-water mark. |
+| `webradio_play` | `url`, `name` | Play a stream URL without the directory (development use) |
+| `webradio_stop` | none | Stop web radio |
+
+The other actions in the code are bench and test hooks. They are not part of the interface and can change at any release.
+
 Effects are applied asynchronously — mode and filter writes are queued onto the
 CAT poll task, and `cq_start`, `reply`, `qso_override` and `set_ft8_mode` onto
 the display task — so read `/api/status` or `/api/settings` to see the result
