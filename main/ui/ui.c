@@ -23619,25 +23619,29 @@ static void mb_art(lv_obj_t *tile, int m)
                 mb_box(tile, x0 + X[t] + J[(r + t * 3) % 8], y0 + r * 6 + 1, 3, 6, c, t == 2 ? LV_OPA_50 : LV_OPA_COVER, 1);
         break;
     }
-    case LD_M_WEFAX: {   /* a weather map: isobars round two pressure centres and a front */
-        lv_obj_t *f = mb_box(tile, x0, y0, MB_ART_W, MB_ART_H, c, LV_OPA_10, 6);
-        lv_obj_set_style_border_color(f, lv_color_hex(c), 0);
-        lv_obj_set_style_border_width(f, 2, 0);
-        static const int8_t R[4][3] = { {38, 22, 34}, {38, 22, 18}, {108, 22, 26}, {108, 22, 12} };  /* cx, cy, diameter */
-        for (int i = 0; i < 4; i++) {
-            lv_obj_t *o = mb_box(tile, x0 + R[i][0] - R[i][2] / 2, y0 + R[i][1] - R[i][2] / 2, R[i][2], R[i][2],
-                                 c, LV_OPA_TRANSP, LV_RADIUS_CIRCLE);
+    case LD_M_WEFAX: {   /* the northern hemisphere seen from above the pole */
+        const int cx = x0 + MB_ART_W / 2, cy = y0 + MB_ART_H / 2;
+        static const uint8_t D[3] = { 44, 28, 12 };            /* equator edge, 45 N, 75 N */
+        for (int i = 0; i < 3; i++) {
+            lv_obj_t *o = mb_box(tile, cx - D[i] / 2, cy - D[i] / 2, D[i], D[i], c, LV_OPA_TRANSP, LV_RADIUS_CIRCLE);
             lv_obj_set_style_border_color(o, lv_color_hex(c), 0);
-            lv_obj_set_style_border_width(o, 2, 0);
+            lv_obj_set_style_border_width(o, i ? 1 : 2, 0);
+            lv_obj_set_style_border_opa(o, i ? LV_OPA_60 : LV_OPA_COVER, 0);
         }
-        static lv_point_precise_t front[] = { {4, 38}, {26, 36}, {50, 30}, {74, 22}, {96, 12}, {118, 6} };
-        lv_obj_t *ln = lv_line_create(tile);
-        lv_line_set_points(ln, front, 6);
-        lv_obj_set_pos(ln, x0 + 12, y0 + 2);
-        lv_obj_set_style_line_width(ln, 3, 0);
-        lv_obj_set_style_line_color(ln, lv_color_hex(c), 0);
-        lv_obj_set_style_line_dash_width(ln, 8, 0);
-        lv_obj_set_style_line_dash_gap(ln, 5, 0);
+        static lv_point_precise_t mer[4][2] = { { {22, 0}, {22, 44} }, { {0, 22}, {44, 22} },
+                                                { {6, 6}, {38, 38} }, { {38, 6}, {6, 38} } };
+        for (int i = 0; i < 4; i++) {
+            lv_obj_t *ln = lv_line_create(tile);
+            lv_line_set_points(ln, mer[i], 2);
+            lv_obj_set_pos(ln, cx - 22, cy - 22);
+            lv_obj_set_style_line_width(ln, 1, 0);
+            lv_obj_set_style_line_color(ln, lv_color_hex(c), 0);
+            lv_obj_set_style_line_opa(ln, LV_OPA_40, 0);
+        }
+        mb_box(tile, cx - 19, cy - 11, 13, 16, c, LV_OPA_80, 6);   /* North America */
+        mb_box(tile, cx - 4,  cy - 19, 7,  8,  c, LV_OPA_80, 3);   /* Greenland */
+        mb_box(tile, cx + 4,  cy - 15, 18, 13, c, LV_OPA_80, 6);   /* Eurasia */
+        mb_box(tile, cx + 8,  cy + 2,  10, 8,  c, LV_OPA_80, 4);   /* Asia, south */
         break;
     }
     case LD_M_SSTV: {
