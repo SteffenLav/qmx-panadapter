@@ -10,6 +10,7 @@
 #include "tx_band_guard.h"
 #include "wspr_rx.h"
 #include "cat/cat.h"
+#include "net/net_quiet.h"
 #include "storage/settings.h"
 #include "usb/uac_host.h"
 
@@ -139,6 +140,10 @@ static void over_task(void *arg)
     }
     if (s_stop) { why = "stopped"; goto out; }
 
+    /* T233 TEST (hypothesis, not proven): no new network work while keyed. A spot
+     * fetch opens a TLS session; the low-water of an SSTV over fell to 13.2 KB
+     * (under the 16 KB line) where one ran. net_quiet only stops NEW fetches. */
+    net_quiet_hold();
     cat_poll_hold(CAT_HOLD_TX_BURST);
     keyed = true;
     ESP_LOGI(TAG, "KEYING: %s, dial %lu, %d Hz %d-bit %d ch",
@@ -208,6 +213,7 @@ out:
     if (keyed) {
         key_up();
         cat_poll_release(CAT_HOLD_TX_BURST);
+        net_quiet_release();
     }
     if (dev) {
         uac_host_device_stop(dev);
