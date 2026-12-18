@@ -17,7 +17,7 @@ Swipe → from the left edge to open the **page picker**, then tap **MODE: FT8**
 You'll see:
 
 - **Decode list** (right pane) — every station heard, ordered so the ones that matter to you are at the top (see [Decode List](#2-decode-list) below)
-- **Slot countdown, TX status line and occupancy strip** (left pane) — the strip shows which audio tones the decoded stations use, in each time window. The FT8 page has **no waterfall** (see [No waterfall](#5-no-waterfall-on-the-ft8-page)). The browser shows the same strip.
+- **Waterfall, TX status line and counts** (left pane) — the waterfall shows the last two cycles (see [Waterfall](#5-waterfall-on-the-ft8-page)). Under it, `Last cycle: n   In list: n` gives the number of messages decoded in the last cycle and the number of stations in the decode list. The browser shows the same.
 - **Call CQ button** — start a CQ (requires QMX on the air)
 - **Options button** — include/exclude stations, prioritise by SNR/distance, show only CQ callers, and the **Roster** (DXCC, States, LoTW)
 
@@ -361,13 +361,24 @@ instead of most of the way through it.
 
 The panadapter prioritises **receive latency** (decode every 15 s, not accumulate) over volume.
 
-### 5. No Waterfall on the FT8 Page
+### 5. Waterfall on the FT8 Page
 
-The FT8 and FT4 pages do not draw a waterfall, on the Tab5 or in the browser.
-FT8 has the tightest slot-timing budget in the firmware, so the spectrum is not
-drawn there, and the browser's spectrum stream is paused while the page is open.
-The occupancy strip in the left pane shows where decoded stations are. To see
-other traffic (CW, SSB, interference), use the Panadapter page.
+The left pane has a waterfall of the audio between 200 and 2800 Hz, the range of the transmit tone. It shows **two cycles**: 30 seconds on FT8, 15 seconds on FT4. The newest row is at the top. A tab at the right edge has the colour of the slot (even or odd). Rows taken while the Tab5 transmits are drawn in one fixed bright level.
+
+- **Resolution:** the waterfall has its own FFT of the 12 kHz decoder audio, with about 6 Hz per bin. A 50 Hz FT8 signal draws about 50 Hz wide. It is not the panadapter spectrum.
+- **Markers:** a deep pink band marks your transmit tone, and a light pink band marks your QSO partner. Both are as wide as one signal.
+- **Browser:** the page fetches the rows from the Tab5 (`GET /api/wf`), because the spectrum stream stays paused on the FT8 page. The pause protects the slot timing.
+- **Transmit tone window:** the same waterfall shows under the strip in the tone picker, on the same Hz axis.
+- **Other traffic** (CW, SSB, interference outside 200-2800 Hz) shows on the Panadapter page.
+
+### Counts: Last cycle and In list
+
+The pane shows two numbers, always, in FT8 and FT4:
+
+- **Last cycle** is the number of messages decoded in the last cycle. It is one final number, set after the last decode pass. It shows `--` until the first cycle has ended. It stays during a transmission.
+- **In list** is the number of stations in the decode list. A station leaves the list when it is older than the age limit. The web page also shows that age.
+
+JS8 shows its own count.
 
 ### 6. Tap to Reply
 

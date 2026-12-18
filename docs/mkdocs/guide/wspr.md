@@ -219,6 +219,8 @@ Only the bands your radio can actually reach are offered. A QMX is built with a 
 
 Hopping changes band **between** cycles, never during one, and the waterfall's noise floor is reset on each hop so a quiet band is not painted against the last one's noise.
 
+**Hold band and Next band.** While hopping is on, two buttons show on the WSPR page and on the web page. **Hold band** keeps the current band, transmit cycles included. While held, the button reads **Resume**. **Next band** hops once, at the next cycle, also while held. Both are forgotten when you switch hopping off. The web API is `{"action":"hop","page":"wspr","op":"next"}`, with `op` set to `hold`, `resume` or `next`. Asked for by Mark N8MH.
+
 #### Publish spots to wsprnet
 
 On by default. The stations you hear are uploaded to **wsprnet.org**, where they join the public database. This is how WSPR is useful to anyone other than you: your receiver becomes one of the reporting stations that lets other operators see where *their* signals went.

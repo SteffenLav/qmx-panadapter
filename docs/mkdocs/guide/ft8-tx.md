@@ -472,9 +472,9 @@ Your transmit tone is chosen for you by default — the nearest clear 50 Hz slot
 
 **The TX tone button** is in the FT8 left pane, to the right of the `TXCQ` parity button, and always shows a number (1500 Hz until you change it). Tap it to open the picker.
 
-**The mini occupancy strip** sits directly under the slot countdown in the same pane: the same 50 Hz grid and the same colours as the picker's full-size strip, so where the band is busy — and where you are in it — is answerable at a glance without opening anything.
+**The waterfall** in the same pane shows where the band is busy and where your tone is. Your deep pink marker sits on your transmit tone, and your partner's light pink marker sits on theirs. See [Waterfall on the FT8 page](ft8-rx.md#5-waterfall-on-the-ft8-page).
 
-**Both time windows, always** (asked for by Roy KI0ER). The strip is **two rows — EVEN above, ODD below**, marked `E` and `O` in the same blue/orange the slot countdown uses. Two stations only collide if they transmit in the *same* window, and only you know which window you are about to pounce into — so both pictures are on screen **before** you choose, not after a transmission has fixed your window. Your white marker sits on your own window's row once one is locked (both rows until then), and your partner's pink sits in *their* window. The picker's full-size strip is split the same way, and its verdict says where your pick stands: *"Clear in EVEN — busy in ODD"*.
+**Both time windows, always** (asked for by Roy KI0ER). The picker's strip has **two rows, EVEN above and ODD below**, marked `E` and `O` in the same blue and orange as the slot tab. Two stations only collide if they transmit in the *same* window, and only you know which window you are about to use. So both pictures are on screen **before** you choose. Your white marker sits on your own window's row once one is locked (both rows until then), and your partner's pink sits in *their* window.
 
 The picker **repaints every second while it is open**, so the occupancy you are choosing
 against is the live picture rather than a snapshot taken when you tapped the button.
@@ -568,6 +568,8 @@ WSPR band hopping, and it uses the same band picker.
 The same three settings are in the web page under **Settings → FT8 filters**:
 **FT8/FT4 band hopping** (a list such as `20,40,15`), **Hop: stay on each band**
 and **Hop: CQ EVEN in the 1st half of each stay, ODD in the 2nd**.
+
+**Hold band and Next band.** While hopping is on, two buttons appear on the FT8 page and on the web page. **Hold band** keeps the current band: no hop happens and transmission carries on there. While held the button reads **Resume**. **Next band** hops at the next slot, and it waits for a running QSO like any hop. The web API is `{"action":"hop","page":"ft8","op":"hold"}` with `op` set to `hold`, `resume` or `next`. The buttons key nothing by themselves. Asked for by Mark N8MH. They are not shown when hopping is off.
 
 **What you see.** The Preset button shows the band and frequency, and the line
 under it counts down to the next hop: `Hop: next 40m in 1:23`, or during a CQ run
