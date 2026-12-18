@@ -286,7 +286,7 @@ or use the composer on the web page; both report how many frames the message tak
 and how many seconds it holds the frequency before the radio is keyed. Directed messages
 and heartbeats are shown with the sender's callsign and grid. Full detail in [JS8](#js8).
 
-**WSPR** — A page of its own, opened from the page picker: tap **MODE: WSPR**. WSPR
+**WSPR** — A page of its own, opened from the page picker: tap the **WSPR** tile. WSPR
 is a propagation beacon rather than a contact mode — a very slow, very weak signal
 carrying only your callsign, grid and power, which stations worldwide report hearing, so
 over an evening you get a picture of where your antenna and your band actually reach at
@@ -559,7 +559,7 @@ The whole app is driven by **one-finger swipes from the screen edges** and **tap
 
 | Gesture | From | Does |
 |---------|------|------|
-| Swipe → | Left edge | Open the **page picker** — tap Panadapter, CW, RTTY, FT8, FT4, JS8 or WSPR |
+| Swipe → | Left edge | Open the **page picker** — tap a mode tile |
 | Swipe ← | Right edge | Open settings drawer |
 | Swipe ↑ | Bottom edge | Open memory channel picker |
 | Tap or swipe ↓ | Any top-bar item | Open that item's selector |
@@ -622,7 +622,7 @@ Then it's yours: **tap** a channel to recall it (the QMX retunes instantly), **t
 
 ### Step 6 — FT8 (if that's your thing)
 
-Open the page picker (swipe in from the **left edge**, or tap the left grip) and tap **MODE: FT8**. The Tab5 starts decoding 15-second slots immediately — no PC, no WSJT-X required.
+Open the page picker (swipe in from the **left edge**, or tap the left grip) and tap the **FT8** tile. The Tab5 starts decoding 15-second slots immediately — no PC, no WSJT-X required.
 
 1. Tap the **Preset** button and pick your band's conventional FT8 dial frequency (e.g. 14.074 MHz for 20 m).
 2. Watch the decode list fill. CQ stations appear at the top sorted by SNR; exchanges and replies below.
@@ -976,7 +976,7 @@ Full chapter: [tab5.lav.dk/reference/rigctld](https://tab5.lav.dk/reference/rigc
 *Live FT8 reception on 20 m. Left pane: mode, preset frequency, UTC, the slot
 countdown with parity, your identity and Call CQ. Right pane: the decode list.*
 
-Open the page picker (swipe in from the left edge, or tap the left grip) and tap **MODE: FT8**. The Tab5 decodes 15-second
+Open the page picker (swipe in from the left edge, or tap the left grip) and tap the **FT8** tile. The Tab5 decodes 15-second
 FT8 slots on the ESP32-P4 itself - no PC, no WSJT-X - and shows each station
 with its country, distance, bearing and signal report.
 
@@ -1099,7 +1099,7 @@ hunt for.
 
 A propagation beacon rather than a contact mode: a very slow, very weak signal
 carrying only your callsign, grid and declared power, reported by stations
-worldwide. Swipe → from the left edge opens the **page picker**; tap **MODE: WSPR** to go straight there.
+worldwide. Swipe → from the left edge opens the **page picker**; tap the **WSPR** tile to go straight there.
 Receiving is the default and worth doing on its own; transmitting is opt-in.
 
 **Calibrate Power measures what your QMX actually does, on your antenna
@@ -1198,7 +1198,7 @@ clock that is wrong, WiFi that will not hold, a card that stops being written.
 | Double-tap | Spectrum / waterfall | Reset zoom and pan to ×1.0 / centred |
 | Pinch (two fingers) | Spectrum / waterfall, Panadapter and CW pages | Zoom ×1.0–×24.0 **and** pan together — the midpoint between your fingers drives the pan, the spread drives the zoom |
 | Three-finger hold | Spectrum, any page with a simulator | Toggle Simulation Mode on/off (FT8's, or CW's on the CW page) |
-| Swipe → from left edge | Left edge strip | Open the **page picker** — tap any of the pages directly, including CW and RTTY |
+| Swipe → from left edge | Left edge strip | Open the **page picker** — tap a mode tile |
 | Swipe ← from right edge | Right edge strip | Open settings drawer |
 | Tap left grip handle | Left edge | Open the page picker (alternative) |
 | Tap right grip handle | Right edge | Open settings drawer (alternative) |
@@ -1455,7 +1455,7 @@ The full per-version changelog — every release from v0.1.0 onward — lives in
 | **NVS** | Non-Volatile Storage — persistent memory on the ESP32 (survives power cycles) |
 | **PA** | Power Amplifier — the radio's final transmit stage. **Max. PA voltage** sets how hard it is driven, and so how much power comes out; see [WSPR](docs/mkdocs/guide/wspr.md) and Calibrate Power |
 | **OTA** | Over-The-Air update - the Tab5 fetching and installing new firmware over WiFi, with no cable |
-| **Page picker** | The list of pages (Panadapter, CW, RTTY, FT8, FT4, JS8, WSPR) that opens with a swipe from the left edge or a tap on the left grip |
+| **Page picker** | The full-screen wall of mode tiles (one per mode, grouped by colour) that opens with a swipe from the left edge or a tap on the left grip |
 | **Pileup** | Everyone calling you at once. The Tab5 collects them in a list so you can work them in turn |
 | **POTA** | Parks on the Air — portable operating activity from designated parks |
 | **PSK Reporter** | A worldwide database of who heard whom. The panadapter can send it your decodes, and reads it back to show who has heard **you** |

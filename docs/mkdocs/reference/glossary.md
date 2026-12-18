@@ -44,7 +44,7 @@ Common terms and acronyms used throughout this guide.
 | **NVS** | Non-Volatile Storage — persistent memory on the ESP32 (survives power cycles) |
 | **PA** | Power Amplifier — the radio's final transmit stage. **Max. PA voltage** sets how hard it is driven, and so how much power comes out; see [WSPR](../guide/wspr.md) and Calibrate Power |
 | **OTA** | Over-The-Air update - the Tab5 fetching and installing new firmware over WiFi, with no cable |
-| **Page picker** | The list of pages (Panadapter, CW, RTTY, FT8, FT4, JS8, WSPR) that opens with a swipe from the left edge or a tap on the left grip |
+| **Page picker** | The full-screen wall of mode tiles (one per mode, grouped by colour) that opens with a swipe from the left edge or a tap on the left grip |
 | **Pileup** | Everyone calling you at once. The Tab5 collects them in a list so you can work them in turn |
 | **POTA** | Parks on the Air — portable operating activity from designated parks |
 | **PSK Reporter** | A worldwide database of who heard whom. The panadapter can send it your decodes, and reads it back to show who has heard **you** |

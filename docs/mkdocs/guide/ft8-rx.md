@@ -5,7 +5,7 @@ The panadapter includes **on-device FT8 and FT4 decoders** and a live list of he
 
 ### 1. FT8 & FT4 View
 
-Swipe → from the left edge to open the **page picker**, then tap **MODE: FT8** or **MODE: FT4**. The picker lists all seven pages - Panadapter, CW, RTTY, FT8, FT4, JS8 and WSPR - so each one is a single tap rather than a sequence of swipes. The same decode list and waterfall serve all three modes — FT8, FT4 and **JS8** — switched with the **Preset** dropdown in the left pane (top). JS8 adds a Conversation tab and free-text sending; see [JS8](js8.md).
+Swipe → from the left edge to open the **page picker**, then tap the **FT8** or **FT4** tile. The picker is a full-screen wall of tiles, one per mode and grouped by colour, so each one is a single tap rather than a sequence of swipes. The same decode list and waterfall serve all three modes — FT8, FT4 and **JS8** — switched with the **Preset** dropdown in the left pane (top). JS8 adds a Conversation tab and free-text sending; see [JS8](js8.md).
 
 **FT4 notes:**
 - Decodes refresh roughly twice as fast as FT8 because slots are 7.5 seconds

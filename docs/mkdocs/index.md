@@ -135,7 +135,7 @@ Everything below is in the firmware **today**. Nothing needs a PC; only the item
   both tell you how many frames the message takes and how many seconds it holds the
   frequency *before* the radio is keyed. Directed messages and heartbeats are read and
   shown with the sender's callsign and grid. See [JS8](guide/js8.md).
-- **RTTY** — a page of its own, opened from the page picker: tap **MODE: RTTY**. RTTY
+- **RTTY** — a page of its own, opened from the page picker: tap the **RTTY** tile. RTTY
   decoded and sent by the Tab5 itself, on the radio's I/Q, with no PC and no sound card.
   Tap a signal and the decoder locks on it; **Auto** finds the speed, shift and polarity
   and keeps a change only when the copy gets better. Tap a callsign to work it, then

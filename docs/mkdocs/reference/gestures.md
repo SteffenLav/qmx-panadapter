@@ -13,7 +13,7 @@ The entire app is controlled via **one-finger swipes from screen edges** and **t
 
 | Gesture | From | Effect |
 |---|---|---|
-| Swipe → | **Left edge** | Open the **page picker** - tap Panadapter, CW, RTTY, FT8, FT4, JS8 or WSPR (CW only when enabled - see [CW](../guide/cw.md)) |
+| Swipe → | **Left edge** | Open the **page picker** - tap a mode tile (CW only when enabled - see [CW](../guide/cw.md)) |
 | Swipe ← | **Right edge** | Open settings drawer |
 | Swipe ↑ | **Bottom edge** | Open memory channel picker |
 
@@ -22,6 +22,8 @@ From **v1.26.0** a **tap on the left or right grip** opens the same thing as the
 swipe, as a Bluetooth mouse click always did. From **v2.0.2** a tap on the
 bottom grip opens the memory channel picker, and on the SelfSpotter map a tap on
 the right grip opens its drawer.
+
+**The page picker is a wall of mode tiles.** It fills the screen. Each of the 12 modes has one tile, and the tiles are colour-coded in four groups: Operate (Panadapter, CW), Weak signal (FT8, FT4, JS8, WSPR), Keyboard text (RTTY, PSK31/63, Olivia) and Pictures and charts (SSTV, WeFax, NavTex). One tap on a tile opens that mode and closes the picker. The tile of the page you are on has a gold border. A mode that is switched off is dimmed and does not react. Close the picker without a choice with the round **X** at the top right.
 
 !!! note "There is no top-edge swipe any more"
     Earlier versions opened the [spot map](../guide/spot-map.md) with a swipe

@@ -23361,51 +23361,36 @@ void ui_request_base_mode_m(ui_mode_t m)
  * than matched by eye: the FT8 preset header, FT4_ACCENT_HEX, JS8_ACCENT_HEX
  * and UI_COLOR_MODE_WSPR. If a page accent changes, change it here too -
  * they are deliberately the same colour because they are the same thing. */
-/* 80 px of drawer either side of the buttons, operator's figure, and every
- * button the SAME width - so the stack reads as one column rather than as
- * labels of different lengths.
+/* ===== THE MODE BOARD (2026-12-18, replaces the two-level drawer) =========
  *
- * ⛔ THE WIDTH IS MEASURED, NOT GUESSED, AND THE FONT IS 48.
+ * A full-screen tile wall: every mode is one tile, grouped by colour, one tap
+ * picks it. The old picker was a left drawer whose first column named a family
+ * and whose second column picked a member - two taps and a column that moved.
+ * The operator asked for "all in one full page with easily detectable and
+ * grouped buttons" and chose the tile wall (mockup B).
  *
- * I built this at montserrat_24 first. That is the pages' BODY size; the
- * thing these buttons duplicate is the page's MODE TITLE, which every mode
- * page draws at 48 - wspr_screen_view.c's LEFT_W is 372 precisely "to fit
- * MODE: WSPR at 48 pt". The operator asked for "the same font size and font
- * itself as used on the pages now" in his first message and I used the wrong
- * one of the two sizes on the page.
- *
- * At 48 the labels are roughly twice as wide, so the button and the drawer
- * can no longer be constants. They are computed in left_drawer_build() by
- * asking LVGL for the widest label - the same pattern wspr_screen_view.c
- * already uses for its own title, and for the same reason recorded there: an
- * estimate written as a fact cost that page a header two sizes too small.
- * Guessing a label width from a character count has been wrong here before. */
-#define LD_MARGIN_X         40   /* halved from 80 on the glass - operator */
-#define LD_BTN_PAD_X        28   /* breathing room each side of the text */
-#define LD_BTN_H           104   /* a 48 pt line needs more than 72 */
-/* 14 until the CW button made six of them. 6*104 + 5*14 = 694 against 688 of
- * padded height (720 - 2*16), so the stack overran its box and the centring
- * below clamped to 0 - 16 px of margin at the top, 10 at the bottom. At 12 it
- * is 684 and centres properly again. The button height and the 48 pt font are
- * untouched: the gap is the only quantity here that was not measured from the
- * text itself. */
-#define LD_BTN_GAP          12
-#define LD_PAD              16
+ * THE DOOR IS UNCHANGED. The left-edge swipe, the grips and the mode name all
+ * still call left_drawer_open(); every tile still ends in left_drawer_go(),
+ * which is the same call set_screen uses. Only the room in front of the door
+ * changed. Geometry is in the defines below, in pixels, for a 1280x720 glass.
+ * Tiles are 296 x 168: far above the 8 mm touch minimum. */
+#define MB_MARGIN        24
+#define MB_GAP           16
+#define MB_COLS           4
+#define MB_ROWS           3
+#define MB_HEADER_H      84
+#define MB_TILE_H       168
+#define MB_TILE_W       ((DISPLAY_H_RES - 2 * MB_MARGIN - (MB_COLS - 1) * MB_GAP) / MB_COLS)
+#define MB_ART_BARS      12
 
-/* Filled by left_drawer_build() once the text has been measured. */
-static int s_ld_btn_w = 0;
-static int s_ld_w     = 0;
-
-static lv_obj_t *s_left_drawer       = NULL;
-static lv_obj_t *s_left_drawer_scrim = NULL;
-static bool      s_left_drawer_open  = false;
+static lv_obj_t *s_mb          = NULL;   /* the board, full screen, hidden when closed */
+static bool      s_mb_open     = false;
 
 static void left_drawer_close(void);
-static void left_drawer_sub_hide(void);
 
-static void left_drawer_anim_x_cb(void *obj, int32_t v)
+static void mb_fade_cb(void *obj, int32_t v)
 {
-    lv_obj_set_x((lv_obj_t *)obj, v);
+    lv_obj_set_style_opa((lv_obj_t *)obj, (lv_opa_t)v, 0);
 }
 
 /* One way in for every mode button; the destination rides in user_data.
@@ -23470,68 +23455,47 @@ void ui_request_rtty_variant(int variant)
     s_web_variant_req = variant;
 }
 
-static void left_drawer_btn_cb(lv_event_t *e)
-{
-    left_drawer_go(lv_event_get_user_data(e));
-}
-
-static void left_drawer_scrim_cb(lv_event_t *e)
-{
-    (void)e;
-    left_drawer_close();
-}
-
-/* Two levels (operator, 2026-12-13). The first column has one button per
- * family and NAMES every mode in it, so all modes are read at a glance. A
- * family with more than one mode on offer opens a second column; a family with
- * one opens its page directly. A mode that is not on offer is not named. */
+/* The modes, the group each belongs to and what the tile says under its name.
+ * ⛔ THE LABEL CARRIES THE PAGE COLOUR (operator: "it is not the drawer but the
+ * button label that must be the same colour as the page it opens"); the group
+ * colour is the tile's border and legend dot. */
 typedef struct {
     const char *name;
+    const char *sub;
     uint32_t    colour;   /* the colour the page draws its title in */
+    uint8_t     group;    /* index into MB_GROUPS */
     void       *dest;
 } ld_mode_t;
 
-enum { LD_M_PAN, LD_M_CW, LD_M_FT8, LD_M_FT4, LD_M_JS8, LD_M_RTTY, LD_M_PSK31,
-       LD_M_OLIVIA, LD_M_NAVTEX, LD_M_SSTV, LD_M_WEFAX, LD_M_WSPR,
-       LD_M_N };
+enum { LD_M_PAN, LD_M_CW, LD_M_FT8, LD_M_FT4, LD_M_JS8, LD_M_WSPR, LD_M_RTTY,
+       LD_M_PSK31, LD_M_OLIVIA, LD_M_SSTV, LD_M_WEFAX, LD_M_NAVTEX, LD_M_N };
 
-/* ⛔ THE LABEL CARRIES THE COLOUR, NOT THE BUTTON: "it is not the drawer but
- * the button label that must be the same colour as the page it opens". */
+typedef struct { const char *name; uint32_t colour; } mb_group_t;
+static const mb_group_t MB_GROUPS[] = {
+    { "Operate",           0x5aa9ff },
+    { "Weak signal",       0xb48cff },
+    { "Keyboard text",     0xff9a62 },
+    { "Pictures and charts", 0x4fd1a1 },
+};
+#define MB_N_GROUPS ((int)(sizeof(MB_GROUPS) / sizeof(MB_GROUPS[0])))
+
+/* Tile order = reading order of the 4 x 3 wall. */
 static const ld_mode_t LD_MODES[LD_M_N] = {
-    [LD_M_PAN]    = { "PANADAPTER", 0xFFFFFF, LD_DEST(UI_MODE_PANADAPTER, 0xFF) },
-    [LD_M_CW]     = { "CW",     UI_COLOR_MODE_CW_TEXT,   LD_DEST(UI_MODE_CW, 0xFF) },
-    [LD_M_FT8]    = { "FT8",    UI_COLOR_ACCENT_GOLD,    LD_DEST(UI_MODE_FT8, FT8_OP_MODE_FT8) },
-    [LD_M_FT4]    = { "FT4",    FT4_ACCENT_HEX,          LD_DEST(UI_MODE_FT8, FT8_OP_MODE_FT4) },
-    [LD_M_JS8]    = { "JS8",    JS8_ACCENT_HEX,          LD_DEST(UI_MODE_FT8, FT8_OP_MODE_JS8) },
-    [LD_M_RTTY]   = { "RTTY",   UI_COLOR_MODE_RTTY_TEXT, LD_DEST(UI_MODE_RTTY, 0) },
-    [LD_M_PSK31]  = { "PSK31[63]", UI_COLOR_MODE_RTTY_TEXT, LD_DEST(UI_MODE_RTTY, 1) },
-    [LD_M_OLIVIA] = { "OLIVIA", UI_COLOR_MODE_RTTY_TEXT, LD_DEST(UI_MODE_RTTY, 2) },
-    [LD_M_NAVTEX] = { "NAVTEX", UI_COLOR_MODE_PIC_TEXT,  LD_DEST(UI_MODE_RTTY, 4) },
-    [LD_M_SSTV]   = { "SSTV",   UI_COLOR_MODE_PIC_TEXT,  LD_DEST(UI_MODE_RTTY, 5) },
-    [LD_M_WEFAX]  = { "WEFAX",  UI_COLOR_MODE_PIC_TEXT,  LD_DEST(UI_MODE_RTTY, 3) },
-    [LD_M_WSPR]   = { "WSPR",   UI_COLOR_MODE_WSPR_TEXT, LD_DEST(UI_MODE_WSPR, 0xFF) },
+    [LD_M_PAN]    = { "PANADAPTER", "Spectrum and waterfall", 0xFFFFFF,               0, LD_DEST(UI_MODE_PANADAPTER, 0xFF) },
+    [LD_M_CW]     = { "CW",         "Send and decode",        UI_COLOR_MODE_CW_TEXT,   0, LD_DEST(UI_MODE_CW, 0xFF) },
+    [LD_M_FT8]    = { "FT8",        "15 s slots",             UI_COLOR_ACCENT_GOLD,    1, LD_DEST(UI_MODE_FT8, FT8_OP_MODE_FT8) },
+    [LD_M_FT4]    = { "FT4",        "7.5 s slots",            FT4_ACCENT_HEX,          1, LD_DEST(UI_MODE_FT8, FT8_OP_MODE_FT4) },
+    [LD_M_JS8]    = { "JS8",        "Messages",               JS8_ACCENT_HEX,          1, LD_DEST(UI_MODE_FT8, FT8_OP_MODE_JS8) },
+    [LD_M_WSPR]   = { "WSPR",       "Beacons",                UI_COLOR_MODE_WSPR_TEXT, 1, LD_DEST(UI_MODE_WSPR, 0xFF) },
+    [LD_M_RTTY]   = { "RTTY",       "Radio teletype",         UI_COLOR_MODE_RTTY_TEXT, 2, LD_DEST(UI_MODE_RTTY, 0) },
+    [LD_M_PSK31]  = { "PSK31/63",   "Phase-shift keying",     UI_COLOR_MODE_RTTY_TEXT, 2, LD_DEST(UI_MODE_RTTY, 1) },
+    [LD_M_OLIVIA] = { "OLIVIA",     "Weak-signal text",       UI_COLOR_MODE_RTTY_TEXT, 2, LD_DEST(UI_MODE_RTTY, 2) },
+    [LD_M_SSTV]   = { "SSTV",       "Slow-scan pictures",     UI_COLOR_MODE_PIC_TEXT,  3, LD_DEST(UI_MODE_RTTY, 5) },
+    [LD_M_WEFAX]  = { "WEFAX",      "Weather charts",         UI_COLOR_MODE_PIC_TEXT,  3, LD_DEST(UI_MODE_RTTY, 3) },
+    [LD_M_NAVTEX] = { "NAVTEX",     "Maritime text",          UI_COLOR_MODE_PIC_TEXT,  3, LD_DEST(UI_MODE_RTTY, 4) },
 };
 
-/* The first column, top to bottom. `all` is the widest the label can get; the
- * drawer is measured over it so its width does not move when a mode is
- * enabled or disabled. */
-typedef struct { uint8_t first, count; const char *all; } ld_group_t;
-static const ld_group_t LD_GROUPS[] = {
-    { LD_M_PAN,    1, "PANADAPTER" },
-    { LD_M_CW,     1, "CW" },
-    { LD_M_FT8,    3, "FT8/FT4/JS8" },
-    { LD_M_RTTY,   3, "RTTY/PSK31[63]/OLIVIA" },
-    { LD_M_NAVTEX, 3, "NAVTEX/SSTV/WEFAX" },
-    { LD_M_WSPR,   1, "WSPR" },
-};
-#define LD_N_GROUPS ((int)(sizeof(LD_GROUPS) / sizeof(LD_GROUPS[0])))
-#define LD_SUB_MAX  3
-
-static lv_obj_t *s_ld_btn[LD_N_GROUPS];
-static lv_obj_t *s_ld_lbl[LD_N_GROUPS];
-static lv_obj_t *s_ld_sub     = NULL;   /* the second column */
-static int       s_ld_sub_grp = -1;     /* which family it shows, -1 = hidden */
-static int       s_ld_sub_w   = 0;
+static lv_obj_t *s_mb_tile[LD_M_N];
 
 static bool ld_mode_offered(int m)
 {
@@ -23546,241 +23510,218 @@ static bool ld_mode_offered(int m)
     }
 }
 
-/* The offered modes of one family, in order. Returns how many. */
-static int ld_group_modes(int g, int out[LD_SUB_MAX])
+/* The tile of the page that is on screen now, or -1. */
+static int mb_current(void)
 {
-    int n = 0;
-    for (int m = LD_GROUPS[g].first; m < LD_GROUPS[g].first + LD_GROUPS[g].count; m++)
-        if (ld_mode_offered(m) && n < LD_SUB_MAX) out[n++] = m;
-    return n;
-}
-
-static lv_obj_t *left_drawer_add_btn(lv_obj_t *parent, int w, lv_obj_t **lbl,
-                                     lv_event_cb_t cb, void *user)
-{
-    lv_obj_t *b = lv_btn_create(parent);
-    lv_obj_set_size(b, w, LD_BTN_H);
-    lv_obj_set_style_bg_color(b, lv_color_hex(0x262c34), 0);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(b, lv_color_hex(UI_COLOR_BORDER), 0);
-    lv_obj_set_style_border_width(b, 1, 0);
-    lv_obj_set_style_radius(b, 14, 0);
-
-    lv_obj_t *l = lv_label_create(b);
-    /* 48 - the size every mode page draws its own MODE: title at. */
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_48, 0);
-    lv_obj_center(l);
-    if (lbl) *lbl = l;
-
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
-    return b;
-}
-
-static void left_drawer_sub_hide(void)
-{
-    if (s_ld_sub) lv_obj_add_flag(s_ld_sub, LV_OBJ_FLAG_HIDDEN);
-    if (s_ld_sub_grp >= 0 && s_ld_btn[s_ld_sub_grp]) {
-        lv_obj_set_style_border_color(s_ld_btn[s_ld_sub_grp], lv_color_hex(UI_COLOR_BORDER), 0);
-        lv_obj_set_style_border_width(s_ld_btn[s_ld_sub_grp], 1, 0);
-    }
-    s_ld_sub_grp = -1;
-}
-
-static void left_drawer_sub_show(int g, const int *modes, int n)
-{
-    if (!s_ld_sub) return;
-    left_drawer_sub_hide();
-    lv_obj_clean(s_ld_sub);
-
-    const int h = n * LD_BTN_H + (n - 1) * LD_BTN_GAP + 2 * LD_PAD;
-    /* Level with the button that opened it, kept on the screen. lv_obj_get_y()
-     * is relative to the drawer's content area, which LD_PAD insets. */
-    int y = lv_obj_get_y(s_ld_btn[g]) + LD_PAD + LD_BTN_H / 2 - h / 2;
-    if (y > DISPLAY_V_RES - h) y = DISPLAY_V_RES - h;
-    if (y < 0) y = 0;
-    lv_obj_set_size(s_ld_sub, s_ld_sub_w + 2 * LD_PAD, h);
-    lv_obj_set_pos(s_ld_sub, s_ld_w + LD_BTN_GAP, y);
-
-    const uint32_t accent = LD_MODES[modes[0]].colour;
-    lv_obj_set_style_border_color(s_ld_sub, lv_color_hex(accent), 0);
-    lv_obj_set_style_border_color(s_ld_btn[g], lv_color_hex(accent), 0);
-    lv_obj_set_style_border_width(s_ld_btn[g], 3, 0);
-
-    for (int i = 0; i < n; i++) {
-        lv_obj_t *l = NULL;
-        lv_obj_t *b = left_drawer_add_btn(s_ld_sub, s_ld_sub_w, &l, left_drawer_btn_cb,
-                                          LD_MODES[modes[i]].dest);
-        /* The sub panel has a 2 px border inside its padding box. */
-        lv_obj_set_pos(b, -2, i * (LD_BTN_H + LD_BTN_GAP) - 2);
-        lv_label_set_text(l, LD_MODES[modes[i]].name);
-        lv_obj_set_style_text_color(l, lv_color_hex(LD_MODES[modes[i]].colour), 0);
-    }
-
-    s_ld_sub_grp = g;
-    lv_obj_clear_flag(s_ld_sub, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(s_ld_sub);
-}
-
-static void left_drawer_group_cb(lv_event_t *e)
-{
-    const int g = (int)(uintptr_t)lv_event_get_user_data(e);
-    int modes[LD_SUB_MAX];
-    const int n = ld_group_modes(g, modes);
-    if (n == 0) return;
-    if (n == 1) { left_drawer_go(LD_MODES[modes[0]].dest); return; }   /* the button is that mode */
-    if (s_ld_sub_grp == g) left_drawer_sub_hide();
-    else                   left_drawer_sub_show(g, modes, n);
-}
-
-/* Name the offered modes on the first column, hide a family with none, and
- * re-centre the stack.
- *
- * ⛔ RUN ON EVERY OPEN, NOT ONCE AT BUILD. The drawer is built lazily and
- * then lives for the rest of the boot, so a gate evaluated at build time goes
- * stale the moment a flag is written over /api/cmd. */
-static void left_drawer_layout(void)
-{
-    int modes[LD_SUB_MAX];
-    int rows = 0;
-    for (int g = 0; g < LD_N_GROUPS; g++)
-        if (ld_group_modes(g, modes) > 0) rows++;
-
-    const int stack_h = rows * LD_BTN_H + (rows - 1) * LD_BTN_GAP;
-    int y0 = (DISPLAY_V_RES - stack_h) / 2 - LD_PAD;
-    if (y0 < 0) y0 = 0;
-
-    for (int g = 0, k = 0; g < LD_N_GROUPS; g++) {
-        if (!s_ld_btn[g]) continue;
-        const int n = ld_group_modes(g, modes);
-        if (n == 0) { lv_obj_add_flag(s_ld_btn[g], LV_OBJ_FLAG_HIDDEN); continue; }
-        lv_obj_clear_flag(s_ld_btn[g], LV_OBJ_FLAG_HIDDEN);
-
-        char txt[40];
-        int  len = 0;
-        for (int i = 0; i < n && len < (int)sizeof(txt); i++)
-            len += snprintf(txt + len, sizeof(txt) - len, "%s%s", i ? "/" : "",
-                            LD_MODES[modes[i]].name);
-        lv_label_set_text(s_ld_lbl[g], txt);
-        lv_obj_set_style_text_color(s_ld_lbl[g], lv_color_hex(LD_MODES[modes[0]].colour), 0);
-        lv_obj_set_pos(s_ld_btn[g], LD_MARGIN_X - LD_PAD, y0 + k * (LD_BTN_H + LD_BTN_GAP));
-        k++;
-    }
-}
-
-static int ld_text_w(const char *txt)
-{
-    lv_point_t sz;
-    lv_txt_get_size(&sz, txt, &lv_font_montserrat_48, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    return sz.x;
-}
-
-static void left_drawer_measure(void)
-{
-    int widest = 0, widest_sub = 0;
-    for (int g = 0; g < LD_N_GROUPS; g++) {
-        int w = ld_text_w(LD_GROUPS[g].all);
-        if (w > widest) widest = w;
-        if (LD_GROUPS[g].count < 2) continue;
-        for (int m = LD_GROUPS[g].first; m < LD_GROUPS[g].first + LD_GROUPS[g].count; m++) {
-            w = ld_text_w(LD_MODES[m].name);
-            if (w > widest_sub) widest_sub = w;
+    switch (ui_mode_get()) {
+    case UI_MODE_PANADAPTER: return LD_M_PAN;
+    case UI_MODE_CW:         return LD_M_CW;
+    case UI_MODE_WSPR:       return LD_M_WSPR;
+    case UI_MODE_FT8:
+        switch (ft8_op_mode_get()) {
+        case FT8_OP_MODE_FT4: return LD_M_FT4;
+        case FT8_OP_MODE_JS8: return LD_M_JS8;
+        default:              return LD_M_FT8;
         }
+    case UI_MODE_RTTY:
+        switch (rtty_variant()) {
+        case RTTY_VAR_PSK31:  return LD_M_PSK31;
+        case RTTY_VAR_OLIVIA: return LD_M_OLIVIA;
+        case RTTY_VAR_WEFAX:  return LD_M_WEFAX;
+        case RTTY_VAR_NAVTEX: return LD_M_NAVTEX;
+        case RTTY_VAR_SSTV:   return LD_M_SSTV;
+        default:              return LD_M_RTTY;
+        }
+    default: return -1;
     }
-    s_ld_btn_w = widest + 2 * LD_BTN_PAD_X;
-    s_ld_sub_w = widest_sub + 2 * LD_BTN_PAD_X;
-    s_ld_w     = s_ld_btn_w + 2 * LD_MARGIN_X;
-    ESP_LOGI(TAG, "left drawer: button %d, drawer %d, second column %d",
-             s_ld_btn_w, s_ld_w, s_ld_sub_w);
+}
+
+static void left_drawer_btn_cb(lv_event_t *e)
+{
+    left_drawer_go(lv_event_get_user_data(e));
+}
+
+static void mb_close_cb(lv_event_t *e)
+{
+    (void)e;
+    left_drawer_close();
+}
+
+static lv_obj_t *mb_box(lv_obj_t *p, int x, int y, int w, int h, uint32_t colour, lv_opa_t opa, int r)
+{
+    lv_obj_t *o = lv_obj_create(p);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_style_bg_color(o, lv_color_hex(colour), 0);
+    lv_obj_set_style_bg_opa(o, opa, 0);
+    lv_obj_set_style_radius(o, r, 0);
+    lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    return o;
+}
+
+/* The small picture on the tile: it says what the page looks like, in the
+ * group colour. A strip 260 x 34 px along the bottom. */
+static void mb_art(lv_obj_t *tile, int m)
+{
+    const uint32_t c  = MB_GROUPS[LD_MODES[m].group].colour;
+    const int      x0 = 18, y0 = MB_TILE_H - 18 - 34;
+    switch (LD_MODES[m].group) {
+    case 0:
+    case 1: {   /* a spectrum: bars of different height; CW and WSPR keep their own look */
+        static const uint8_t H[MB_ART_BARS] = { 8, 14, 10, 28, 12, 9, 18, 32, 11, 8, 15, 10 };
+        for (int i = 0; i < MB_ART_BARS; i++) {
+            int w = (m == LD_M_CW) ? ((i % 3 == 1) ? 36 : 10) : 12;
+            int h = (m == LD_M_CW) ? 8 : H[i];
+            int x = (m == LD_M_CW) ? x0 + i * 20 : x0 + i * 22;
+            if (m == LD_M_CW && i >= 11) break;
+            mb_box(tile, x, (m == LD_M_CW) ? y0 + 13 : y0 + 34 - h, w, h, c, LV_OPA_70, 3);
+        }
+        break;
+    }
+    case 2: {   /* text lines */
+        static const uint8_t W[3] = { 250, 190, 230 };
+        for (int i = 0; i < 3; i++) mb_box(tile, x0, y0 + 2 + i * 12, W[i], 6, c, LV_OPA_70, 3);
+        break;
+    }
+    default: {  /* a picture frame; a chart gets rule lines */
+        lv_obj_t *f = mb_box(tile, x0, y0, 120, 34, c, LV_OPA_20, 6);
+        lv_obj_set_style_border_color(f, lv_color_hex(c), 0);
+        lv_obj_set_style_border_width(f, 2, 0);
+        if (m == LD_M_NAVTEX) {
+            for (int i = 0; i < 3; i++) mb_box(tile, x0 + 140, y0 + 2 + i * 12, (i == 1) ? 100 : 120, 6, c, LV_OPA_70, 3);
+        } else {
+            mb_box(tile, x0 + 14, y0 + 20, 30, 8, c, LV_OPA_70, 3);
+            mb_box(tile, x0 + 50, y0 + 10, 40, 18, c, LV_OPA_70, 3);
+        }
+        break;
+    }
+    }
+}
+
+static lv_obj_t *mb_label(lv_obj_t *p, int x, int y, const lv_font_t *f, uint32_t colour, const char *txt)
+{
+    lv_obj_t *l = lv_label_create(p);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(colour), 0);
+    lv_label_set_text(l, txt);
+    lv_obj_set_pos(l, x, y);
+    return l;
+}
+
+/* ⛔ RUN ON EVERY OPEN, NOT ONCE AT BUILD. The board is built lazily and then
+ * lives for the rest of the boot, so a switched-off mode and the selected tile
+ * go stale the moment a flag is written over /api/cmd. */
+static void mb_refresh(void)
+{
+    const int cur = mb_current();
+    for (int m = 0; m < LD_M_N; m++) {
+        lv_obj_t *t = s_mb_tile[m];
+        if (!t) continue;
+        const bool on  = ld_mode_offered(m);
+        const bool sel = (m == cur);
+        const uint32_t gc = MB_GROUPS[LD_MODES[m].group].colour;
+        lv_obj_set_style_border_color(t, lv_color_hex(sel ? 0xf0b429 : gc), 0);
+        lv_obj_set_style_border_width(t, sel ? 4 : 2, 0);
+        lv_obj_set_style_bg_color(t, lv_color_hex(sel ? 0x2a2410 : 0x16314d), 0);
+        lv_obj_set_style_opa(t, on ? LV_OPA_COVER : LV_OPA_40, 0);
+        if (on) lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
+        else    lv_obj_clear_flag(t, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t *name = lv_obj_get_child(t, 1);
+        lv_obj_t *sub  = lv_obj_get_child(t, 2);
+        if (name) lv_obj_set_style_text_color(name, lv_color_hex(sel ? 0xf0b429 : LD_MODES[m].colour), 0);
+        if (sub)  lv_label_set_text(sub, on ? LD_MODES[m].sub : "Switched off");
+    }
 }
 
 static void left_drawer_build(void)
 {
-    if (s_left_drawer) return;          /* lazy, like the settings drawer */
-    left_drawer_measure();
+    if (s_mb) return;                   /* lazy, like the settings drawer */
     lv_obj_t *scr = lv_scr_act();
 
-    /* Tap anywhere else to dismiss. Built before the drawer so it sits
-     * underneath it in z-order. */
-    s_left_drawer_scrim = lv_obj_create(scr);
-    lv_obj_set_size(s_left_drawer_scrim, DISPLAY_H_RES, DISPLAY_V_RES);
-    lv_obj_set_pos(s_left_drawer_scrim, 0, 0);
-    lv_obj_set_style_bg_color(s_left_drawer_scrim, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(s_left_drawer_scrim, LV_OPA_40, 0);
-    lv_obj_set_style_border_width(s_left_drawer_scrim, 0, 0);
-    lv_obj_clear_flag(s_left_drawer_scrim, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_left_drawer_scrim, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(s_left_drawer_scrim, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(s_left_drawer_scrim, UI_FLAG_NOT_HOT);
-    lv_obj_add_event_cb(s_left_drawer_scrim, left_drawer_scrim_cb,
-                        LV_EVENT_CLICKED, NULL);
+    s_mb = lv_obj_create(scr);
+    lv_obj_remove_style_all(s_mb);
+    lv_obj_set_size(s_mb, DISPLAY_H_RES, DISPLAY_V_RES);
+    lv_obj_set_pos(s_mb, 0, 0);
+    lv_obj_set_style_bg_color(s_mb, lv_color_hex(0x0e1722), 0);
+    lv_obj_set_style_bg_opa(s_mb, LV_OPA_COVER, 0);
+    lv_obj_add_flag(s_mb, LV_OBJ_FLAG_CLICKABLE);       /* swallows touches meant for the page below */
+    lv_obj_clear_flag(s_mb, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_mb, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_mb, UI_FLAG_NOT_HOT);
 
-    s_left_drawer = lv_obj_create(scr);
-    lv_obj_set_size(s_left_drawer, s_ld_w, DISPLAY_V_RES);
-    lv_obj_set_pos(s_left_drawer, -s_ld_w, 0);          /* parked off-screen left */
-    lv_obj_set_style_bg_color(s_left_drawer, lv_color_hex(0x1c2128), 0);
-    lv_obj_set_style_bg_opa(s_left_drawer, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(s_left_drawer, lv_color_hex(UI_COLOR_BORDER), 0);
-    lv_obj_set_style_border_width(s_left_drawer, 1, 0);
-    lv_obj_set_style_border_side(s_left_drawer, LV_BORDER_SIDE_RIGHT, 0);
-    lv_obj_set_style_radius(s_left_drawer, 0, 0);
-    lv_obj_set_style_pad_all(s_left_drawer, LD_PAD, 0);
-    lv_obj_clear_flag(s_left_drawer, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_left_drawer, UI_FLAG_NOT_HOT);
+    mb_label(s_mb, MB_MARGIN + 8, 16, &lv_font_montserrat_48, UI_COLOR_TEXT, "Modes");
 
-    s_ld_sub = lv_obj_create(scr);
-    lv_obj_set_style_bg_color(s_ld_sub, lv_color_hex(0x1c2128), 0);
-    lv_obj_set_style_bg_opa(s_ld_sub, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(s_ld_sub, 2, 0);
-    lv_obj_set_style_radius(s_ld_sub, 14, 0);
-    lv_obj_set_style_pad_all(s_ld_sub, LD_PAD, 0);
-    lv_obj_clear_flag(s_ld_sub, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_ld_sub, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(s_ld_sub, UI_FLAG_NOT_HOT);
+    /* Close: a round 64 px button at the top right. */
+    lv_obj_t *cb = lv_btn_create(s_mb);
+    lv_obj_set_size(cb, 64, 64);
+    lv_obj_set_pos(cb, DISPLAY_H_RES - MB_MARGIN - 64, 10);
+    lv_obj_set_style_radius(cb, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(cb, lv_color_hex(0x16314d), 0);
+    lv_obj_set_style_border_color(cb, lv_color_hex(0x2a4b6e), 0);
+    lv_obj_set_style_border_width(cb, 2, 0);
+    lv_obj_add_event_cb(cb, mb_close_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *cl = lv_label_create(cb);
+    lv_obj_set_style_text_font(cl, &lv_font_montserrat_28, 0);
+    lv_label_set_text(cl, LV_SYMBOL_CLOSE);
+    lv_obj_center(cl);
 
-    for (int g = 0; g < LD_N_GROUPS; g++)
-        s_ld_btn[g] = left_drawer_add_btn(s_left_drawer, s_ld_btn_w, &s_ld_lbl[g],
-                                          left_drawer_group_cb, (void *)(uintptr_t)g);
-    left_drawer_layout();
+    for (int m = 0; m < LD_M_N; m++) {
+        const int col = m % MB_COLS, row = m / MB_COLS;
+        lv_obj_t *t = lv_btn_create(s_mb);
+        lv_obj_remove_style_all(t);
+        lv_obj_set_size(t, MB_TILE_W, MB_TILE_H);
+        lv_obj_set_pos(t, MB_MARGIN + col * (MB_TILE_W + MB_GAP),
+                          MB_HEADER_H + row * (MB_TILE_H + MB_GAP));
+        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(t, 20, 0);
+        lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(t, left_drawer_btn_cb, LV_EVENT_CLICKED, LD_MODES[m].dest);
+        const mb_group_t *g = &MB_GROUPS[LD_MODES[m].group];
+        /* child 0 = group name, 1 = mode name, 2 = sub-label: mb_refresh() relies on it. */
+        mb_label(t, 18, 12, &lv_font_montserrat_20, g->colour, g->name);
+        mb_label(t, 18, 38, &lv_font_montserrat_32, LD_MODES[m].colour, LD_MODES[m].name);
+        mb_label(t, 18, 80, &lv_font_montserrat_22, UI_COLOR_TEXT_MUTED, LD_MODES[m].sub);
+        mb_art(t, m);
+        s_mb_tile[m] = t;
+    }
+
+    /* The legend: one dot and one name per group, under the wall. */
+    const int ly = MB_HEADER_H + MB_ROWS * MB_TILE_H + (MB_ROWS - 1) * MB_GAP + 22;
+    for (int g = 0; g < MB_N_GROUPS; g++) {
+        const int x = MB_MARGIN + 8 + g * 300;
+        mb_box(s_mb, x, ly + 6, 16, 16, MB_GROUPS[g].colour, LV_OPA_COVER, LV_RADIUS_CIRCLE);
+        mb_label(s_mb, x + 26, ly, &lv_font_montserrat_22, UI_COLOR_TEXT_MUTED, MB_GROUPS[g].name);
+    }
 }
 
 static void left_drawer_open(void)
 {
     left_drawer_build();
-    if (!s_left_drawer || s_left_drawer_open) return;
-    /* Re-evaluated here, not only at build: the CW door can be opened or
-     * closed over /api/cmd while this drawer already exists. */
-    left_drawer_layout();
-
-    lv_obj_clear_flag(s_left_drawer_scrim, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(s_left_drawer_scrim);
-    lv_obj_move_foreground(s_left_drawer);
+    if (!s_mb || s_mb_open) return;
+    mb_refresh();
+    lv_obj_clear_flag(s_mb, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_mb);
 
     lv_anim_t a;
     lv_anim_init(&a);
-    lv_anim_set_var(&a, s_left_drawer);
-    lv_anim_set_exec_cb(&a, left_drawer_anim_x_cb);
-    lv_anim_set_values(&a, -s_ld_w, 0);
-    lv_anim_set_time(&a, 250);
+    lv_anim_set_var(&a, s_mb);
+    lv_anim_set_exec_cb(&a, mb_fade_cb);
+    lv_anim_set_values(&a, LV_OPA_TRANSP, LV_OPA_COVER);
+    lv_anim_set_time(&a, 160);
     lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
     lv_anim_start(&a);
-    s_left_drawer_open = true;
+    s_mb_open = true;
 }
 
 static void left_drawer_close(void)
 {
-    if (!s_left_drawer || !s_left_drawer_open) return;
-    left_drawer_sub_hide();
-    if (s_left_drawer_scrim) lv_obj_add_flag(s_left_drawer_scrim, LV_OBJ_FLAG_HIDDEN);
-
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, s_left_drawer);
-    lv_anim_set_exec_cb(&a, left_drawer_anim_x_cb);
-    lv_anim_set_values(&a, 0, -s_ld_w);
-    lv_anim_set_time(&a, 200);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-    lv_anim_start(&a);
-    s_left_drawer_open = false;
+    if (!s_mb || !s_mb_open) return;
+    lv_anim_del(s_mb, mb_fade_cb);
+    lv_obj_set_style_opa(s_mb, LV_OPA_COVER, 0);
+    lv_obj_add_flag(s_mb, LV_OBJ_FLAG_HIDDEN);
+    s_mb_open = false;
 }
 
 /* ui_advance_page() - the 4-stop swipe carousel - WAS HERE AND IS GONE.

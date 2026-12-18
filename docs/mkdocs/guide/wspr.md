@@ -4,7 +4,7 @@
 
 It is not a contact mode. Nobody replies, there is no exchange, and nothing goes in your log. That is the point: it measures propagation instead of working people.
 
-Swipe → from the left edge to open the **page picker** and tap **MODE: WSPR**. Choosing the page is what enables it - there is no separate unlock step.
+Swipe → from the left edge to open the **page picker** and tap the **WSPR** tile. Choosing the page is what enables it - there is no separate unlock step.
 
 ---
 

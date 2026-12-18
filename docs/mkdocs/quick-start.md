@@ -127,7 +127,7 @@ The entire app runs on **edge swipes and taps on the top bar**:
 
 | Action | Does |
 |---|---|
-| Swipe → from **left edge** | Open the **page picker** - tap Panadapter, CW, RTTY, FT8, FT4, JS8 or WSPR |
+| Swipe → from **left edge** | Open the **page picker** - tap a mode tile |
 | Swipe ← from **right edge** | Open settings drawer |
 | Swipe ↑ from **bottom edge** | Open memory channel picker |
 | Tap any **top bar item** | Open that item's selector (Freq, Mode, BW, etc.) |
@@ -155,7 +155,7 @@ You're now receiving. The **spectrum** shows signal strength across the band, an
 
 ## Step 8: FT8, FT4 and JS8 (Optional)
 
-Swipe → from the left edge and tap **MODE: FT8** in the page picker to open the **decode view**. You'll see:
+Swipe → from the left edge and tap the **FT8** tile in the page picker to open the **decode view**. You'll see:
 
 - **Live decode list** — every station heard on frequency
 - **Waterfall** — same real-time spectrum waterfall

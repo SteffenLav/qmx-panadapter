@@ -2,7 +2,7 @@
 
 The Tab5 receives and sends RTTY itself. The decoder runs on the radio's I/Q, and the transmitter keys the QMX with the same tone command FT8 uses. No PC and no sound card are in the loop.
 
-To open the page, open the **page picker** (swipe right from the left edge, or tap the left grip) and tap **MODE: RTTY**. The spectrum and waterfall stay on screen, with the decoded text below them. In the browser, use **Switch to RTTY** in the menu: the same page and the same controls appear there, including sending (see [In the browser](#in-the-browser)).
+To open the page, open the **page picker** (swipe right from the left edge, or tap the left grip) and tap the **RTTY** tile. The spectrum and waterfall stay on screen, with the decoded text below them. In the browser, use **Switch to RTTY** in the menu: the same page and the same controls appear there, including sending (see [In the browser](#in-the-browser)).
 
 ---
 
