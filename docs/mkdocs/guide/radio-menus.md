@@ -89,8 +89,18 @@ power-cycle the QMX.
 Two things happen automatically so you cannot get stuck:
 
 - If you close the browser tab, the session is closed for you.
-- If nothing happens for **two minutes**, the Tab5 hands the radio back by itself.
-  You will see *"session timed out — closed"*. Open it again to carry on.
+- **There is no idle timeout.** A session ends only when you tap **Close** or the
+  connection drops. An idle limit cut off tests that were still running.
+
+**The Tab5 pauses its CAT polling while the session is open** and starts it again
+when the session closes, unless you had paused it yourself before. The reason:
+the SSB Calibration run did not start with the polling on and did start with it
+paused (bench test, twice each). The dial and mode on the Tab5 do not update
+while the session is open. On closing, the Tab5 resumes the polling and reads the
+dial and mode again before it compares them.
+
+If you close while a full-screen test page is showing (for example the SSB
+Calibration result), the Tab5 leaves that page and then walks out of the menus.
 
 **You come back to the frequency and mode you left.** A trip through the radio's own
 menus can move the dial on its own — go into Hardware Tests -> Diagnostics to read
@@ -166,7 +176,11 @@ radio keys straight through. That is a real setting, so the slider treats it as 
 
 ### 5. What it does not do
 
-- **It does not transmit.** Nothing here keys the radio.
+- **No key is refused.** Tools such as **SSB Calibration** run when you press
+  Enter, as they do on the radio's own front panel, and some of them transmit.
+  The Tab5 does not check the band for what the radio does inside its own menus.
+  You decide, as you do at the radio. The TX interlock of the Tab5 still applies to the
+  terminal connection when it is switched on.
 - **It does not know what you changed.** If you alter something the panadapter
   displays — a filter, a band setting — the Tab5 finds out the same way it always
   does, from its next CAT poll.
