@@ -50,6 +50,12 @@ static const char *TAG = "activation";
 #define ACT_PANEL_PAD 24
 #define PANE_X   (TYPE_RAIL_W + 16)        /* same as the list window */
 #define PANE_W   (1248 - PANE_X)
+/* The stack (card, reference box, three buttons, count) sits midway between the
+ * title (bottom at about y 36) and the Close / Start row (top at y 616). The
+ * stack is 350 px high with a one-line count, so its top is 36 + (580-350)/2 =
+ * 151, i.e. 45 px above where it was. */
+#define STACK_DY (-45)
+#define BTN_GAP  24                       /* between Close, Self-spot and Start */
 
 static lv_obj_t *s_modal   = NULL;
 static lv_obj_t *s_panel   = NULL;
@@ -80,6 +86,7 @@ bool activation_describe(char *out, size_t out_sz)
 
 // F03 self-spot: a button (POTA activation only) and a box that shows what
 // will be posted. Nothing leaves the device before "Post spot".
+static lv_obj_t *s_btn_cancel = NULL;
 static lv_obj_t *s_btn_spot = NULL, *s_spot_box = NULL, *s_spot_line = NULL;
 static lv_obj_t *s_spot_ta = NULL, *s_spot_title = NULL;
 static char      s_spot_call[16], s_spot_ref[16], s_spot_mode[16];
@@ -109,6 +116,21 @@ static uint32_t sel_color(int *idx_out)
 
 // Reflects the LIVE session, not the edit state: the count and the primary
 // button describe what is actually running right now.
+/* Close, Self-spot (only while a POTA activation runs) and Start sit together
+ * in the middle of the pane, BTN_GAP apart (operator, 2026-12-18). */
+static void place_bottom_row(void)
+{
+    if (!s_btn_cancel || !s_btn_go) return;
+    bool spot = s_btn_spot && !lv_obj_has_flag(s_btn_spot, LV_OBJ_FLAG_HIDDEN);
+    const int wc = 200, ws = 260, wg = 340;
+    int total = wc + BTN_GAP + wg + (spot ? ws + BTN_GAP : 0);
+    int x = PANE_X + (PANE_W - total) / 2;
+    lv_obj_align(s_btn_cancel, LV_ALIGN_BOTTOM_LEFT, x, 0);
+    x += wc + BTN_GAP;
+    if (spot) { lv_obj_align(s_btn_spot, LV_ALIGN_BOTTOM_LEFT, x, 0); x += ws + BTN_GAP; }
+    lv_obj_align(s_btn_go, LV_ALIGN_BOTTOM_LEFT, x, 0);
+}
+
 static void refresh(void)
 {
     int sel_idx;
@@ -186,6 +208,7 @@ static void refresh(void)
         const char *sig = on ? settings_activation_sig_name() : NULL;
         if (sig && !strcmp(sig, "POTA")) lv_obj_clear_flag(s_btn_spot, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(s_btn_spot, LV_OBJ_FLAG_HIDDEN);
+        place_bottom_row();
     }
 
     if (s_lbl_go && s_btn_go) {
@@ -485,7 +508,7 @@ static void modal_build(void)
      * Close / Start row, with the title alone above it. */
     s_card = lv_obj_create(s_panel);
     lv_obj_set_size(s_card, PANE_W, 128);
-    lv_obj_align(s_card, LV_ALIGN_TOP_LEFT, PANE_X, 196);
+    lv_obj_align(s_card, LV_ALIGN_TOP_LEFT, PANE_X, 196 + STACK_DY);
     lv_obj_set_style_bg_color(s_card, lv_color_hex(0x161d25), 0);
     lv_obj_set_style_border_width(s_card, 6, 0);
     lv_obj_set_style_border_side(s_card, LV_BORDER_SIDE_LEFT, 0);
@@ -508,7 +531,7 @@ static void modal_build(void)
 
     s_ta_ref = lv_textarea_create(s_panel);
     lv_obj_set_size(s_ta_ref, PANE_W, 72);
-    lv_obj_align(s_ta_ref, LV_ALIGN_TOP_LEFT, PANE_X, 340);
+    lv_obj_align(s_ta_ref, LV_ALIGN_TOP_LEFT, PANE_X, 340 + STACK_DY);
     lv_textarea_set_one_line(s_ta_ref, true);
     lv_textarea_set_max_length(s_ta_ref, 15);
     /* Set from the chosen programme in refresh(); this is only what shows
@@ -529,7 +552,7 @@ static void modal_build(void)
         for (int i = 0; i < 3; i++) {
             lv_obj_t *b = lv_btn_create(s_panel);
             lv_obj_set_size(b, bw, 72);
-            lv_obj_align(b, LV_ALIGN_TOP_LEFT, PANE_X + i * (bw + gap), 428);
+            lv_obj_align(b, LV_ALIGN_TOP_LEFT, PANE_X + i * (bw + gap), 428 + STACK_DY);
             lv_obj_set_style_radius(b, 8, 0);
             lv_obj_set_style_bg_color(b, lv_color_hex(k[i].bg), 0);
             lv_obj_set_style_border_width(b, 0, 0);
@@ -552,11 +575,12 @@ static void modal_build(void)
     lv_label_set_long_mode(s_lbl_count, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(s_lbl_count, PANE_W);
     lv_obj_set_style_text_font(s_lbl_count, &lv_font_montserrat_24, 0);
-    lv_obj_align(s_lbl_count, LV_ALIGN_TOP_LEFT, PANE_X, 516);
+    lv_obj_align(s_lbl_count, LV_ALIGN_TOP_LEFT, PANE_X, 516 + STACK_DY);
     lv_label_set_text(s_lbl_count, "");
 
     lv_obj_t *cancel_btn = make_btn(s_panel, LV_SYMBOL_CLOSE "  Close", 200, 72,
                                     LV_ALIGN_BOTTOM_LEFT, PANE_X, 0, cancel_btn_cb, NULL, NULL);
+    s_btn_cancel = cancel_btn;
     lv_obj_set_style_bg_color(cancel_btn, lv_color_hex(0x333a42), 0);
     lv_obj_set_style_border_width(cancel_btn, 0, 0);
 
@@ -567,6 +591,7 @@ static void modal_build(void)
     s_btn_spot = make_btn(s_panel, "Self-spot", 260, 72,
                           LV_ALIGN_BOTTOM_LEFT, PANE_X + (PANE_W - 260) / 2, 0, spot_btn_cb, NULL, NULL);
     lv_obj_add_flag(s_btn_spot, LV_OBJ_FLAG_HIDDEN);
+    place_bottom_row();
 
     // Physical keyboard: Enter -> the primary action, Esc -> close.
     ui_kbd_set_buttons(s_btn_go, cancel_btn);
