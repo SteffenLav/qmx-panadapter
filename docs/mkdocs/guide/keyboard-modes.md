@@ -1,6 +1,6 @@
 # PSK31, Olivia, NavTex, WeFax and SSTV
 
-These five modes share one page with RTTY. The Tab5 decodes them itself from the radio's audio, and the picture and text modes need no PC. To open one, open the **page picker** (swipe right from the left edge, or tap the left grip) and tap its tile: **PSK31/63**, **OLIVIA**, **NAVTEX**, **WEFAX** or **SSTV**. The picker is one screen with a tile for every mode. Each tile has the colour of its group, and the tile of the page you are on has a gold border. A mode that is switched off is dimmed and does not react to a tap. In the browser, use the same names in the menu.
+These five modes share one page with RTTY. The Tab5 decodes them itself from the radio's audio, and the picture and text modes need no PC. To open one, open the **page picker** (swipe right from the left edge, or tap the left grip) and tap its tile: **PSK31/63**, **OLIVIA**, **NAVTEX**, **WEFAX** or **SSTV**. The picker is one screen with a tile for every mode. Each tile has a pictogram, the mode name, a small picture of the page, and a frame in the colour of its group. A small gold dot marks the page you came from. A mode that is switched off is dimmed and does not react to a tap. In the browser, use the same names in the menu.
 
 All five are **on by default**. Each has its own switch: the browser's Misc menu, or `{"action":"psk31","on":false}` (and `olivia`, `navtex`, `wefax`, `sstv`) in the [Web API](../reference/web-api.md). A mode that is switched off has no door.
 

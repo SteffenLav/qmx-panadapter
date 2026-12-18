@@ -23541,12 +23541,6 @@ static void left_drawer_btn_cb(lv_event_t *e)
     left_drawer_go(lv_event_get_user_data(e));
 }
 
-static void mb_close_cb(lv_event_t *e)
-{
-    (void)e;
-    left_drawer_close();
-}
-
 static lv_obj_t *mb_box(lv_obj_t *p, int x, int y, int w, int h, uint32_t colour, lv_opa_t opa, int r)
 {
     lv_obj_t *o = lv_obj_create(p);
@@ -23560,45 +23554,6 @@ static lv_obj_t *mb_box(lv_obj_t *p, int x, int y, int w, int h, uint32_t colour
     return o;
 }
 
-/* The small picture on the tile: it says what the page looks like, in the
- * group colour. A strip 260 x 34 px along the bottom. */
-static void mb_art(lv_obj_t *tile, int m)
-{
-    const uint32_t c  = MB_GROUPS[LD_MODES[m].group].colour;
-    const int      x0 = 18, y0 = MB_TILE_H - 18 - 34;
-    switch (LD_MODES[m].group) {
-    case 0:
-    case 1: {   /* a spectrum: bars of different height; CW and WSPR keep their own look */
-        static const uint8_t H[MB_ART_BARS] = { 8, 14, 10, 28, 12, 9, 18, 32, 11, 8, 15, 10 };
-        for (int i = 0; i < MB_ART_BARS; i++) {
-            int w = (m == LD_M_CW) ? ((i % 3 == 1) ? 36 : 10) : 12;
-            int h = (m == LD_M_CW) ? 8 : H[i];
-            int x = (m == LD_M_CW) ? x0 + i * 20 : x0 + i * 22;
-            if (m == LD_M_CW && i >= 11) break;
-            mb_box(tile, x, (m == LD_M_CW) ? y0 + 13 : y0 + 34 - h, w, h, c, LV_OPA_70, 3);
-        }
-        break;
-    }
-    case 2: {   /* text lines */
-        static const uint8_t W[3] = { 250, 190, 230 };
-        for (int i = 0; i < 3; i++) mb_box(tile, x0, y0 + 2 + i * 12, W[i], 6, c, LV_OPA_70, 3);
-        break;
-    }
-    default: {  /* a picture frame; a chart gets rule lines */
-        lv_obj_t *f = mb_box(tile, x0, y0, 120, 34, c, LV_OPA_20, 6);
-        lv_obj_set_style_border_color(f, lv_color_hex(c), 0);
-        lv_obj_set_style_border_width(f, 2, 0);
-        if (m == LD_M_NAVTEX) {
-            for (int i = 0; i < 3; i++) mb_box(tile, x0 + 140, y0 + 2 + i * 12, (i == 1) ? 100 : 120, 6, c, LV_OPA_70, 3);
-        } else {
-            mb_box(tile, x0 + 14, y0 + 20, 30, 8, c, LV_OPA_70, 3);
-            mb_box(tile, x0 + 50, y0 + 10, 40, 18, c, LV_OPA_70, 3);
-        }
-        break;
-    }
-    }
-}
-
 static lv_obj_t *mb_label(lv_obj_t *p, int x, int y, const lv_font_t *f, uint32_t colour, const char *txt)
 {
     lv_obj_t *l = lv_label_create(p);
@@ -23609,28 +23564,105 @@ static lv_obj_t *mb_label(lv_obj_t *p, int x, int y, const lv_font_t *f, uint32_
     return l;
 }
 
+/* The picture under the name: what the page looks like, in the group colour.
+ * A strip 260 x 44 px. */
+#define MB_ART_Y   64
+#define MB_ART_H   44
+static void mb_art(lv_obj_t *tile, int m)
+{
+    const uint32_t c  = MB_GROUPS[LD_MODES[m].group].colour;
+    const int      x0 = 18, y0 = MB_ART_Y;
+    switch (m) {
+    case LD_M_CW:   /* dit dah dit dah */
+        for (int i = 0, x = x0; i < 7; i++) {
+            int w = (i % 2) ? 40 : 12;
+            mb_box(tile, x, y0 + 18, w, 8, c, LV_OPA_80, 3);
+            x += w + 14;
+        }
+        break;
+    case LD_M_RTTY: case LD_M_OLIVIA: case LD_M_JS8: case LD_M_NAVTEX: { /* text lines */
+        static const uint8_t W[3] = { 240, 180, 220 };
+        for (int i = 0; i < 3; i++) mb_box(tile, x0, y0 + 6 + i * 14, W[i], 6, c, i ? LV_OPA_60 : LV_OPA_80, 3);
+        break;
+    }
+    case LD_M_SSTV: case LD_M_WEFAX: {  /* a picture frame */
+        lv_obj_t *f = mb_box(tile, x0, y0, 150, MB_ART_H, c, LV_OPA_10, 6);
+        lv_obj_set_style_border_color(f, lv_color_hex(c), 0);
+        lv_obj_set_style_border_width(f, 2, 0);
+        mb_box(tile, x0 + 16, y0 + 12, 14, 14, c, LV_OPA_COVER, LV_RADIUS_CIRCLE);
+        mb_box(tile, x0 + 40, y0 + 26, 50, 12, c, LV_OPA_60, 3);
+        mb_box(tile, x0 + 84, y0 + 14, 50, 24, c, LV_OPA_60, 3);
+        break;
+    }
+    default: {  /* spectrum bars */
+        static const uint8_t H[MB_ART_BARS] = { 10, 16, 12, 34, 14, 10, 22, 40, 13, 10, 18, 12 };
+        for (int i = 0; i < MB_ART_BARS; i++)
+            mb_box(tile, x0 + i * 22, y0 + MB_ART_H - H[i], 12, H[i], c, LV_OPA_70, 3);
+        break;
+    }
+    }
+}
+
+/* The pictogram left of the name, 36 x 36 px. Built-in symbols where the font
+ * has one; FT8 (a clock), CW and Panadapter are drawn. */
+static void mb_icon(lv_obj_t *tile, int m, uint32_t c)
+{
+    const char *sym = NULL;
+    switch (m) {
+    case LD_M_FT4:    sym = LV_SYMBOL_CHARGE;   break;
+    case LD_M_JS8:    sym = LV_SYMBOL_ENVELOPE; break;
+    case LD_M_WSPR:   sym = LV_SYMBOL_WIFI;     break;
+    case LD_M_RTTY:   sym = LV_SYMBOL_KEYBOARD; break;
+    case LD_M_PSK31:  sym = LV_SYMBOL_AUDIO;    break;
+    case LD_M_OLIVIA: sym = LV_SYMBOL_EDIT;     break;
+    case LD_M_SSTV:   sym = LV_SYMBOL_IMAGE;    break;
+    case LD_M_WEFAX:  sym = LV_SYMBOL_FILE;     break;
+    case LD_M_NAVTEX: sym = LV_SYMBOL_GPS;      break;
+    default: break;
+    }
+    if (sym) {
+        mb_label(tile, 16, 14, &lv_font_montserrat_32, c, sym);
+        return;
+    }
+    if (m == LD_M_FT8) {                      /* a clock */
+        lv_obj_t *r = mb_box(tile, 16, 14, 34, 34, c, LV_OPA_TRANSP, LV_RADIUS_CIRCLE);
+        lv_obj_set_style_border_color(r, lv_color_hex(c), 0);
+        lv_obj_set_style_border_width(r, 3, 0);
+        mb_box(tile, 31, 21, 3, 14, c, LV_OPA_COVER, 1);
+        mb_box(tile, 31, 32, 10, 3, c, LV_OPA_COVER, 1);
+    } else if (m == LD_M_CW) {                /* dit dah */
+        mb_box(tile, 16, 28, 8, 8, c, LV_OPA_COVER, 2);
+        mb_box(tile, 30, 28, 20, 8, c, LV_OPA_COVER, 2);
+    } else {                                  /* Panadapter: three bars */
+        mb_box(tile, 18, 32, 8, 14, c, LV_OPA_COVER, 2);
+        mb_box(tile, 30, 18, 8, 28, c, LV_OPA_COVER, 2);
+        mb_box(tile, 42, 26, 8, 20, c, LV_OPA_COVER, 2);
+    }
+}
+
 /* ⛔ RUN ON EVERY OPEN, NOT ONCE AT BUILD. The board is built lazily and then
- * lives for the rest of the boot, so a switched-off mode and the selected tile
- * go stale the moment a flag is written over /api/cmd. */
+ * lives for the rest of the boot, so a switched-off mode goes stale the moment
+ * a flag is written over /api/cmd.
+ *
+ * The page you came from is marked by a small gold dot and NOTHING ELSE: this
+ * screen picks a NEW page, so no tile is dimmed or restyled for being current
+ * (operator, 2026-12-18). Only a mode that is switched off is dimmed. */
+static lv_obj_t *s_mb_sub[LD_M_N];
+static lv_obj_t *s_mb_dot[LD_M_N];
+
 static void mb_refresh(void)
 {
     const int cur = mb_current();
     for (int m = 0; m < LD_M_N; m++) {
         lv_obj_t *t = s_mb_tile[m];
         if (!t) continue;
-        const bool on  = ld_mode_offered(m);
-        const bool sel = (m == cur);
-        const uint32_t gc = MB_GROUPS[LD_MODES[m].group].colour;
-        lv_obj_set_style_border_color(t, lv_color_hex(sel ? 0xf0b429 : gc), 0);
-        lv_obj_set_style_border_width(t, sel ? 4 : 2, 0);
-        lv_obj_set_style_bg_color(t, lv_color_hex(sel ? 0x2a2410 : 0x16314d), 0);
+        const bool on = ld_mode_offered(m);
         lv_obj_set_style_opa(t, on ? LV_OPA_COVER : LV_OPA_40, 0);
         if (on) lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
         else    lv_obj_clear_flag(t, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_t *name = lv_obj_get_child(t, 1);
-        lv_obj_t *sub  = lv_obj_get_child(t, 2);
-        if (name) lv_obj_set_style_text_color(name, lv_color_hex(sel ? 0xf0b429 : LD_MODES[m].colour), 0);
-        if (sub)  lv_label_set_text(sub, on ? LD_MODES[m].sub : "Switched off");
+        lv_label_set_text(s_mb_sub[m], on ? LD_MODES[m].sub : "Switched off");
+        if (m == cur) lv_obj_clear_flag(s_mb_dot[m], LV_OBJ_FLAG_HIDDEN);
+        else          lv_obj_add_flag(s_mb_dot[m], LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -23643,47 +23675,41 @@ static void left_drawer_build(void)
     lv_obj_remove_style_all(s_mb);
     lv_obj_set_size(s_mb, DISPLAY_H_RES, DISPLAY_V_RES);
     lv_obj_set_pos(s_mb, 0, 0);
-    lv_obj_set_style_bg_color(s_mb, lv_color_hex(0x0e1722), 0);
+    lv_obj_set_style_bg_color(s_mb, lv_color_hex(0x05090d), 0);
     lv_obj_set_style_bg_opa(s_mb, LV_OPA_COVER, 0);
     lv_obj_add_flag(s_mb, LV_OBJ_FLAG_CLICKABLE);       /* swallows touches meant for the page below */
     lv_obj_clear_flag(s_mb, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_mb, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_mb, UI_FLAG_NOT_HOT);
 
-    mb_label(s_mb, MB_MARGIN + 8, 16, &lv_font_montserrat_48, UI_COLOR_TEXT, "Modes");
-
-    /* Close: a round 64 px button at the top right. */
-    lv_obj_t *cb = lv_btn_create(s_mb);
-    lv_obj_set_size(cb, 64, 64);
-    lv_obj_set_pos(cb, DISPLAY_H_RES - MB_MARGIN - 64, 10);
-    lv_obj_set_style_radius(cb, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(cb, lv_color_hex(0x16314d), 0);
-    lv_obj_set_style_border_color(cb, lv_color_hex(0x2a4b6e), 0);
-    lv_obj_set_style_border_width(cb, 2, 0);
-    lv_obj_add_event_cb(cb, mb_close_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *cl = lv_label_create(cb);
-    lv_obj_set_style_text_font(cl, &lv_font_montserrat_28, 0);
-    lv_label_set_text(cl, LV_SYMBOL_CLOSE);
-    lv_obj_center(cl);
+    /* No close button: the operator always picks one of the 12 (2026-12-18). */
+    mb_label(s_mb, MB_MARGIN + 8, 16, &lv_font_montserrat_48, UI_COLOR_TEXT, "Choose a mode");
 
     for (int m = 0; m < LD_M_N; m++) {
         const int col = m % MB_COLS, row = m / MB_COLS;
+        const uint32_t gc = MB_GROUPS[LD_MODES[m].group].colour;
         lv_obj_t *t = lv_btn_create(s_mb);
         lv_obj_remove_style_all(t);
         lv_obj_set_size(t, MB_TILE_W, MB_TILE_H);
         lv_obj_set_pos(t, MB_MARGIN + col * (MB_TILE_W + MB_GAP),
                           MB_HEADER_H + row * (MB_TILE_H + MB_GAP));
+        /* Very dark tile, the group colour only in the frame (operator). */
+        lv_obj_set_style_bg_color(t, lv_color_hex(0x0b121a), 0);
         lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_color(t, lv_color_hex(gc), 0);
+        lv_obj_set_style_border_width(t, 2, 0);
         lv_obj_set_style_radius(t, 20, 0);
         lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(t, left_drawer_btn_cb, LV_EVENT_CLICKED, LD_MODES[m].dest);
-        const mb_group_t *g = &MB_GROUPS[LD_MODES[m].group];
-        /* child 0 = group name, 1 = mode name, 2 = sub-label: mb_refresh() relies on it. */
-        mb_label(t, 18, 12, &lv_font_montserrat_20, g->colour, g->name);
-        mb_label(t, 18, 38, &lv_font_montserrat_32, LD_MODES[m].colour, LD_MODES[m].name);
-        mb_label(t, 18, 80, &lv_font_montserrat_22, UI_COLOR_TEXT_MUTED, LD_MODES[m].sub);
+
+        mb_icon(t, m, LD_MODES[m].colour);
+        mb_label(t, 64, 12, &lv_font_montserrat_32, LD_MODES[m].colour, LD_MODES[m].name);
         mb_art(t, m);
+        s_mb_sub[m] = mb_label(t, 18, MB_ART_Y + MB_ART_H + 10, &lv_font_montserrat_22,
+                               UI_COLOR_TEXT_MUTED, LD_MODES[m].sub);
+        s_mb_dot[m] = mb_box(t, MB_TILE_W - 34, 16, 14, 14, 0xf0b429, LV_OPA_COVER, LV_RADIUS_CIRCLE);
+        lv_obj_add_flag(s_mb_dot[m], LV_OBJ_FLAG_HIDDEN);
         s_mb_tile[m] = t;
     }
 
