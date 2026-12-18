@@ -6,6 +6,8 @@ void field_list_show_on_air(void);   // tap a row: tune to that station
 // Tap a row: fill the Activation window. The list opens filtered on sig, the
 // programme of the selected activation button.
 void field_list_show_places(const char *sig);
+// Redraw the open list (the operator's grid or the stored lists changed under it). LVGL lock held.
+void field_list_refresh(void);
 
 // Shared with the web lists (net/web_activation.c).
 // Rows for filter 0 = all, 1..CAT_COUNT, CAT_COUNT + 1 = cluster; newest first.

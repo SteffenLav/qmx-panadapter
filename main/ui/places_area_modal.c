@@ -5,6 +5,7 @@
 #include "ui_theme.h"
 #include "ui.h"
 #include "lvgl.h"
+#include "field_list_view.h"
 #include "storage/settings.h"
 #include <string.h>
 #include <stdio.h>
@@ -108,6 +109,7 @@ static void mine_cb(lv_event_t *e)
     if (why) { ui_toast(why); return; }
     ui_toast("This grid is now your grid");
     modal_close();
+    field_list_refresh();      /* the list under this dialog shows the new grid at once */
 }
 
 static void cancel_cb(lv_event_t *e) { (void)e; modal_close(); }

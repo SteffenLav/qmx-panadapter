@@ -492,6 +492,10 @@ static void show(bool places, int filter)
 }
 
 void field_list_show_on_air(void) { show(false, 0); }
+void field_list_refresh(void)
+{
+    if (s_root && !lv_obj_has_flag(s_root, LV_OBJ_FLAG_HIDDEN)) fill();
+}
 void field_list_show_places(const char *sig)
 {
     show(true, sig ? places_category(sig) + 1 : 0);
