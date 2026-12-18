@@ -4,7 +4,100 @@ All releases are available on [GitHub Releases](https://github.com/SteffenLav/qm
 
 ## Latest Release
 
-**v2.3.0** - 2026-12-06
+**v2.4.0** - 2026-12-19
+
+**New modes, new tools for portable activation, voice messages and a rebuilt Web Radio.**
+
+**A new mode picker**
+
+- **All 12 modes on one screen.** Swipe in from the left edge, tap the left grip, or tap the **MODE:** title of a page, and a wall of tiles opens: one tile per mode, in four colour groups (Operate, Weak signal, Keyboard text, Pictures and charts). One tap opens the mode. A gold dot marks the page you came from. The browser has the same board: click the **MODE:** heading.
+
+**New modes**
+
+- **PSK31 and PSK63**: receive, transmit and log contacts on the digital-text page.
+- **Olivia**: receive, transmit, a mode picker, and logging.
+- **SSTV**: receive Martin, Scottie and Robot 36. Send a generated card or a picture of your own (14 MHz and up). A gallery keeps the pictures.
+- **WeFax**: receive weather charts, with a station list and slant correction.
+- **NavTex**: receive maritime messages on 4209.5 kHz, with channel buttons and a message list.
+
+**Portable activation and spots**
+
+- **Activation window**: one button per kind of place (20 kinds: parks, summits, castles, nature reserves and more), with matching list filters and sortable columns. Close, Self-spot and Start sit together.
+- **Places nearby**: lists the activation places around your grid square, with distance. The list is stored on the SD card per grid square, so it works with no internet. **Delete** removes a stored grid. **Make mine** sets a stored grid as your own.
+- **On air now**: the activators spotted in the last 30 minutes. A tap tunes the radio to the station.
+- **Self-spot**: post your own POTA activation as a spot from the Activation window, from the Tab5 or the browser.
+- **Spot alerts**: enter up to 16 calls or prefixes. You get an alert (no sound) when one of them is spotted or heard.
+- **NCDXF beacons on the spot map**: a new **BCN** tab shows the five beacons that are on air now. A tap on a band tunes the radio to the beacon. A **Beacons** box (off by default) draws all 18 beacon sites on the map.
+- **Grey line on the spot map**: the night side of the world map is shaded, so you can see where the day/night boundary lies.
+- **SelfSpotter owns the board while it is open**: the speaker steps aside so the spot feeds can run. It comes back when you leave.
+
+**Web Radio**
+
+- **It plays only while its window is open.** Closing the window stops the stream.
+- **Two-column window**: search, genres, volume and favourites on the left; now playing and a taller station list on the right.
+- **Ten genre buttons** and **six favourite tiles**.
+- **More stations found**: the list covers both countries when your grid square is near a border, and it includes stations that carry no position.
+- **Search runs when you press the keyboard check mark**, and ignores accents.
+- **320 kbps streams play.**
+
+**Other features**
+
+- **Four SSB voice messages** (CQ, Report, QRZ, 73). You record them on the browser page. SEND plays one to the radio, from the Tab5 or the browser.
+- **FT8/FT4 waterfall**: the last two cycles, on the FT8 page and in the tone picker. Your TX tone is marked.
+- **FT8/FT4 shows two counts**: the stations decoded in the last cycle, and the stations in the list *(Randy N4OPI)*.
+- **WSJT-X UDP output**: sends your decodes and logged QSOs to a program on a PC, such as GridTracker or JTAlert. You set the PC address and port in the drawer.
+- **RX audio recorder**: records the received audio to a WAV file on the SD card.
+- **WSPR reports every decode to PSK Reporter**, not only to WSPRnet.
+- **Hold band** and **Next band** buttons for FT8/FT4 and WSPR band hopping. Hold stays on the band. Next goes at the next slot *(Mark N8MH)*.
+- **Radio menus no longer time out and no longer refuse a key.** Use a dummy load when you run a tool that transmits.
+- **CW page**: a Clear button for the decoded text *(Mark N8MH)*, a keyboard send speed that is separate from the paddle speed, and a reference button that reads **Ref:** because it holds SOTA, WWFF and other references too.
+- **Name, QTH and Remarks** fields in the Tab5 log window.
+- **Drawer order**: Activation, Log, Callsign and grid square, Web Radio.
+- **Browser pages and controls** for the new modes, Self-spot, Places nearby, On air now and WSJT-X UDP.
+
+**Fixes: transmit and decode**
+
+- **A tone move during an FT8 QSO** now applies to the report it was made for. Before, the first message after the move still used the old tone.
+- **Transmit audio is keyed again** when the radio drops back to receive.
+- **WSPR shows SWR TRIP on the TX button** and a tap clears it *(Bryan N0LUF, Mark N8MH)*. Before, the page counted down while every transmission was refused.
+- **WSPR no longer decodes your own second burst** *(Bryan N0LUF)*. It no longer shows a false dial mismatch after a hop *(Mark N8MH)* and repaints the spot list after TX.
+- **With no radio connected, FT8 and WSPR say "no radio"** instead of counting down *(Mark N8MH)*.
+- **SSTV finds the sync pulse again** after the audio drops out, and ends the picture when the signal goes.
+
+**Fixes: USB, radio and stability**
+
+- **Receive audio restarts** by itself if the stream stops *(Mark N8MH)*.
+- **CAT recovers** after a USB transfer error, without a restart *(Mark N8MH)*.
+- **The radio is set to 2 USB serial ports** when it connects, which the radio menus need.
+- **CAT polling pauses** while a radio menu is open, so the menu does not compete with it.
+- **More free internal memory**: buffers that are not time-critical moved to PSRAM.
+- **The update window no longer opens by itself** from a false touch at the bottom edge of the screen.
+
+**Fixes: display, browser and logging**
+
+- **USA, Alaska or Hawaii is picked from the grid square**, so a station in Alaska is not shown as California.
+- **The spot lane shows only spots on the displayed band.**
+- **The FT8 list keeps the last good table** when the browser read times out. Before, the list went blank for one refresh.
+- **A large tune re-frames a still display**: when the new frequency lies outside the frozen view, the view moves to it.
+- **A mouse that reports a keyboard** no longer hides the on-screen keyboard *(Pete WK8S)*.
+- **No text selection on touch screens** in the browser.
+- **The Flat Spectrum keyboard shortcut is saved**, as the drawer and the browser do. The F key does nothing while you type.
+- **The diagnostic log is saved to the SD card** at boot.
+
+**Built, not proven on air**
+
+- PSK31, PSK63 and Olivia transmit: no distant station has confirmed copy.
+- NavTex has not decoded a real message here.
+- Self-spot has not run against the real POTA service.
+- WSJT-X UDP has not run against GridTracker or JTAlert.
+- The Wavelog live link has not run against a real Wavelog server.
+- Voice messages: level and quality on air are not judged.
+
+**What can key the radio** - SSTV adds two arming sites, the Tab5 panel and the browser. Each sends one picture after you press the button. Voice messages send on the SEND button only. See the [unattended-TX inventory](https://github.com/SteffenLav/qmx-panadapter/blob/main/docs/unattended-tx-inventory.md).
+
+Commits: `v2.3.0..v2.4.0`.
+
+### v2.3.0 - 2026-12-06
 
 **An FT8 Roster for DXCC, States and LoTW users, and a rebuilt FT8 Options window.**
 
@@ -1529,7 +1622,7 @@ Every goal on the original roadmap is met in v2.0.0. What remains is proof on th
 
 - **Source code:** [GitHub Repository](https://github.com/SteffenLav/qmx-panadapter)
 - **Releases:** [GitHub Releases](https://github.com/SteffenLav/qmx-panadapter/releases)
-- **User Guide:** [PDF](QMX-Panadapter-UserGuide-v2.3.0.pdf) or [Web](quick-start.md)
+- **User Guide:** [PDF](QMX-Panadapter-UserGuide-v2.4.0.pdf) or [Web](quick-start.md)
 - **Build Guide:** [Build from Source](build/build.md)
 - **Technical Details:** [CLAUDE.md](https://github.com/SteffenLav/qmx-panadapter/blob/main/CLAUDE.md)
 
