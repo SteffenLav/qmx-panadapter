@@ -4804,6 +4804,7 @@ const picTitle = (n) => {
   return m ? m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] + " UTC" : n;
 };
 
+let rttyPsk63 = false;
 let rttyVarName = "";   // "" = RTTY; psk31, olivia or a picture page
 function picSync(s) {
   rttyVarName = (s.screen === "rtty" && s.rtty_var) || "";
@@ -9185,6 +9186,7 @@ function rttyRender(r) {
   });
   { const e = document.getElementById("rtty-psk"); if (e) e.style.display = r.psk ? "" : "none"; }
   sel("rtty-psk", r.psk63 ? "63" : "31");
+  rttyPsk63 = !!r.psk63;   /* the MODE heading says PSK63, as the Tab5 title does */
   sel("rtty-shift", Math.round(r.shift || 170));
   if (typeof r.call === "string") sel("rtty-call", r.call);
   const tog = (id, on) => { const e = document.getElementById(id); if (e) e.classList.toggle("on", !!on); };
@@ -10062,7 +10064,7 @@ async function tick() {
          wording it differently is how an operator decides neither is right. */
       const want = screen === "wspr" ? "MODE: WSPR"
                  : screen === "cw"   ? "MODE: CW"
-                 : screen === "rtty" ? "MODE: " + (rttyVarName ? rttyVarName.toUpperCase() : "RTTY")
+                 : screen === "rtty" ? "MODE: " + (rttyVarName === "psk31" && rttyPsk63 ? "PSK63" : rttyVarName ? rttyVarName.toUpperCase() : "RTTY")
                  : screen === "ft8"  ? (ft8Proto() === "JS8"
                                           ? js8SubmodeShort(lastJs8Submode)
                                           : "MODE: " + ft8Proto())

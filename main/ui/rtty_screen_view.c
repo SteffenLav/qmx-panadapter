@@ -986,6 +986,14 @@ static void timer_cb(lv_timer_t *t)
             refresh_buttons();
             shown = *k; shown_ok = true;
         }
+        /* The web page's PSK31/PSK63 choice is not in rtty_rx_cfg_t, so the
+         * test above never saw it: the title and the speed button kept the old
+         * rate on the Tab5 (operator, 2026-12-18). */
+        static bool shown63;
+        if (psk31_mode_is_63() != shown63) {
+            shown63 = psk31_mode_is_63();
+            refresh_buttons();
+        }
     }
     /* dB over the noise floor, full scale RTTY_BAR_DB. They were each tone
      * over the LARGER tone, so on noise both sat near full and said nothing
