@@ -474,7 +474,7 @@ Your transmit tone is chosen for you by default — the nearest clear 50 Hz slot
 
 **The waterfall** in the same pane shows where the band is busy and where your tone is. Your deep pink marker sits on your transmit tone, and your partner's light pink marker sits on theirs. See [Waterfall on the FT8 page](ft8-rx.md#5-waterfall-on-the-ft8-page).
 
-**Both time windows, always** (asked for by Roy KI0ER). The picker's strip has **two rows, EVEN above and ODD below**, marked `E` and `O` in the same blue and orange as the slot tab. Two stations only collide if they transmit in the *same* window, and only you know which window you are about to use. So both pictures are on screen **before** you choose. Your white marker sits on your own window's row once one is locked (both rows until then), and your partner's pink sits in *their* window.
+**Both time windows, always** (asked for by Roy KI0ER). The picker's strip has **two rows, EVEN above and ODD below**, marked `E` and `O` in blue and orange. Two stations only collide if they transmit in the *same* window, and only you know which window you are about to use. So both pictures are on screen **before** you choose. Your white marker sits on your own window's row once one is locked (both rows until then), and your partner's pink sits in *their* window.
 
 The picker **repaints every second while it is open**, so the occupancy you are choosing
 against is the live picture rather than a snapshot taken when you tapped the button.

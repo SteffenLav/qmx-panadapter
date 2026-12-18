@@ -363,7 +363,7 @@ The panadapter prioritises **receive latency** (decode every 15 s, not accumulat
 
 ### 5. Waterfall on the FT8 Page
 
-The left pane has a waterfall of the audio between 200 and 2800 Hz, the range of the transmit tone. It shows **two cycles**: 30 seconds on FT8, 15 seconds on FT4. The newest row is at the top. A tab at the right edge has the colour of the slot (even or odd). Rows taken while the Tab5 transmits are drawn in one fixed bright level.
+The left pane has a waterfall of the audio between 200 and 2800 Hz, the range of the transmit tone. It shows **two cycles**: 30 seconds on FT8, 15 seconds on FT4. The newest row is at the top. Rows taken while the Tab5 transmits are drawn in one fixed bright level.
 
 - **Resolution:** the waterfall has its own FFT of the 12 kHz decoder audio, with about 6 Hz per bin. A 50 Hz FT8 signal draws about 50 Hz wide. It is not the panadapter spectrum.
 - **Markers:** a deep pink band marks your transmit tone, and a light pink band marks your QSO partner. Both are as wide as one signal.
