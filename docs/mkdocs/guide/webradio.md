@@ -15,8 +15,8 @@ background before, and that slowed list scrolling on other screens.
 
 While the window is open, the stream reader and the MP3 decoder run at a higher
 priority than the FFT and the receive audio. This keeps high-rate streams
-(320 kbps) from breaking up. The panadapter can therefore redraw more slowly
-while the window is open.
+(320 kbps) from breaking up. The panadapter and the FT8 decoder
+are behind the window, so do not rely on them while it is open.
 
 The window has two columns. The left column has the search box, the genre
 buttons, the volume bar and the six favourite tiles. The right column shows what
