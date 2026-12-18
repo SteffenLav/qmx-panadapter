@@ -25,6 +25,19 @@
 
 static const char *TAG = "places";
 
+// Internal RAM at the points where the card is used. The card driver needs
+// DMA-capable internal memory (a 64 B aligned block); "free" alone hid that
+// on 2026-12-18. int = all internal free, blk = its largest block, dma = the
+// DMA-capable part, dblk = its largest block. All in bytes.
+static void ram_log(const char *what)
+{
+    ESP_LOGI(TAG, "ram %s: int %u blk %u dma %u dblk %u", what,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+}
+
 #define REFS_URL   "https://spothole.app/api/v3/refs?bbox=%s"
 #define SPOTS_URL  "https://spothole.app/api/v3/spots?max_age=1800&limit=200&activity=%s"
 #define OBJ_CAP    8192
@@ -74,7 +87,7 @@ static bool area_path(const char *grid, char *out, size_t sz)
 static bool write_file(const char *path, const char *grid, const cats_t *c)
 {
     FILE *f = fopen(path, "w");
-    if (!f) return false;
+    if (!f) { ESP_LOGW(TAG, "fopen %s failed, errno %d", path, errno); return false; }
     fprintf(f, "%s\n", grid);
     for (int k = 0; k < CAT_COUNT; k++)
         for (int i = 0; i < c->n[k]; i++) {
@@ -82,7 +95,9 @@ static bool write_file(const char *path, const char *grid, const cats_t *c)
             fprintf(f, "%s\t%s\t%.2f\t%.0f\t%s\n", p->sig, p->ref, p->km, p->deg, p->name);
         }
     bool bad = ferror(f) != 0;
-    return fclose(f) == 0 && !bad;
+    int errn = errno;
+    if (fclose(f) != 0 || bad) { ESP_LOGW(TAG, "write %s failed, errno %d", path, bad ? errn : errno); return false; }
+    return true;
 }
 
 // True only when every file asked for was written whole. 2026-12-18: with
@@ -95,12 +110,14 @@ static bool cache_save(const char *grid, const cats_t *c, bool shown)
     if (!area_path(grid, ap, sizeof ap)) return false;
     for (int tries = 0; tries < 5; tries++) {
         if (tries) vTaskDelay(pdMS_TO_TICKS(400));
+        ram_log(tries ? "save retry" : "save start");
         if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) continue;
         mkdir("/sdcard/qmx-panadapter", 0775);
         mkdir(AREA_DIR, 0775);
         bool ok = write_file(ap, grid, c);
         if (ok && shown) ok = write_file(CACHE_PATH, grid, c);
         sd_archive_unlock();
+        ram_log(ok ? "save ok" : "save failed");
         if (ok) return true;
     }
     return false;
@@ -293,6 +310,7 @@ static void places_fetch_task(void *arg)
 {
     job_t *j = arg;
     char msg[80] = "Not updated: out of memory";
+    ram_log("fetch start");
     char *url = heap_caps_malloc(1024, MALLOC_CAP_SPIRAM);
     char bbox[48], sigs[640];
     bool done = false;
@@ -307,6 +325,7 @@ static void places_fetch_task(void *arg)
             snprintf(url, 1024, REFS_URL, bbox);
         }
         int status = fetch(url, j, &done);
+        ram_log("fetch end");
         if (status == 200 && done) {                // keep the old list otherwise
             xSemaphoreTake(s_lock, portMAX_DELAY);
             if (j->air) {
@@ -404,7 +423,7 @@ void places_areas(char *out, size_t sz)
     // A card read can fail for lack of internal RAM (sdmmc 0x101); read again
     // before the list is called empty.
     for (int tries = 0; tries < 3 && !out[0]; tries++) {
-        if (tries) vTaskDelay(pdMS_TO_TICKS(100));
+        if (tries) { ram_log("list retry"); vTaskDelay(pdMS_TO_TICKS(100)); }
         if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) continue;
         DIR *d = opendir(AREA_DIR);
         if (d) {
