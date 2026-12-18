@@ -414,6 +414,12 @@ const char *places_remove(const char *grid)
     if (s_busy) return "Already updating";
     char path[64];
     if (!grid || !area_path(grid, path, sizeof path)) return "Grid must be 4 or 6 characters";
+    // The operator's own grid always stays on the SD card: it is the way back
+    // after Make mine on another grid (operator, 2026-12-18).
+    char mine[12] = "", mname[8], name[8];
+    settings_get_my_grid(mine, sizeof mine);
+    if (places_area_name(grid, name, sizeof name) && places_area_name(mine, mname, sizeof mname) && !strcasecmp(name, mname))
+        return "That is your own grid. It stays on the SD card";
     if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) return "No SD card";
     int rc = unlink(path);
     int err = errno;
@@ -435,6 +441,17 @@ const char *places_use(const char *grid)
     bool there = (stat(path, &st) == 0);
     sd_archive_unlock();
     if (!there) return "Not stored on the SD card";
+    // Keep the way back: store the grid being left, if its list is on show and
+    // has no file yet (a list fetched before the SD card kept one per grid).
+    char old[12] = "", oldp[64];
+    settings_get_my_grid(old, sizeof old);
+    if (!s_busy && old[0] && area_path(old, oldp, sizeof oldp) && strcasecmp(old, name)) {
+        struct stat so;
+        bool have = false;
+        if (sd_archive_lock(2000)) { have = (stat(oldp, &so) == 0); sd_archive_unlock(); }
+        if (!have && s_grid[0] && !strncasecmp(s_grid, old, strlen(old) < strlen(s_grid) ? strlen(old) : strlen(s_grid)))
+            cache_save(old, s_cats, false);
+    }
     settings_set_my_grid(name);
     return NULL;
 }
