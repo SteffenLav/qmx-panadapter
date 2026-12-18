@@ -2091,12 +2091,25 @@ static void update_conditions_tables(const band_conditions_t *c)
  * fixed width so the numbers do not jump when a call sign changes. */
 #define BCN_ROW_H 88
 static lv_obj_t *s_bcn_row[NCDXF_BANDS];
+static bool s_bcn_has[NCDXF_BANDS];
 static lv_obj_t *s_bcn_call[NCDXF_BANDS], *s_bcn_place[NCDXF_BANDS], *s_bcn_secs[NCDXF_BANDS];
+
+/* The five beacon bands, as the QMX names them in its band list. bench1's QMX
+ * reports 60/40/30/20/17/15 m only: a write of 28.200 MHz is answered with a
+ * stray 4.2085 MHz (measured in the capture, 3 of 3 taps), so a band the radio
+ * lacks is never sent - the row is dimmed and a tap says why. */
+static const char *const k_bcn_band_name[NCDXF_BANDS] = { "20m", "17m", "15m", "12m", "10m" };
 
 static void bcn_row_cb(lv_event_t *e)
 {
     int band = (int)(intptr_t)lv_event_get_user_data(e);
     if (band < 0 || band >= NCDXF_BANDS) return;
+    if (!cat_radio_has_band(k_bcn_band_name[band])) {
+        char m[48];
+        snprintf(m, sizeof m, "This radio has no %s band", k_bcn_band_name[band]);
+        ui_toast(m);
+        return;
+    }
     cat_set_frequency(ncdxf_khz[band] * 1000u);   // RX only: the retune keys nothing
 }
 
@@ -2121,6 +2134,7 @@ static void build_beacon_tab(lv_obj_t *tab)
         lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(r, 20, 0);
         lv_obj_add_event_cb(r, bcn_row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)b);
+        s_bcn_has[b] = true;
 
         char f[24];
         snprintf(f, sizeof f, "%u.%03u", (unsigned)(ncdxf_khz[b] / 1000), (unsigned)(ncdxf_khz[b] % 1000));
@@ -2150,6 +2164,11 @@ static void beacon_tab_update(void)
     if (!s_tabview || lv_tabview_get_tab_active(s_tabview) != 3) return;   // BCN is the 4th tab
     int64_t now = (int64_t)time(NULL);
     for (int b = 0; b < NCDXF_BANDS; b++) {
+        bool has = cat_radio_has_band(k_bcn_band_name[b]);
+        if (s_bcn_row[b] && has != s_bcn_has[b]) {
+            s_bcn_has[b] = has;
+            lv_obj_set_style_opa(s_bcn_row[b], has ? LV_OPA_COVER : LV_OPA_40, 0);
+        }
         int left = 0;
         const ncdxf_beacon_t *bc = ncdxf_beacon(ncdxf_on_air(now, b, &left));
         if (!bc || !s_bcn_call[b]) continue;
