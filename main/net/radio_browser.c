@@ -43,7 +43,7 @@ static char s_err[80] = "";
  * same 54. Asking for more is free and changes nothing. */
 #define RB_FETCH_ROWS 250
 /* Candidates from both queries before the popularity cut. */
-#define RB_POOL 420
+#define RB_POOL 640
 
 typedef struct {
     char  *buf;
@@ -346,9 +346,14 @@ int radio_browser_fetch(rb_station_t *out, int max, int radius_km)
     static EXT_RAM_BSS_ATTR char seen[RB_POOL][RB_NAME_LEN];
     int n = 0;
     char cc[3] = "";
+    char ccs[2][3] = { "", "" };            /* countries of the nearest stations */
+    int  ncc = 0;
 
-    for (int pass = 0; pass < 2; pass++) {
-    if (pass == 1 && !cc[0]) break;
+    for (int pass = 0; pass < 3; pass++) {
+    if (pass >= 1) {
+        if (pass > ncc) break;
+        memcpy(cc, ccs[pass - 1], 3);
+    }
     sink.len = 0; buf[0] = '\0';
 
     char url[360];
@@ -415,7 +420,7 @@ int radio_browser_fetch(rb_station_t *out, int max, int radius_km)
     if (attempt + 1 < rb_hosts * rb_tries) vTaskDelay(pdMS_TO_TICKS(400));
     }
 
-    if ((err != ESP_OK || status != 200) && pass == 1) {
+    if ((err != ESP_OK || status != 200) && pass >= 1) {
         ESP_LOGW(TAG, "country pass (%s) failed: %s status=%d - keeping the geo list",
                  cc, esp_err_to_name(err), status);
         break;
@@ -435,7 +440,7 @@ int radio_browser_fetch(rb_station_t *out, int max, int radius_km)
     cJSON *root = cJSON_Parse(buf);
     if (!cJSON_IsArray(root)) {
         cJSON_Delete(root);
-        if (pass == 1) break;
+        if (pass >= 1) continue;
         free(pool); free(clicks); free(buf);
         snprintf(s_err, sizeof(s_err), "The directory's reply did not parse");
         return -3;
@@ -476,8 +481,17 @@ int radio_browser_fetch(rb_station_t *out, int max, int radius_km)
             for (int k = 0; k < nc; k++) if (!memcmp(codes[i], codes[k], 2)) c++;
             if (c > bestn) { bestn = c; best = i; }
         }
-        if (nc) { memcpy(cc, codes[best], 2); cc[2] = '\0'; }
-        ESP_LOGI(TAG, "nearest stations: %d with a country, mode '%s'", nc, cc);
+        if (nc) {
+            memcpy(ccs[0], codes[best], 2); ccs[0][2] = '\0'; ncc = 1;
+            /* ⛔ BOTH SIDES OF A BORDER. Measured 2026-12-18 on bench1 (55.52,
+             * 13.04, Skane): the mode of the 5 nearest was 'SE', so Denmark's
+             * 137 stations without a position never loaded and a search for
+             * "DR P3" found nothing. A second country among the 5 is queried
+             * as well. */
+            for (int i = 0; i < nc && ncc < 2; i++)
+                if (memcmp(codes[i], ccs[0], 2)) { memcpy(ccs[1], codes[i], 2); ccs[1][2] = '\0'; ncc = 2; }
+        }
+        ESP_LOGI(TAG, "nearest stations: %d with a country, countries %d: '%s' '%s'", nc, ncc, ccs[0], ccs[1]);
     }
 
     cJSON *it = NULL;

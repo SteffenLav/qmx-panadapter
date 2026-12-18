@@ -606,7 +606,10 @@ static void fill_list(void)
     paint_rows();
 }
 
-static void search_cb(lv_event_t *e)
+/* The list is filtered only when the keyboard's check mark is pressed.
+ * Filtering on every key rebuilt the whole list per character and made typing
+ * lag (operator, 2026-12-18). */
+static void search_apply_cb(lv_event_t *e)
 {
     (void)e;
     const char *txt = lv_textarea_get_text(s_search_ta);
@@ -919,8 +922,7 @@ static void modal_build(void)
     lv_obj_set_style_text_font(s_search_ta, &font_ui_latin_28, 0);
     ui_theme_style_textarea(s_search_ta);
     lv_obj_set_style_radius(s_search_ta, 28, 0);
-    lv_obj_add_event_cb(s_search_ta, search_cb,       LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_add_event_cb(s_search_ta, search_focus_cb, LV_EVENT_FOCUSED,       NULL);
+        lv_obj_add_event_cb(s_search_ta, search_focus_cb, LV_EVENT_FOCUSED,       NULL);
     lv_obj_add_event_cb(s_search_ta, search_done_cb,  LV_EVENT_DEFOCUSED,     NULL);
 
     lv_obj_t *rb = lv_button_create(s_panel);
@@ -1077,6 +1079,7 @@ static void modal_build(void)
     ui_theme_keyboard_attach_caps_cycle_upper(s_search_kb);
     lv_obj_set_style_text_font(s_search_kb, &lv_font_montserrat_28, 0);
     lv_obj_add_flag(s_search_kb, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(s_search_kb, search_apply_cb, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(s_search_kb, search_done_cb, LV_EVENT_READY,  NULL);
     lv_obj_add_event_cb(s_search_kb, search_done_cb, LV_EVENT_CANCEL, NULL);
 
