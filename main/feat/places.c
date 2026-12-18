@@ -22,6 +22,7 @@
 #include "storage/sd_archive.h"
 #include "storage/settings.h"
 #include "ui/ui.h"
+#include "util/psram_task.h"
 #include "util/maidenhead.h"
 
 static const char *TAG = "places";
@@ -132,8 +133,8 @@ static bool cache_save_try(const char *grid, const cats_t *c, bool shown, const 
 {
     // 2026-12-18: the card driver needs a 64 B aligned DMA block. With the
     // Places list open, DMA RAM fell to 379 B (largest block 152 B) and five
-    // tries in 2 s all failed. Wait up to 30 s for a block before trying.
-    for (int w = 0; w < 60 && heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) < 512; w++) {
+    // tries in 2 s all failed. Wait up to 5 s for a block before trying.
+    for (int w = 0; w < 10 && heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) < 512; w++) {
         if (w == 0) ram_log("save waits for DMA RAM");
         vTaskDelay(pdMS_TO_TICKS(500));
     }
@@ -403,13 +404,17 @@ static void places_fetch_task(void *arg)
     free(j->spots);
     free(j);
     s_busy = false;
-    vTaskDelete(NULL);
+    psram_task_park();          // never vTaskDelete: it would leak the stack and TCB
 }
 
 static const char *start(job_t *j)
 {
     s_busy = true;
-    if (xTaskCreate(places_fetch_task, "places", 8192, j, 3, NULL) != pdPASS) {
+    // The stack lives in PSRAM. 2026-12-18: as an internal 8 KB stack it took
+    // the DMA-capable pool (about 9 KB in all) down to 335 B for the whole fetch,
+    // and the card driver, which needs a 64 B DMA block, could not write.
+    psram_task_reap();          // the previous fetch's parked task, if any
+    if (!psram_task_create_reapable(places_fetch_task, "places", 8192, j, 3, tskNO_AFFINITY)) {
         s_busy = false;
         free(j);
         return "Out of memory";
