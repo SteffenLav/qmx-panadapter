@@ -44,7 +44,6 @@ static char s_err[80] = "";
 #define RB_FETCH_ROWS 250
 /* Candidates from both queries before the popularity cut. */
 #define RB_POOL 420
-#define RB_MAX_KBPS 192
 
 typedef struct {
     char  *buf;
@@ -531,12 +530,10 @@ int radio_browser_fetch(rb_station_t *out, int max, int radius_km)
             const cJSON *jb = cJSON_GetObjectItemCaseSensitive(it, "bitrate");
             if (cJSON_IsNumber(jb) && jb->valuedouble > 0) this_br = (unsigned)jb->valuedouble;
         }
-        /* Over 192 kbps the stream does not arrive fast enough: measured on bench1
-         * 2026-12-18, a 320 kbps station left the ring empty and decoded 80 % of the
-         * frames needed (audio broke up), while four 128 kbps stations ran at 100 %
-         * with no wait. Skipped BEFORE the dedup, so a lower-rate copy of the same
-         * name wins instead of the 320 kbps one. 0 = unknown, kept. */
-        if (this_br > RB_MAX_KBPS) continue;
+        /* No bitrate cap. A 192 kbps cap was tried 2026-12-18 and removed: the
+         * 320 kbps break-up was the reader task starved on core 1, not the
+         * stream. Fixed by running the player above fft_task while the window
+         * is open (webradio_set_boost). */
         uint32_t this_clicks = 0;
         {
             const cJSON *jk = cJSON_GetObjectItemCaseSensitive(it, "clickcount");
