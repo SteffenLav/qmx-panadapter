@@ -15929,6 +15929,18 @@ static void left_edge_swipe_cb(lv_event_t *e)
  * the strip above started 30+ px in, on a button. LVGL thread only. */
 void ui_left_drawer_open(void) { left_drawer_open(); }
 
+static void title_picker_cb(lv_event_t *e) { (void)e; left_drawer_open(); }
+
+void ui_title_opens_picker(lv_obj_t *title)
+{
+    if (!title) return;
+    lv_obj_add_flag(title, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(title, 24);
+    /* SHORT_CLICKED: a long press or a drag (the left-edge swipe starts near
+     * here) must not also open the board. */
+    lv_obj_add_event_cb(title, title_picker_cb, LV_EVENT_SHORT_CLICKED, NULL);
+}
+
 // top_edge_swipe_cb REMOVED 2026-09-13. Operator: "The top down swipe needs
 // to be dropped - there are too many top bar features that is colliding with
 // it." The door in is now a "SelfSpotter" button in the drawer, right below

@@ -3798,7 +3798,9 @@ static void submode_pick_cb(lv_event_t *e)
 static void submode_popup_open(lv_event_t *e)
 {
     (void)e;
-    if (ft8_op_mode_get() != FT8_OP_MODE_JS8) return;   /* JS8 only */
+    /* FT8 and FT4: the title opens the mode board. JS8: the title is the
+     * submode control, so it opens the submode list. */
+    if (ft8_op_mode_get() != FT8_OP_MODE_JS8) { ui_left_drawer_open(); return; }
     submode_popup_close();
 
     const int n = js8_submode_count();
@@ -3861,7 +3863,7 @@ static void mode_label_repaint(void)        /* LVGL task only */
      * when the mode changes under it would offer to set a submode that no
      * longer applies. */
     if (s_lbl_mode_hit) {
-        if (s_active && now == FT8_OP_MODE_JS8) {
+        if (s_active) {
             lv_obj_clear_flag(s_lbl_mode_hit, LV_OBJ_FLAG_HIDDEN);
             lv_obj_move_foreground(s_lbl_mode_hit);
         } else {

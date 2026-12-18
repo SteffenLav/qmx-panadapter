@@ -126,6 +126,10 @@ uint16_t ui_get_cw_pitch_hz(void);
 void ui_set_rit_pill_show(bool show);  // panadapter RIT pill visibility (NVS-backed)
 /* Open the left page picker (same as the left-edge swipe). LVGL thread only. */
 void ui_left_drawer_open(void);
+/* Make a page's "MODE: X" title a door to the mode board (operator, 2026-12-18).
+ * Not used on the Panadapter, which has no such title, and not on the JS8
+ * title, which is the submode control. LVGL thread only. */
+void ui_title_opens_picker(lv_obj_t *title);
 
 void ui_band_recall_mode(uint32_t center_hz, uint32_t target_hz);   // T188 - after a band button's retune; see ui.c
 uint32_t ui_band_last_hz(uint32_t center_hz); // 0 if never visited      // CW sidetone offset in Hz

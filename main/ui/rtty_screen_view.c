@@ -1171,6 +1171,7 @@ void rtty_screen_view_init(lv_obj_t *parent)
 
     /* Title, as the CW page's, in the colour of the drawer button. */
     s_title = mk_label(s_pane, 14, 6, &lv_font_montserrat_48, UI_COLOR_MODE_RTTY_TEXT, "MODE: RTTY");
+    ui_title_opens_picker(s_title);   /* tap the title = mode board */
 
     /* Tuning aid: mark, space, and signal level with the squelch tick. */
     lv_obj_t *box = mk_rect(s_pane, 10, 70, 300, 104, 0x0d1116);

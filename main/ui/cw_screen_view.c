@@ -2327,6 +2327,7 @@ void cw_screen_view_init(lv_obj_t *parent)
     lv_obj_set_style_text_color(hdr, lv_color_hex(UI_COLOR_MODE_CW_TEXT), 0);
     lv_obj_set_style_text_font(hdr, &lv_font_montserrat_48, 0);
     lv_obj_set_pos(hdr, 14, 6);
+    ui_title_opens_picker(hdr);   /* tap the title = mode board */
 
     // Pane order (operator, 2026-08-02): header, then the SETTINGS (WPM,
     // park), then the ACTIONS (NEXT, memories), status, then the macro set

@@ -1980,6 +1980,7 @@ void wspr_screen_view_init(lv_obj_t *parent)
      * opposite of what was asked for. The overlap is ~24 px into the top-left
      * corner of the waterfall, which carries the low (1360 Hz) edge of the window. */
     lv_label_set_text(s_lbl_title, "MODE: WSPR");
+    ui_title_opens_picker(s_lbl_title);   /* tap the title = mode board */
     lv_obj_set_style_text_font(s_lbl_title, &lv_font_montserrat_48, 0);
     /* GREEN, not the gold every other page uses. WSPR got its own colour on
      * 2026-10-24 when the left drawer gave each mode a button: the drawer's

@@ -32,7 +32,7 @@ the right grip opens its drawer.
 | **Keyboard text** | RTTY, PSK31/63, Olivia | Lines of text |
 | **Pictures and charts** | SSTV, WeFax, NavTex | A landscape picture (SSTV); the northern hemisphere seen from the pole (WeFax); lines of text (NavTex) |
 
-Each tile has a pictogram left of the mode name. The name has the colour of the page's `MODE:` title. The frame has the colour of the group, and a legend under the tiles names the four groups. The picker opens from the left-edge swipe and from a tap on the left grip.
+Each tile has a pictogram left of the mode name. The name has the colour of the page's `MODE:` title. The frame has the colour of the group, and a legend under the tiles names the four groups. The picker opens from the left-edge swipe, from a tap on the left grip, and from a tap on the **MODE:** title of the CW, FT8, FT4, WSPR, RTTY, PSK31/63, Olivia, SSTV, WeFax and NavTex pages. The Panadapter has no title. On the JS8 page the title opens the submode list.
 
 
 !!! note "There is no top-edge swipe any more"
