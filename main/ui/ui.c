@@ -4019,10 +4019,13 @@ static const drawer_item_t GRP_STATION[] = {
      * the controls somebody needs to operate. He reaches for it more than
      * that argument assumed, and a thing you open often belongs at the top of
      * the group rather than under four setup rows you touch once. */
-    { DRAWER_SEC_WEBRADIO, "Web radio", true },
-    { DRAWER_SEC_IDENTITY, "Callsign & Grid square", false },
+    /* Order set by the operator 2026-12-18: Activation, Log a contact,
+     * Callsign & Grid square, Web radio. Web radio is last now, so the
+     * "first" argument in the comment above no longer holds. */
+    { DRAWER_SEC_ACTIVATION, "Activation (POTA, SOTA etc...)", true },
     { DRAWER_SEC_MANLOG, "Log a contact (CW/SSB)", true },
-    { DRAWER_SEC_ACTIVATION, "Activation (POTA/SOTA)", true },
+    { DRAWER_SEC_IDENTITY, "Callsign & Grid square", false },
+    { DRAWER_SEC_WEBRADIO, "Web radio", true },
     { DRAWER_SEC_BPREGION, "Band-plan region", false },
 };
 static const drawer_item_t GRP_RADIO[] = {
@@ -19007,7 +19010,7 @@ static void drawer_build(void)
         lv_obj_set_style_bg_color(s_activation_btn, lv_color_hex(UI_COLOR_PRIMARY), 0);
         lv_obj_add_event_cb(s_activation_btn, drawer_activation_btn_cb, LV_EVENT_CLICKED, NULL);
         s_activation_lbl = lv_label_create(s_activation_btn);
-        lv_label_set_text(s_activation_lbl, "Activation (POTA/SOTA)");
+        lv_label_set_text(s_activation_lbl, "Activation (POTA, SOTA etc...)");
         lv_obj_set_style_text_font(s_activation_lbl, &lv_font_montserrat_28, 0);
         lv_obj_set_style_text_color(s_activation_lbl, lv_color_hex(0xffffff), 0);
         lv_obj_center(s_activation_lbl);
@@ -21118,7 +21121,7 @@ static void drawer_refresh_activation(void)
         lv_label_set_text(s_activation_lbl, b);
         lv_obj_set_style_bg_color(s_activation_btn, lv_color_hex(0x2e8b3a), 0);
     } else {
-        lv_label_set_text(s_activation_lbl, "Activation (POTA/SOTA)");
+        lv_label_set_text(s_activation_lbl, "Activation (POTA, SOTA etc...)");
         lv_obj_set_style_bg_color(s_activation_btn, lv_color_hex(UI_COLOR_PRIMARY), 0);
     }
 }

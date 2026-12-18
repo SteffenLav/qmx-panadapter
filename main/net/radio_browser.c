@@ -42,6 +42,8 @@ static char s_err[80] = "";
  * limit=200 both returned 250 rows at 500 km, and at 150 km both returned the
  * same 54. Asking for more is free and changes nothing. */
 #define RB_FETCH_ROWS 250
+/* Candidates from both queries before the popularity cut. */
+#define RB_POOL 420
 
 typedef struct {
     char  *buf;
@@ -320,18 +322,54 @@ int radio_browser_fetch(rb_station_t *out, int max, int radius_km)
     const int rb_hosts = (int)(sizeof(RB_HOSTS) / sizeof(RB_HOSTS[0]));
     const int rb_tries = 2;                 /* per host */
 
-    char url[320];
+    /* TWO QUERIES, ONE POOL (operator, 2026-12-18: "I miss stations I listen
+     * to a lot").
+     *
+     * MEASURED against the directory for his grid: it holds 230 working MP3
+     * stations for Denmark, but only 96 of them carry a position. The geo
+     * query below returns only stations WITH a position, so DR P3 (the most
+     * clicked, 168), DR P1, P4 Koebenhavn, P6 Beat, P8 Jazz, Classic FM,
+     * Skala FM and 137 of the 230 never appeared. OpenX6X00 asks by country
+     * code instead, which is why its list is longer.
+     *
+     * Pass 0 = geo (neighbours across the border, as before). Pass 1 = the
+     * country of the nearest stations, if pass 0 found one. Both go into one
+     * pool; the most clicked rows are kept, then sorted A-Z as before.
+     * Pass 1 failing keeps what pass 0 found. */
+    rb_station_t *pool = heap_caps_malloc(RB_POOL * sizeof(rb_station_t), MALLOC_CAP_SPIRAM);
+    uint32_t *clicks   = heap_caps_calloc(RB_POOL, sizeof(uint32_t), MALLOC_CAP_SPIRAM);
+    if (!pool || !clicks) {
+        free(pool); free(clicks); free(buf);
+        snprintf(s_err, sizeof(s_err), "No PSRAM for the station list");
+        return -2;
+    }
+    static EXT_RAM_BSS_ATTR char seen[RB_POOL][RB_NAME_LEN];
+    int n = 0;
+    char cc[3] = "";
+
+    for (int pass = 0; pass < 2; pass++) {
+    if (pass == 1 && !cc[0]) break;
+    sink.len = 0; buf[0] = '\0';
+
+    char url[360];
     esp_err_t err = ESP_FAIL;
     int status = 0;
 
     for (int attempt = 0; attempt < rb_hosts * rb_tries; attempt++) {
     const char *host = RB_HOSTS[attempt % rb_hosts];
     sink.len = 0; buf[0] = '\0';
-    snprintf(url, sizeof(url),
-             "https://%s/json/stations/search"
-             "?geo_lat=%.4f&geo_long=%.4f&geo_distance=%d"
-             "&hidebroken=true&order=clickcount&reverse=true&limit=%d",
-             host, lat, lon, radius_km * 1000, RB_FETCH_ROWS);
+    if (pass == 0)
+        snprintf(url, sizeof(url),
+                 "https://%s/json/stations/search"
+                 "?geo_lat=%.4f&geo_long=%.4f&geo_distance=%d"
+                 "&hidebroken=true&order=clickcount&reverse=true&limit=%d",
+                 host, lat, lon, radius_km * 1000, RB_FETCH_ROWS);
+    else
+        snprintf(url, sizeof(url),
+                 "https://%s/json/stations/search"
+                 "?countrycode=%s"
+                 "&hidebroken=true&order=clickcount&reverse=true&limit=%d",
+                 host, cc, RB_FETCH_ROWS);
 
     esp_http_client_config_t hc = {
         .url                   = url,
@@ -377,7 +415,13 @@ int radio_browser_fetch(rb_station_t *out, int max, int radius_km)
     if (attempt + 1 < rb_hosts * rb_tries) vTaskDelay(pdMS_TO_TICKS(400));
     }
 
+    if ((err != ESP_OK || status != 200) && pass == 1) {
+        ESP_LOGW(TAG, "country pass (%s) failed: %s status=%d - keeping the geo list",
+                 cc, esp_err_to_name(err), status);
+        break;
+    }
     if (err != ESP_OK || status != 200) {
+        free(pool); free(clicks);
         snprintf(s_err, sizeof(s_err), "Directory unreachable (%s, HTTP %d)",
                  esp_err_to_name(err), status);
         ESP_LOGW(TAG, "fetch failed after %d attempts: %s status=%d",
@@ -385,13 +429,14 @@ int radio_browser_fetch(rb_station_t *out, int max, int radius_km)
         free(buf);
         return -2;
     }
-    ESP_LOGI(TAG, "fetched %u bytes for %.3f,%.3f r=%d km",
-             (unsigned)sink.len, lat, lon, radius_km);
+    ESP_LOGI(TAG, "pass %d fetched %u bytes for %.3f,%.3f r=%d km cc=%s",
+             pass, (unsigned)sink.len, lat, lon, radius_km, cc);
 
     cJSON *root = cJSON_Parse(buf);
-    free(buf);                      /* parsed into its own tree - drop the text */
     if (!cJSON_IsArray(root)) {
         cJSON_Delete(root);
+        if (pass == 1) break;
+        free(pool); free(clicks); free(buf);
         snprintf(s_err, sizeof(s_err), "The directory's reply did not parse");
         return -3;
     }
@@ -405,12 +450,39 @@ int radio_browser_fetch(rb_station_t *out, int max, int radius_km)
      * Randy N4OPI's web SD browser then failed on a 576 B DMA allocation.
      * This table is touched only while parsing one HTTP reply, on the
      * webradio task - no DMA, no ISR, nothing per-frame. */
-    static EXT_RAM_BSS_ATTR char seen[RB_MAX_STATIONS][RB_NAME_LEN];
-    int n = 0;
+    if (pass == 0) {
+        /* The country of the 5 nearest stations that carry one. The mode
+         * decides, so one German station near the border does not outvote
+         * four Danish ones. HYPOTHESIS for a grid on a border: it may pick
+         * the neighbour; the geo pass still lists both sides. */
+        char  codes[5][3]; int dist[5]; int nc = 0;
+        const cJSON *g = NULL;
+        cJSON_ArrayForEach(g, root) {
+            const cJSON *jc = cJSON_GetObjectItemCaseSensitive(g, "countrycode");
+            const cJSON *jg = cJSON_GetObjectItemCaseSensitive(g, "geo_distance");
+            if (!cJSON_IsString(jc) || strlen(jc->valuestring) != 2 || !cJSON_IsNumber(jg)) continue;
+            int d = (int)(jg->valuedouble / 1000.0);
+            int at = nc;
+            while (at > 0 && dist[at - 1] > d) at--;
+            if (at >= 5) continue;
+            int last = nc < 5 ? nc : 4;
+            for (int k = last; k > at; k--) { memcpy(codes[k], codes[k-1], 3); dist[k] = dist[k-1]; }
+            memcpy(codes[at], jc->valuestring, 3); dist[at] = d;
+            if (nc < 5) nc++;
+        }
+        int best = 0, bestn = 0;
+        for (int i = 0; i < nc; i++) {
+            int c = 0;
+            for (int k = 0; k < nc; k++) if (!memcmp(codes[i], codes[k], 2)) c++;
+            if (c > bestn) { bestn = c; best = i; }
+        }
+        if (nc) { memcpy(cc, codes[best], 2); cc[2] = '\0'; }
+        ESP_LOGI(TAG, "nearest stations: %d with a country, mode '%s'", nc, cc);
+    }
 
     cJSON *it = NULL;
     cJSON_ArrayForEach(it, root) {
-        if (n >= max) break;
+        if (n >= RB_POOL) break;
 
         const cJSON *jcodec = cJSON_GetObjectItemCaseSensitive(it, "codec");
         if (!cJSON_IsString(jcodec) || strcasecmp(jcodec->valuestring, "MP3") != 0)
@@ -458,10 +530,20 @@ int radio_browser_fetch(rb_station_t *out, int max, int radius_km)
             const cJSON *jb = cJSON_GetObjectItemCaseSensitive(it, "bitrate");
             if (cJSON_IsNumber(jb) && jb->valuedouble > 0) this_br = (unsigned)jb->valuedouble;
         }
-        if (dup_at >= 0 && this_br <= out[dup_at].bitrate_kbps) continue;
+        uint32_t this_clicks = 0;
+        {
+            const cJSON *jk = cJSON_GetObjectItemCaseSensitive(it, "clickcount");
+            if (cJSON_IsNumber(jk) && jk->valuedouble > 0) this_clicks = (uint32_t)jk->valuedouble;
+        }
+        if (dup_at >= 0) {
+            /* A copy seen in the other pass has the same clicks; keep the
+             * larger so the popularity cut is not lowered by a dedup. */
+            if (this_clicks > clicks[dup_at]) clicks[dup_at] = this_clicks;
+            if (this_br <= pool[dup_at].bitrate_kbps) continue;
+        }
 
-        rb_station_t *st = (dup_at >= 0) ? &out[dup_at] : &out[n];
-        if (dup_at < 0) snprintf(seen[n], RB_NAME_LEN, "%s", key);
+        rb_station_t *st = (dup_at >= 0) ? &pool[dup_at] : &pool[n];
+        if (dup_at < 0) { snprintf(seen[n], RB_NAME_LEN, "%s", key); clicks[n] = this_clicks; }
         memset(st, 0, sizeof(*st));
         rb_text_to_latin1(jname->valuestring, st->name, (int)sizeof(st->name));
         snprintf(st->url,  sizeof(st->url),  "%s", jurl->valuestring);
@@ -489,6 +571,24 @@ int radio_browser_fetch(rb_station_t *out, int max, int radius_km)
         if (dup_at < 0) n++;
     }
     cJSON_Delete(root);
+    }   /* for pass */
+    free(buf);
+
+    /* Keep the `max` most clicked rows of the pool (selection sort: the
+     * pool is at most RB_POOL and this runs once per fetch). */
+    int keep = n < max ? n : max;
+    for (int k = 0; k < keep; k++) {
+        int bi = k;
+        for (int i = k + 1; i < n; i++) if (clicks[i] > clicks[bi]) bi = i;
+        if (bi != k) {
+            rb_station_t t = pool[k]; pool[k] = pool[bi]; pool[bi] = t;
+            uint32_t tc = clicks[k]; clicks[k] = clicks[bi]; clicks[bi] = tc;
+        }
+        out[k] = pool[k];
+    }
+    ESP_LOGI(TAG, "pool %d, kept %d most clicked", n, keep);
+    n = keep;
+    free(pool); free(clicks);
 
     /* ⭐ SELECTION BY POPULARITY, DISPLAY BY NAME - two different orders, and
      * conflating them would be the wrong answer to "sort them A-Z".
