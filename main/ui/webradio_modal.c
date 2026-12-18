@@ -57,6 +57,12 @@ static lv_obj_t *s_lbl_play = NULL;
 static lv_obj_t *s_lbl_vol  = NULL;
 static lv_obj_t *s_search_ta = NULL;
 static lv_obj_t *s_search_kb = NULL;
+static lv_obj_t *s_bar_vol = NULL;           /* volume bar, tap or drag to set */
+static lv_obj_t *s_eq[5];                    /* equaliser bars in the now-playing card */
+static lv_obj_t *s_chip[16];                 /* genre pills, one per WR_GENRES entry */
+static lv_timer_t *s_eq_tick = NULL;
+static lv_obj_t *s_mem_badge[6];
+static void paint_rows(void);
 static lv_timer_t *s_tick   = NULL;
 static bool s_open = false;
 
@@ -104,7 +110,17 @@ static volatile int s_fetch_state = 0;
 #define WR_MEM_GAP     12                        /* 6*180 + 5*12 = 1140     */
 /* Reserved on the right of a list row for "192 kbps  386 km" at 24 px, plus
  * the row's own padding. The name gets the rest and dots at that edge. */
-#define WR_META_W     260
+#define WR_META_W     340
+#define WR_ROW_H       56
+#define WR_CARD_Y      60
+#define WR_CARD_H     108
+#define WR_CTRL_Y     178
+#define WR_CHIP_Y     240
+#define WR_LIST_Y     302
+#define WR_LIST_H     226
+#define WR_FAV_Y      536
+#define WR_FAV_H       76
+#define WR_EQ_BOTTOM   92
 
 /* ---- station memories ---------------------------------------------------
  *
@@ -159,13 +175,72 @@ static void mem_save(int i)
     if (e != ESP_OK) ui_toast("Could not save the memory");
 }
 
+/* Badge: a coloured circle with the station's first letter. The colour comes
+ * from a hash of the NAME, so a station keeps its colour in the list, in the
+ * favourites and across reboots. */
+static const uint32_t WR_BADGE_COL[8] = { 0xd85a30, 0x534ab7, 0x1d9e75, 0xd4537e,
+                                          0x378add, 0xba7517, 0x639922, 0x993556 };
+static uint32_t badge_color(const char *name)
+{
+    uint32_t h = 2166136261u;
+    for (; *name; name++) { h ^= (uint8_t)*name; h *= 16777619u; }
+    return WR_BADGE_COL[h % 8];
+}
+static char badge_letter(const char *name)
+{
+    for (; *name; name++)
+        if (isalnum((unsigned char)*name)) return (char)toupper((unsigned char)*name);
+    return '?';
+}
+static lv_obj_t *make_badge(lv_obj_t *parent, int d, const char *name)
+{
+    lv_obj_t *c = lv_obj_create(parent);
+    lv_obj_set_size(c, d, d);
+    lv_obj_set_style_radius(c, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(c, 0, 0);
+    lv_obj_set_style_pad_all(c, 0, 0);
+    lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *l = lv_label_create(c);
+    lv_obj_set_style_text_font(l, d >= 40 ? &font_ui_latin_28 : &font_ui_latin_24, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+    lv_obj_center(l);
+    char t[2] = { '?', 0 };
+    if (name) {
+        t[0] = badge_letter(name);
+        lv_obj_set_style_bg_color(c, lv_color_hex(badge_color(name)), 0);
+    }
+    lv_label_set_text(l, t);
+    return c;
+}
+
 static void mem_paint(int i)
 {
     if (!s_mem_lbl[i]) return;
     bool full = s_mem[i].url[0] != '\0';
-    lv_label_set_text(s_mem_lbl[i], full ? s_mem[i].name : "empty");
-    lv_obj_set_style_text_color(s_mem_lbl[i],
-        lv_color_hex(full ? 0xffffff : UI_COLOR_TEXT_SECONDARY), 0);
+    lv_obj_t *l = s_mem_lbl[i];
+    if (full) {
+        lv_label_set_text(l, s_mem[i].name);
+        lv_obj_set_size(l, WR_MEM_W - 70, 56);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_LEFT, 0);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 46, 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
+        lv_obj_set_style_bg_color(s_mem_btn[i], lv_color_hex(0x163d5e), 0);
+        lv_obj_set_style_border_color(s_mem_btn[i], lv_color_hex(UI_COLOR_PRIMARY_BORDER), 0);
+        if (s_mem_badge[i]) {
+            lv_obj_clear_flag(s_mem_badge[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_style_bg_color(s_mem_badge[i], lv_color_hex(badge_color(s_mem[i].name)), 0);
+            lv_label_set_text_fmt(lv_obj_get_child(s_mem_badge[i], 0), "%c", badge_letter(s_mem[i].name));
+        }
+    } else {
+        lv_label_set_text(l, "Hold to save");
+        lv_obj_set_size(l, WR_MEM_W - 20, 56);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(l, LV_ALIGN_CENTER, 0, 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
+        lv_obj_set_style_bg_color(s_mem_btn[i], lv_color_hex(0x12202e), 0);
+        lv_obj_set_style_border_color(s_mem_btn[i], lv_color_hex(0x2a4b6e), 0);
+        if (s_mem_badge[i]) lv_obj_add_flag(s_mem_badge[i], LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 static void mem_click_cb(lv_event_t *e)
@@ -399,6 +474,30 @@ static void station_cb(lv_event_t *e)
         webradio_get_error(m, sizeof(m));
         ui_toast(m[0] ? m : "Could not start the player");
     }
+    paint_rows();
+}
+
+/* The row that is playing gets a gold outline and a gold name. Called when the
+ * player's station or state changes, never per frame. */
+static void paint_rows(void)
+{
+    if (!s_list || !s_st) return;
+    webradio_state_t st = webradio_state();
+    const char *cur = webradio_current_url();
+    bool active = cur && cur[0] &&
+        (st == WEBRADIO_PLAYING || st == WEBRADIO_CONNECTING || webradio_is_paused());
+    uint32_t n = lv_obj_get_child_count(s_list);
+    for (uint32_t k = 0; k < n; k++) {
+        lv_obj_t *b = lv_obj_get_child(s_list, (int32_t)k);
+        intptr_t u = (intptr_t)lv_obj_get_user_data(b);
+        if (u <= 0 || u > s_n_st) continue;
+        bool on = active && strcmp(s_st[u - 1].url, cur) == 0;
+        lv_obj_set_style_border_opa(b, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(on ? 0x1f3b57 : 0x16222f), 0);
+        lv_obj_t *name = lv_obj_get_child(b, 2);
+        if (name) lv_obj_set_style_text_color(name,
+            lv_color_hex(on ? UI_COLOR_ACCENT_GOLD : 0xffffff), 0);
+    }
 }
 
 static void fill_list(void)
@@ -425,41 +524,48 @@ static void fill_list(void)
         shown++;
 
         lv_obj_t *b = lv_button_create(s_list);
-        lv_obj_set_size(b, LV_PCT(100), 52);
-        lv_obj_set_style_bg_color(b, lv_color_hex(UI_COLOR_SURFACE_RAISED), 0);
-        lv_obj_set_style_radius(b, 6, 0);
-        lv_obj_set_style_border_width(b, 0, 0);
+        lv_obj_set_size(b, LV_PCT(100), WR_ROW_H);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x16222f), 0);
+        lv_obj_set_style_radius(b, 14, 0);
+        lv_obj_set_style_border_width(b, 2, 0);
+        lv_obj_set_style_border_color(b, lv_color_hex(UI_COLOR_ACCENT_GOLD), 0);
+        lv_obj_set_style_border_opa(b, LV_OPA_TRANSP, 0);
         lv_obj_set_style_pad_all(b, 6, 0);
+        lv_obj_set_user_data(b, (void *)(intptr_t)(i + 1));   /* +1: 0 = not a row */
         lv_obj_add_event_cb(b, station_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 
-        /* ⭐ TWO LABELS, NOT ONE STRING. The station is what the eye should
-         * land on; the bitrate and distance are the small print that decides
-         * whether it is worth tapping - a 32 kbps stream sounds like a
-         * telephone and 140 km away is a different town's local news. One
-         * label can only have one colour, so the row is split: white name on
-         * the left, dimmed figures on the right.
-         *
-         * ⛔ ONE LINE, AND THE HEIGHT IS WHAT MAKES IT ONE. LV_LABEL_LONG_DOT
-         * fills the available HEIGHT before it starts dotting, so a label
-         * with a fixed width and an automatic height wraps first. Pinning the
-         * height to a single line is the whole fix. */
+        lv_obj_t *bd = make_badge(b, 40, s_st[i].name);
+        lv_obj_align(bd, LV_ALIGN_LEFT_MID, 0, 0);
+
+        /* Right-hand small print: the first tag and the bitrate. The distance
+         * is gone: stations found by country have none, and a column that is
+         * blank for most rows is noise. */
+        char tag[20], mt[48];
+        {
+            const char *g = s_st[i].genre; size_t o = 0;
+            while (*g == ' ') g++;
+            for (; *g && *g != ',' && o + 1 < sizeof(tag); g++) tag[o++] = *g;
+            tag[o] = '\0';
+        }
+        snprintf(mt, sizeof(mt), "%s%s%u kbps", tag, tag[0] ? "   " : "",
+                 (unsigned)s_st[i].bitrate_kbps);
+        /* Child order matters: badge 0, name 2 is read by paint_rows(). The
+         * meta label is created second, the name third. */
         lv_obj_t *meta = lv_label_create(b);
-        char mt[32];
-        snprintf(mt, sizeof(mt), "%u kbps  %u km",
-                 (unsigned)s_st[i].bitrate_kbps, (unsigned)s_st[i].distance_km);
         lv_label_set_text(meta, mt);
         lv_obj_set_style_text_font(meta, &font_ui_latin_24, 0);
         lv_obj_set_style_text_color(meta, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
         lv_obj_align(meta, LV_ALIGN_RIGHT_MID, 0, 0);
 
+        /* ONE LINE: a fixed height is what makes LV_LABEL_LONG_DOT dot at the
+         * edge instead of wrapping first. */
         lv_obj_t *l = lv_label_create(b);
         lv_label_set_text(l, s_st[i].name);
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-        /* Leaves room for the figures; the name dots rather than runs under. */
-        lv_obj_set_size(l, WR_COL_L - WR_META_W, 36);
+        lv_obj_set_size(l, WR_INNER_W - 40 - WR_META_W - 30, 36);
         lv_obj_set_style_text_font(l, &font_ui_latin_28, 0);
         lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
-        lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 52, 0);
     }
 
     if (!shown) {
@@ -492,6 +598,7 @@ static void fill_list(void)
         lv_obj_set_style_text_font(l, &font_ui_latin_20, 0);
         lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
     }
+    paint_rows();
 }
 
 static void search_cb(lv_event_t *e)
@@ -502,9 +609,25 @@ static void search_cb(lv_event_t *e)
     fill_list();
 }
 
-static void genre_cb(lv_event_t *e)
+static const char *const WR_CHIP_LABEL[] = { "All", "News", "Pop", "Rock", "Dance",
+    "Jazz", "Classical", "Oldies", "Chill", "Culture" };
+_Static_assert(sizeof(WR_CHIP_LABEL) / sizeof(WR_CHIP_LABEL[0]) == WR_GENRE_N,
+               "one short label per genre");
+
+static void paint_chips(void)
 {
-    s_genre = (int)lv_dropdown_get_selected(lv_event_get_target(e));
+    for (int i = 0; i < WR_GENRE_N; i++) {
+        if (!s_chip[i]) continue;
+        bool on = (i == s_genre);
+        lv_obj_set_style_bg_color(s_chip[i], lv_color_hex(on ? 0xf0b429 : 0x1b2838), 0);
+        lv_obj_set_style_text_color(s_chip[i], lv_color_hex(on ? 0x2a1c00 : 0xffffff), 0);
+    }
+}
+
+static void chip_cb(lv_event_t *e)
+{
+    s_genre = (int)(intptr_t)lv_event_get_user_data(e);
+    paint_chips();
     fill_list();
 }
 
@@ -553,6 +676,44 @@ static void vol_step_cb(lv_event_t *e)
         char t[16];
         snprintf(t, sizeof(t), "%d", v);
         lv_label_set_text(s_lbl_vol, t);
+    }
+    if (s_bar_vol) lv_bar_set_value(s_bar_vol, v, LV_ANIM_OFF);
+}
+
+/* Tap or drag on the bar: the x position is the volume. */
+static void vol_bar_cb(lv_event_t *e)
+{
+    (void)e;
+    lv_indev_t *in = lv_indev_active();
+    if (!in || !s_bar_vol) return;
+    lv_point_t pt;
+    lv_indev_get_point(in, &pt);
+    lv_area_t a;
+    lv_obj_get_coords(s_bar_vol, &a);
+    int w = a.x2 - a.x1;
+    if (w <= 0) return;
+    int v = (pt.x - a.x1) * 100 / w;
+    if (v < 0) v = 0;
+    if (v > 100) v = 100;
+    v = (v + 2) / 5 * 5;                 /* the same 5-step grid as the - and + buttons */
+    webradio_set_volume(v);
+    char t[16];
+    snprintf(t, sizeof(t), "%d", v);
+    if (s_lbl_vol) lv_label_set_text(s_lbl_vol, t);
+    lv_bar_set_value(s_bar_vol, v, LV_ANIM_OFF);
+}
+
+/* Five bars that dance while the radio plays. 5 Hz, only while the modal is
+ * open and only while PLAYING; otherwise they rest at a low flat level. */
+static void eq_cb(lv_timer_t *t)
+{
+    (void)t;
+    bool playing = webradio_state() == WEBRADIO_PLAYING;
+    for (int k = 0; k < 5; k++) {
+        if (!s_eq[k]) continue;
+        int h = playing ? (int)lv_rand(10, 52) : 8;
+        lv_obj_set_height(s_eq[k], h);
+        lv_obj_set_y(s_eq[k], WR_EQ_BOTTOM - h);
     }
 }
 
@@ -611,7 +772,18 @@ static void tick_cb(lv_timer_t *t)
         webradio_state_t st = webradio_state();
         lv_label_set_text(s_lbl_play,
                           (st == WEBRADIO_PLAYING || st == WEBRADIO_CONNECTING)
-                              ? "Pause" : "Play");
+                              ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+    }
+    {
+        static char last_url[RB_URL_LEN];
+        static int  last_state = -1;
+        const char *cu = webradio_current_url();
+        int stn = (int)webradio_state() + (webradio_is_paused() ? 100 : 0);
+        if (stn != last_state || strcmp(last_url, cu ? cu : "") != 0) {
+            last_state = stn;
+            snprintf(last_url, sizeof(last_url), "%s", cu ? cu : "");
+            paint_rows();
+        }
     }
 }
 
@@ -652,14 +824,11 @@ static void modal_build(void)
     lv_obj_set_style_text_color(title, lv_color_hex(UI_COLOR_TEXT), 0);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
 
-    /* ⭐ AN X IN THE CORNER, not a Close button in the row of controls. It
-     * was sitting next to Stop, which is a destructive-looking place for the
-     * one button that does nothing to the radio. */
     lv_obj_t *xb = lv_button_create(s_panel);
-    lv_obj_set_size(xb, 60, 60);
+    lv_obj_set_size(xb, 56, 56);
     lv_obj_align(xb, LV_ALIGN_TOP_RIGHT, 0, 0);
     lv_obj_set_style_bg_color(xb, lv_color_hex(UI_COLOR_SURFACE_RAISED), 0);
-    lv_obj_set_style_radius(xb, 8, 0);
+    lv_obj_set_style_radius(xb, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(xb, 0, 0);
     lv_obj_add_event_cb(xb, close_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *xl = lv_label_create(xb);
@@ -668,207 +837,209 @@ static void modal_build(void)
     lv_obj_set_style_text_color(xl, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
     lv_obj_center(xl);
 
-    /* Now playing: the station is the constant, the programme text is what is
-     * on right now. Two labels rather than one with a newline, because they
-     * want different sizes and the title has to WRAP - the operator asked for
-     * the whole text, and a DR blurb is three lines wide. */
-    s_station = lv_label_create(s_panel);
+    /* ---- now-playing card: Play/Pause, name, programme, equaliser, Stop ---- */
+    lv_obj_t *card = lv_obj_create(s_panel);
+    lv_obj_set_size(card, WR_INNER_W, WR_CARD_H);
+    lv_obj_align(card, LV_ALIGN_TOP_LEFT, 0, WR_CARD_Y);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x16314d), 0);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(0x2a4b6e), 0);
+    lv_obj_set_style_border_width(card, 2, 0);
+    lv_obj_set_style_radius(card, 22, 0);
+    lv_obj_set_style_pad_all(card, 0, 0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+
+    s_btn_play = lv_button_create(card);
+    lv_obj_set_size(s_btn_play, 84, 84);
+    lv_obj_align(s_btn_play, LV_ALIGN_LEFT_MID, 12, 0);
+    lv_obj_set_style_bg_color(s_btn_play, lv_color_hex(UI_COLOR_SUCCESS), 0);
+    lv_obj_set_style_radius(s_btn_play, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(s_btn_play, 0, 0);
+    lv_obj_set_style_pad_all(s_btn_play, 0, 0);
+    lv_obj_add_event_cb(s_btn_play, play_cb, LV_EVENT_CLICKED, NULL);
+    s_lbl_play = lv_label_create(s_btn_play);
+    lv_label_set_text(s_lbl_play, LV_SYMBOL_PLAY);
+    lv_obj_set_style_text_font(s_lbl_play, &lv_font_montserrat_32, 0);
+    lv_obj_set_style_text_color(s_lbl_play, lv_color_hex(0xffffff), 0);
+    lv_obj_center(s_lbl_play);
+
+    s_station = lv_label_create(card);
     lv_label_set_long_mode(s_station, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(s_station, WR_INNER_W - 70);
-    lv_obj_align(s_station, LV_ALIGN_TOP_LEFT, 0, 66);
+    lv_obj_set_size(s_station, 740, 36);
+    lv_obj_align(s_station, LV_ALIGN_TOP_LEFT, 112, 8);
     lv_obj_set_style_text_font(s_station, &font_ui_latin_28, 0);
     lv_obj_set_style_text_color(s_station, lv_color_hex(UI_COLOR_ACCENT_GOLD), 0);
     lv_label_set_text(s_station, "");
 
-    s_now = lv_label_create(s_panel);
+    s_now = lv_label_create(card);
     lv_label_set_long_mode(s_now, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(s_now, WR_INNER_W);
-    /* ⛔ TWO LINES, NOT THREE. Three was his first ask and his second was to
-     * take one back: a DR blurb is longer than any panel, so the third line
-     * bought a word and cost 30 px that the list and the memory row needed
-     * more. Dotted at the end rather than wrapped forever. */
-    lv_obj_set_height(s_now, 62);
-    lv_obj_align(s_now, LV_ALIGN_TOP_LEFT, 0, 104);
+    lv_obj_set_size(s_now, 740, 58);
+    lv_obj_align(s_now, LV_ALIGN_TOP_LEFT, 112, 46);
     lv_obj_set_style_text_font(s_now, &font_ui_latin_24, 0);
-    lv_obj_set_style_text_color(s_now, lv_color_hex(UI_COLOR_ACCENT_GOLD), 0);
+    lv_obj_set_style_text_color(s_now, lv_color_hex(0xc9d8e6), 0);
     lv_label_set_text(s_now, "Pick a station below");
 
-    /* Search. The same pattern adif_view_modal.c uses, so the snap-on and
-     * Bluetooth keyboards drive it for free through ui.c's keyboard bridge
-     * and ui_osk_show() decides whether the on-screen one is needed. */
+    for (int k = 0; k < 5; k++) {
+        s_eq[k] = lv_obj_create(card);
+        lv_obj_set_size(s_eq[k], 10, 8);
+        lv_obj_set_pos(s_eq[k], 880 + k * 18, WR_EQ_BOTTOM - 8);
+        lv_obj_set_style_bg_color(s_eq[k], lv_color_hex(UI_COLOR_ACCENT_GOLD), 0);
+        lv_obj_set_style_radius(s_eq[k], 4, 0);
+        lv_obj_set_style_border_width(s_eq[k], 0, 0);
+        lv_obj_set_style_pad_all(s_eq[k], 0, 0);
+        lv_obj_clear_flag(s_eq[k], LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    }
+
+    lv_obj_t *sb = lv_button_create(card);
+    lv_obj_set_size(sb, 64, 64);
+    lv_obj_align(sb, LV_ALIGN_RIGHT_MID, -16, 0);
+    lv_obj_set_style_bg_color(sb, lv_color_hex(UI_COLOR_DANGER), 0);
+    lv_obj_set_style_radius(sb, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(sb, 0, 0);
+    lv_obj_set_style_pad_all(sb, 0, 0);
+    lv_obj_add_event_cb(sb, stop_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *sl = lv_label_create(sb);
+    lv_label_set_text(sl, LV_SYMBOL_STOP);
+    lv_obj_set_style_text_font(sl, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_color(sl, lv_color_hex(0xffffff), 0);
+    lv_obj_center(sl);
+
+    /* ---- search, refresh, volume ---- */
     s_search_ta = lv_textarea_create(s_panel);
     lv_textarea_set_one_line(s_search_ta, true);
-    lv_textarea_set_placeholder_text(s_search_ta, "Type to filter stations");
+    lv_textarea_set_placeholder_text(s_search_ta, "Search stations");
     lv_textarea_set_max_length(s_search_ta, sizeof(s_query) - 1);
-    lv_obj_set_size(s_search_ta, WR_COL_L / 2 - 6, 56);
-    lv_obj_align(s_search_ta, LV_ALIGN_TOP_LEFT, 0, 176);
+    lv_obj_set_size(s_search_ta, 520, 56);
+    lv_obj_align(s_search_ta, LV_ALIGN_TOP_LEFT, 0, WR_CTRL_Y);
     lv_obj_set_style_text_font(s_search_ta, &font_ui_latin_28, 0);
     ui_theme_style_textarea(s_search_ta);
+    lv_obj_set_style_radius(s_search_ta, 28, 0);
     lv_obj_add_event_cb(s_search_ta, search_cb,       LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(s_search_ta, search_focus_cb, LV_EVENT_FOCUSED,       NULL);
     lv_obj_add_event_cb(s_search_ta, search_done_cb,  LV_EVENT_DEFOCUSED,     NULL);
 
+    lv_obj_t *rb = lv_button_create(s_panel);
+    lv_obj_set_size(rb, 56, 56);
+    lv_obj_align(rb, LV_ALIGN_TOP_LEFT, 532, WR_CTRL_Y);
+    lv_obj_set_style_bg_color(rb, lv_color_hex(0x1b2838), 0);
+    lv_obj_set_style_radius(rb, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(rb, 0, 0);
+    lv_obj_set_style_pad_all(rb, 0, 0);
+    lv_obj_add_event_cb(rb, refresh_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *rl = lv_label_create(rb);
+    lv_label_set_text(rl, LV_SYMBOL_REFRESH);
+    lv_obj_set_style_text_font(rl, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_color(rl, lv_color_hex(0xffffff), 0);
+    lv_obj_center(rl);
+
     {
-        /* lv_dropdown wants one string with newline separators, and building
-         * it from WR_GENRES means the list and the matcher can never drift. */
-        char opts[WR_GENRE_N * 20];
-        int o = 0;
-        for (int i = 0; i < WR_GENRE_N && o < (int)sizeof(opts) - 1; i++)
-            o += snprintf(opts + o, sizeof(opts) - (size_t)o, "%s%s",
-                          i ? "\n" : "", WR_GENRES[i].label);
-        lv_obj_t *dd = lv_dropdown_create(s_panel);
-        lv_dropdown_set_options(dd, opts);
-        lv_obj_set_size(dd, WR_COL_L / 2 - 6, 56);
-        lv_obj_align(dd, LV_ALIGN_TOP_LEFT, WR_COL_L / 2 + 6, 176);
-        lv_obj_set_style_text_font(dd, &lv_font_montserrat_28, 0);
-        lv_obj_set_style_bg_color(dd, lv_color_hex(UI_COLOR_KEY_BG), 0);
-        lv_obj_set_style_border_color(dd, lv_color_hex(UI_COLOR_BORDER), 0);
-        lv_obj_set_style_text_color(dd, lv_color_hex(UI_COLOR_TEXT), 0);
-        lv_obj_add_event_cb(dd, genre_cb, LV_EVENT_VALUE_CHANGED, NULL);
-        /* The open list is taller than the panel's remaining room, so it has
-         * to be allowed to draw over everything below it. */
-        lv_obj_t *dl = lv_dropdown_get_list(dd);
-        if (dl) {
-            lv_obj_set_style_text_font(dl, &lv_font_montserrat_28, 0);
-            lv_obj_set_style_bg_color(dl, lv_color_hex(UI_COLOR_SURFACE_RAISED), 0);
-            lv_obj_set_style_text_color(dl, lv_color_hex(UI_COLOR_TEXT), 0);
-        }
-    }
-
-    s_list = lv_obj_create(s_panel);
-    lv_obj_set_size(s_list, WR_COL_L, 270);
-    lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, 0, 244);
-    lv_obj_set_style_bg_color(s_list, lv_color_hex(UI_COLOR_SURFACE), 0);
-    lv_obj_set_style_border_color(s_list, lv_color_hex(UI_COLOR_BORDER), 0);
-    lv_obj_set_style_border_width(s_list, 1, 0);
-    lv_obj_set_style_radius(s_list, 6, 0);
-    lv_obj_set_style_pad_all(s_list, 6, 0);
-    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(s_list, 4, 0);
-    ui_kbd_add_scrollable(s_list);
-
-    struct { const char *txt; uint32_t col; lv_event_cb_t cb; int y; lv_obj_t **lbl_out; lv_obj_t **btn_out; }
-    B[3] = {
-        { "Play",    UI_COLOR_SUCCESS, play_cb,    176, &s_lbl_play, &s_btn_play },
-        { "Stop",    UI_COLOR_DANGER,  stop_cb,    252, NULL,        NULL        },
-        { "Refresh", UI_COLOR_PRIMARY, refresh_cb, 328, NULL,        NULL        },
-    };
-    for (int i = 0; i < 3; i++) {
-        lv_obj_t *b = lv_button_create(s_panel);
-        lv_obj_set_size(b, WR_COL_R_W, 68);
-        lv_obj_align(b, LV_ALIGN_TOP_LEFT, WR_COL_R_X, B[i].y);
-        lv_obj_set_style_bg_color(b, lv_color_hex(B[i].col), 0);
-        lv_obj_set_style_radius(b, 8, 0);
-        lv_obj_set_style_border_width(b, 0, 0);
-        lv_obj_set_style_pad_all(b, 0, 0);
-        lv_obj_add_event_cb(b, B[i].cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, B[i].txt);
-        lv_obj_set_style_text_font(l, &lv_font_montserrat_32, 0);
-        lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT), 0);
-        lv_obj_center(l);
-        if (B[i].lbl_out) *B[i].lbl_out = l;
-        if (B[i].btn_out) *B[i].btn_out = b;
-    }
-
-    /* ⛔ BUTTONS, NOT A SLIDER, AND NOT ACROSS THE BOTTOM. The slider ran the
-     * width of the list and was 20 px tall - easy to miss on a touch screen,
-     * and the operator said so. A step pair under Refresh keeps every control
-     * that changes the sound in one column, and each target is 100x68. */
-    {
-        /* ⭐ 72 px GLYPHS, FROM A TWO-CHARACTER FONT. "At least double as big"
-         * (operator) and the largest built-in montserrat here is 48 - 1.5x,
-         * not 2x. A full 72 px face costs a few hundred KB; + and - alone
-         * cost 7.5 KB, and a stepper needs exactly two characters.
-         *
-         * 120 x 110 targets, so the pair plus the reading fill the 350 px
-         * column exactly: 120 + 110 + 120. */
-        struct { const char *txt; int dx; int step; } V[2] = {
-            { "-", 0,   -5 },
-            { "+", 230, +5 },
+        struct { const char *txt; int x; int step; } V[2] = {
+            { LV_SYMBOL_MINUS, 620,  -5 },
+            { LV_SYMBOL_PLUS,  980,  +5 },
         };
         for (int i = 0; i < 2; i++) {
             lv_obj_t *b = lv_button_create(s_panel);
-            lv_obj_set_size(b, 120, 110);
-            lv_obj_align(b, LV_ALIGN_TOP_LEFT, WR_COL_R_X + V[i].dx, 404);
-            lv_obj_set_style_bg_color(b, lv_color_hex(UI_COLOR_SURFACE_RAISED), 0);
-            lv_obj_set_style_radius(b, 8, 0);
-            lv_obj_set_style_border_color(b, lv_color_hex(UI_COLOR_BORDER), 0);
-            lv_obj_set_style_border_width(b, 1, 0);
+            lv_obj_set_size(b, 56, 56);
+            lv_obj_align(b, LV_ALIGN_TOP_LEFT, V[i].x, WR_CTRL_Y);
+            lv_obj_set_style_bg_color(b, lv_color_hex(0x1b2838), 0);
+            lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_border_width(b, 0, 0);
+            lv_obj_set_style_pad_all(b, 0, 0);
             lv_obj_add_event_cb(b, vol_step_cb, LV_EVENT_CLICKED,
                                 (void *)(intptr_t)V[i].step);
-            /* Held down, it repeats - 0 to 100 in fives is 20 taps otherwise. */
             lv_obj_add_event_cb(b, vol_step_cb, LV_EVENT_LONG_PRESSED_REPEAT,
                                 (void *)(intptr_t)V[i].step);
             lv_obj_t *l = lv_label_create(b);
             lv_label_set_text(l, V[i].txt);
-            lv_obj_set_style_text_font(l, &font_ui_pm_72, 0);
-            lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT), 0);
+            lv_obj_set_style_text_font(l, &lv_font_montserrat_28, 0);
+            lv_obj_set_style_text_color(l, lv_color_hex(0xffffff), 0);
             lv_obj_center(l);
         }
-        /* The reading at the header's size, so the number you are changing is
-         * as readable as the panel's own title. */
+        s_bar_vol = lv_bar_create(s_panel);
+        lv_bar_set_range(s_bar_vol, 0, 100);
+        lv_obj_set_size(s_bar_vol, 300, 18);
+        lv_obj_align(s_bar_vol, LV_ALIGN_TOP_LEFT, 676, WR_CTRL_Y + 19);
+        lv_obj_set_style_bg_color(s_bar_vol, lv_color_hex(0x1b2838), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(s_bar_vol, lv_color_hex(UI_COLOR_ACCENT_GOLD), LV_PART_INDICATOR);
+        lv_obj_set_style_radius(s_bar_vol, 9, LV_PART_MAIN);
+        lv_obj_set_style_radius(s_bar_vol, 9, LV_PART_INDICATOR);
+        lv_obj_add_flag(s_bar_vol, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(s_bar_vol, 18);
+        lv_obj_add_event_cb(s_bar_vol, vol_bar_cb, LV_EVENT_PRESSING, NULL);
+        lv_obj_add_event_cb(s_bar_vol, vol_bar_cb, LV_EVENT_CLICKED, NULL);
+        lv_bar_set_value(s_bar_vol, webradio_get_volume(), LV_ANIM_OFF);
+
         s_lbl_vol = lv_label_create(s_panel);
-        lv_obj_set_width(s_lbl_vol, 110);
+        lv_obj_set_width(s_lbl_vol, 90);
         lv_obj_set_style_text_align(s_lbl_vol, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_align(s_lbl_vol, LV_ALIGN_TOP_LEFT, WR_COL_R_X + 120, 432);
-        lv_obj_set_style_text_font(s_lbl_vol, &lv_font_montserrat_48, 0);
+        lv_obj_align(s_lbl_vol, LV_ALIGN_TOP_LEFT, 1050, WR_CTRL_Y + 6);
+        lv_obj_set_style_text_font(s_lbl_vol, &lv_font_montserrat_32, 0);
         lv_obj_set_style_text_color(s_lbl_vol, lv_color_hex(UI_COLOR_TEXT), 0);
         lv_label_set_text(s_lbl_vol, "0");
     }
 
-    /* ⛔ NO HINT LINE ABOVE THE MEMORY ROW. It read "tap to play, hold to
-     * store" at 14 px - unreadable, and unnecessary because long press IS the
-     * standard way to save a memory on a radio. Removed on his second asking:
-     * the first attempt deleted the comment and left the label, so it carried
-     * on showing through between and above the buttons. */
+    /* ---- genre pills ---- */
+    {
+        lv_obj_t *row = lv_obj_create(s_panel);
+        lv_obj_set_size(row, WR_INNER_W, 56);
+        lv_obj_align(row, LV_ALIGN_TOP_LEFT, 0, WR_CHIP_Y);
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(row, 0, 0);
+        lv_obj_set_style_pad_all(row, 0, 0);
+        lv_obj_set_style_pad_column(row, 8, 0);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        for (int i = 0; i < WR_GENRE_N && i < 16; i++) {
+            lv_obj_t *c = lv_button_create(row);
+            lv_obj_set_height(c, 52);
+            lv_obj_set_width(c, LV_SIZE_CONTENT);
+            lv_obj_set_style_radius(c, 26, 0);
+            lv_obj_set_style_border_width(c, 0, 0);
+            lv_obj_set_style_pad_hor(c, 18, 0);
+            lv_obj_add_event_cb(c, chip_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+            lv_obj_t *l = lv_label_create(c);
+            lv_label_set_text(l, WR_CHIP_LABEL[i]);
+            lv_obj_set_style_text_font(l, &font_ui_latin_24, 0);
+            lv_obj_center(l);
+            s_chip[i] = c;
+        }
+        paint_chips();
+    }
 
+    /* ---- station list ---- */
+    s_list = lv_obj_create(s_panel);
+    lv_obj_set_size(s_list, WR_INNER_W, WR_LIST_H);
+    lv_obj_align(s_list, LV_ALIGN_TOP_LEFT, 0, WR_LIST_Y);
+    lv_obj_set_style_bg_opa(s_list, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(s_list, 0, 0);
+    lv_obj_set_style_radius(s_list, 6, 0);
+    lv_obj_set_style_pad_all(s_list, 0, 0);
+    lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_list, 6, 0);
+    ui_kbd_add_scrollable(s_list);
+
+    /* ---- favourites ---- */
     for (int i = 0; i < WR_MEM_N; i++) {
         lv_obj_t *b = lv_button_create(s_panel);
-        /* The ADIF-log button's look, from ft8_screen_view.c: the darker blue
-         * fill with the primary border at 2 px is this app's "a real control
-         * lives here" treatment, and six of them read as a row of presets
-         * rather than six empty boxes. He asked for the looks only. */
-        lv_obj_set_size(b, WR_MEM_W, 86);
-        lv_obj_align(b, LV_ALIGN_TOP_LEFT, i * (WR_MEM_W + WR_MEM_GAP), 526);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x163d5e), 0);
-        lv_obj_set_style_radius(b, 8, 0);
-        lv_obj_set_style_border_color(b, lv_color_hex(UI_COLOR_PRIMARY_BORDER), 0);
+        lv_obj_set_size(b, WR_MEM_W, WR_FAV_H);
+        lv_obj_align(b, LV_ALIGN_TOP_LEFT, i * (WR_MEM_W + WR_MEM_GAP), WR_FAV_Y);
+        lv_obj_set_style_radius(b, 18, 0);
         lv_obj_set_style_border_width(b, 2, 0);
         lv_obj_set_style_pad_all(b, 6, 0);
-        /* ⛔ SHORT_CLICKED, NOT CLICKED - a real defect, not a style note.
-         * LVGL sends CLICKED on release even when the press was long, so
-         * holding a button to STORE a memory also fired the play path: it
-         * stored the station and then immediately started it. The ADIF button
-         * splits them the same way and says so. */
         lv_obj_add_event_cb(b, mem_click_cb, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)i);
         lv_obj_add_event_cb(b, mem_long_cb,  LV_EVENT_LONG_PRESSED,  (void *)(intptr_t)i);
         s_mem_btn[i] = b;
 
-        /* ⛔ NO "M1" ROW. It was a slot number nobody needs next to the only
-         * thing that identifies the button - the station - and it stole half
-         * the height from the text that matters. The operator said so. */
-        /* ⛔ DOT-TRUNCATED AND WIDTH-BOUND. "(((EBM-Radio)))" and "DR P4
-         * København" both overflow 180 px at any readable size, and an
-         * unbounded label in LVGL does not clip - it draws straight over its
-         * neighbour. 20 px is the floor here: the rule on this display is
-         * widen the panel rather than shrink the font, and six buttons across
-         * 1140 px is already the widest this row can be. */
-        /* TWO lines, then dots. "DR P4 København" and "SmoothJazz.com" both
-         * need the second one, and a fixed two-line height is what gives it -
-         * same mechanism as the list rows above, used the other way round. */
+        s_mem_badge[i] = make_badge(b, 34, "?");
+        lv_obj_align(s_mem_badge[i], LV_ALIGN_LEFT_MID, 0, 0);
+
         lv_obj_t *l = lv_label_create(b);
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
-        lv_obj_set_size(l, WR_MEM_W - 20, 64);
-        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_center(l);
         lv_obj_set_style_text_font(l, &font_ui_latin_24, 0);
         s_mem_lbl[i] = l;
         mem_paint(i);
     }
 
-    /* Built last so it draws over the panel, and hidden until the search
-     * field is focused. */
     s_search_kb = lv_keyboard_create(s_modal);
     /* ⛔⛔ THE HOUSE KEYBOARD, NOT LVGL'S. ui_theme_style_keyboard() styles the
      * keyboard's BACKGROUND and nothing else, so on its own it leaves LVGL's
@@ -915,6 +1086,7 @@ void webradio_modal_hide(void)
      * on a hidden object once a second for the rest of the session - small,
      * but this board's 1 Hz timers are already a measured cost on core 0. */
     if (s_tick) { lv_timer_delete(s_tick); s_tick = NULL; }
+    if (s_eq_tick) { lv_timer_delete(s_eq_tick); s_eq_tick = NULL; }
     if (s_search_kb) lv_obj_add_flag(s_search_kb, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
     s_open = false;
@@ -929,11 +1101,15 @@ void webradio_modal_show(void)
     char t[16];
     snprintf(t, sizeof(t), "%d", v);
     lv_label_set_text(s_lbl_vol, t);
+    if (s_bar_vol) lv_bar_set_value(s_bar_vol, v, LV_ANIM_OFF);
+    paint_chips();
+    for (int i = 0; i < 6; i++) mem_paint(i);
 
     lv_obj_clear_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_modal);
     s_open = true;
     if (!s_tick) s_tick = lv_timer_create(tick_cb, 1000, NULL);
+    if (!s_eq_tick) s_eq_tick = lv_timer_create(eq_cb, 200, NULL);
     tick_cb(NULL);
 
     /* Fetch once per session rather than per open: the list is a directory of
