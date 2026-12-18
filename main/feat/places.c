@@ -71,30 +71,39 @@ static bool area_path(const char *grid, char *out, size_t sz)
 }
 
 // Card only, never SPIFFS: a write there risks qso.adi on a power cut.
-static void write_file(const char *path, const char *grid, const cats_t *c)
+static bool write_file(const char *path, const char *grid, const cats_t *c)
 {
     FILE *f = fopen(path, "w");
-    if (!f) return;
+    if (!f) return false;
     fprintf(f, "%s\n", grid);
     for (int k = 0; k < CAT_COUNT; k++)
         for (int i = 0; i < c->n[k]; i++) {
             const place_t *p = &c->p[k][i];
             fprintf(f, "%s\t%s\t%.2f\t%.0f\t%s\n", p->sig, p->ref, p->km, p->deg, p->name);
         }
-    fclose(f);
+    bool bad = ferror(f) != 0;
+    return fclose(f) == 0 && !bad;
 }
 
-static void cache_save(const char *grid, const cats_t *c, bool shown)
+// True only when every file asked for was written whole. 2026-12-18: with
+// internal RAM at 11-26 KB the card driver failed (sdmmc 0x101 = no memory) and
+// the old code, which checked nothing, reported "stored" for a file that was
+// not on the card. So each file is retried, and the caller learns the result.
+static bool cache_save(const char *grid, const cats_t *c, bool shown)
 {
-    if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) return;
     char ap[64];
-    if (area_path(grid, ap, sizeof ap)) {
+    if (!area_path(grid, ap, sizeof ap)) return false;
+    for (int tries = 0; tries < 5; tries++) {
+        if (tries) vTaskDelay(pdMS_TO_TICKS(400));
+        if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) continue;
         mkdir("/sdcard/qmx-panadapter", 0775);
         mkdir(AREA_DIR, 0775);
-        write_file(ap, grid, c);
+        bool ok = write_file(ap, grid, c);
+        if (ok && shown) ok = write_file(CACHE_PATH, grid, c);
+        sd_archive_unlock();
+        if (ok) return true;
     }
-    if (shown) write_file(CACHE_PATH, grid, c);
-    sd_archive_unlock();
+    return false;
 }
 
 // Fill c from one file; its grid goes to grid_out. False when it is not there.
@@ -311,8 +320,10 @@ static void places_fetch_task(void *arg)
                 }
             }
             xSemaphoreGive(s_lock);
-            if (!j->air) cache_save(j->grid, j->cats, !j->area);   // only this task changes the list
-            snprintf(msg, sizeof msg, j->air ? "%d on the air" : j->area ? "%d places stored" : "%d places found", j->n);
+            bool saved = true;
+            if (!j->air) saved = cache_save(j->grid, j->cats, !j->area);   // only this task changes the list
+            if (saved) snprintf(msg, sizeof msg, j->air ? "%d on the air" : j->area ? "%d places stored" : "%d places found", j->n);
+            else snprintf(msg, sizeof msg, "Not saved to the SD card (%d places found)", j->n);
         } else if (status && status != 200) {
             snprintf(msg, sizeof msg, "Not updated: HTTP %d", status);
         } else {
@@ -390,19 +401,24 @@ const char *places_preload(const char *grid)
 void places_areas(char *out, size_t sz)
 {
     out[0] = '\0';
-    if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) return;
-    DIR *d = opendir(AREA_DIR);
-    if (d) {
-        struct dirent *e;
-        size_t n = 0;
-        while ((e = readdir(d)) && n + 10 < sz) {
-            char *dot = strrchr(e->d_name, '.');
-            if (!dot || strcmp(dot, ".txt") || dot - e->d_name > 6) continue;
-            n += (size_t)snprintf(out + n, sz - n, "%s%.*s", n ? "," : "", (int)(dot - e->d_name), e->d_name);
+    // A card read can fail for lack of internal RAM (sdmmc 0x101); read again
+    // before the list is called empty.
+    for (int tries = 0; tries < 3 && !out[0]; tries++) {
+        if (tries) vTaskDelay(pdMS_TO_TICKS(100));
+        if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) continue;
+        DIR *d = opendir(AREA_DIR);
+        if (d) {
+            struct dirent *e;
+            size_t n = 0;
+            while ((e = readdir(d)) && n + 10 < sz) {
+                char *dot = strrchr(e->d_name, '.');
+                if (!dot || strcmp(dot, ".txt") || dot - e->d_name > 6) continue;
+                n += (size_t)snprintf(out + n, sz - n, "%s%.*s", n ? "," : "", (int)(dot - e->d_name), e->d_name);
+            }
+            closedir(d);
         }
-        closedir(d);
+        sd_archive_unlock();
     }
-    sd_archive_unlock();
 }
 
 // F12: remove the list stored for one grid from the SD card. Only that file;
