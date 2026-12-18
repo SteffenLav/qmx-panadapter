@@ -8147,7 +8147,10 @@ document.addEventListener("click", (e) => {
   if (mb) mb.addEventListener("click", (e) => {
     /* JS8 only. In FT8, FT4 and WSPR the heading is a heading and nothing
        else - there is no submode to pick. */
-    if (ft8Proto() !== "JS8") { modeBoardOpen(); return; }   /* every other page: the heading opens the mode board */
+    /* ⛔ ft8Proto() ALONE IS NOT "WE ARE ON JS8": lastFtProto keeps the last
+       FT8-page protocol for ever, so on WSPR, RTTY, PSK31... it still said JS8
+       and the submode list flashed up (operator, 2026-12-18). Ask the page too. */
+    if (lastScreen !== "ft8" || ft8Proto() !== "JS8") { modeBoardOpen(); return; }   /* every other page: the heading opens the mode board */
     /* JS8: the first click opens the submode list, a second click on the open
        heading goes on to the mode board (operator, 2026-12-18). */
     if (document.getElementById("submode-pop")) { js8SubmodeClose(); modeBoardOpen(); return; }
@@ -9339,6 +9342,10 @@ async function rttySend(body, poll = true) {
 function modeBoardOpen() { const b = document.getElementById("mode-board"); if (b) b.hidden = false; }
 function modeBoardClose() { const b = document.getElementById("mode-board"); if (b) b.hidden = true; }
 function modeBoardSync(s) {
+  /* The corner pill is the Panadapter's door only: CW and the RTTY family show
+     the spectrum too, but they have their MODE heading. */
+  const pill = document.getElementById("modes-btn");
+  if (pill) pill.style.display = (s.screen || "panadapter") === "panadapter" ? "" : "none";
   const b = document.getElementById("mode-board");
   if (!b || b.hidden) return;
   const page = s.rtty_var || s.screen || "panadapter";
