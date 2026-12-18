@@ -1,4 +1,4 @@
-// F12: store a places list for another grid on the card, in advance.
+// F12: store a places list for another grid on the SD card, in advance, or delete one.
 // Structure copied from js8_text_modal.c (modal, one textarea, on-screen keyboard).
 #include "places_area_modal.h"
 #include "feat/places.h"
@@ -40,6 +40,25 @@ static void store_cb(lv_event_t *e)
     modal_close();
 }
 
+/* Delete the grid typed in the box. The name must be typed, not picked, so a
+ * stray tap cannot remove a list; the stored names are shown above the box. */
+static void delete_cb(lv_event_t *e)
+{
+    (void)e;
+    const char *txt = s_ta ? lv_textarea_get_text(s_ta) : NULL;
+    if (!txt || !txt[0]) { ui_toast("Type the grid to delete"); return; }
+    char g[8];
+    snprintf(g, sizeof g, "%s", txt);
+    const char *why = places_remove(g);
+    if (why) { ui_toast(why); return; }
+    char st[96], line[160];
+    places_areas(st, sizeof st);
+    snprintf(line, sizeof line, st[0] ? "On the SD card: %s" : "Nothing stored on the SD card.", st);
+    lv_label_set_text(s_stored_lbl, line);
+    lv_textarea_set_text(s_ta, "");
+    ui_toast("Deleted from the SD card");
+}
+
 static void cancel_cb(lv_event_t *e) { (void)e; modal_close(); }
 
 static void keyboard_event_cb(lv_event_t *e)
@@ -75,7 +94,7 @@ static void modal_build(void)
     lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *title = lv_label_create(s_panel);
-    lv_label_set_text(title, "Store places for a grid");
+    lv_label_set_text(title, "Places stored for a grid");
     lv_obj_set_style_text_font(title, &lv_font_montserrat_28, 0);
     lv_obj_set_style_text_color(title, lv_color_hex(UI_COLOR_TEXT), 0);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -100,12 +119,13 @@ static void modal_build(void)
     lv_obj_set_style_text_font(s_stored_lbl, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(s_stored_lbl, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
 
-    struct { const char *lbl; uint32_t col; lv_event_cb_t cb; int dx; } btns[2] = {
+    struct { const char *lbl; uint32_t col; lv_event_cb_t cb; int dx; } btns[3] = {
         { "Store",  UI_COLOR_SUCCESS, store_cb,  0    },
-        { "Cancel", UI_COLOR_DANGER,  cancel_cb, -196 },
+        { "Cancel", UI_COLOR_SURFACE_RAISED, cancel_cb, -196 },
+        { "Delete", UI_COLOR_DANGER, delete_cb, -392 },
     };
     lv_obj_t *b_store = NULL, *b_cancel = NULL;
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 3; i++) {
         lv_obj_t *b = lv_button_create(s_panel);
         lv_obj_set_size(b, 180, 64);
         lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, btns[i].dx, 0);
@@ -119,7 +139,7 @@ static void modal_build(void)
         lv_obj_set_style_text_font(l, &lv_font_montserrat_24, 0);
         lv_obj_set_style_text_color(l, lv_color_hex(UI_COLOR_TEXT), 0);
         lv_obj_center(l);
-        if (i == 0) b_store = b; else b_cancel = b;
+        if (i == 0) b_store = b; else if (i == 1) b_cancel = b;
     }
     ui_kbd_set_buttons(b_store, b_cancel);
 
@@ -140,7 +160,7 @@ void places_area_modal_show(void)
     if (s_open) return;
     char st[96], line[160];
     places_areas(st, sizeof st);
-    snprintf(line, sizeof line, st[0] ? "On the card: %s" : "Nothing stored yet. Needs internet and a card.", st);
+    snprintf(line, sizeof line, st[0] ? "On the SD card: %s" : "Nothing stored yet. Needs internet and an SD card.", st);
     lv_label_set_text(s_stored_lbl, line);
     lv_textarea_set_text(s_ta, "");
     lv_obj_clear_flag(s_modal, LV_OBJ_FLAG_HIDDEN);

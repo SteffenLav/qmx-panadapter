@@ -7,6 +7,8 @@
 #include <ctype.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <unistd.h>
+#include <errno.h>
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
@@ -371,7 +373,7 @@ const char *places_preload(const char *grid)
     if (s_busy) return "Already updating";
     char path[64];
     if (!grid || !area_path(grid, path, sizeof path)) return "Grid must be 4 or 6 characters";
-    if (!sd_archive_is_mounted()) return "No card";
+    if (!sd_archive_is_mounted()) return "No SD card";
     job_t *j = heap_caps_calloc(1, sizeof *j, MALLOC_CAP_SPIRAM);
     if (!j) return "Out of memory";
     snprintf(j->grid, sizeof j->grid, "%.6s", grid);
@@ -401,4 +403,21 @@ void places_areas(char *out, size_t sz)
         closedir(d);
     }
     sd_archive_unlock();
+}
+
+// F12: remove the list stored for one grid from the SD card. Only that file;
+// the list on show stays until the grid changes. Same name rule as the fetch,
+// so "jo65" and "JO65" are the same file.
+const char *places_remove(const char *grid)
+{
+    if (!init_once()) return "Out of memory";
+    if (s_busy) return "Already updating";
+    char path[64];
+    if (!grid || !area_path(grid, path, sizeof path)) return "Grid must be 4 or 6 characters";
+    if (!sd_archive_is_mounted() || !sd_archive_lock(2000)) return "No SD card";
+    int rc = unlink(path);
+    int err = errno;
+    sd_archive_unlock();
+    if (rc != 0) return err == ENOENT ? "Not stored on the SD card" : "Could not delete the file";
+    return NULL;
 }

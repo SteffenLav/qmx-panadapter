@@ -1884,6 +1884,7 @@
         <a href="#" id="rxrec-link" title="Record the demodulated receiver audio to a WAV file on the microSD card (12 kHz mono). Press again to stop.">Record RX audio: <span id="rxrec-state">?</span></a>
         <a href="#" id="voice-link" title="Four SSB voice messages: record or upload, listen, send it on the air. Needs the microSD card.">Voice messages (SSB)</a>
         <a href="#" id="places-area-link" title="Fetch the parks, summits and other places around a grid square and keep them on the microSD card, so the Places list works for that area without internet.">Store places for a grid</a>
+        <a href="#" id="places-del-link" title="Delete the places list stored on the microSD card for one grid square.">Delete stored places</a>
         <a href="#" id="reboot-link" title="Restart the Tab5 now. Receiving stops for about ten seconds. Until now this was only reachable after a firmware update.">Reboot the Tab5</a>
         <a href="#" id="poweroff-link" class="danger" title="Shut the Tab5 down. The radio is put back into receive FIRST, so a transmission in progress cannot be left keyed. It does NOT come back on its own - someone has to press the button, or cut and restore its power.">Power off the Tab5</a>
         <a href="#" id="reset-settings-link" class="danger" title="Reset all app settings + memory channels to defaults (keeps the QSO log and WiFi). Clears a stuck stored value without an esptool full-erase. Reboots.">Reset settings</a>
@@ -4109,7 +4110,17 @@ function adifImportMessage(j) {
       if (!g) return;
       try {
         const j = await post({ action: "places_preload", grid: g.trim() });
-        alert(j.error ? j.error : "Storing " + g.trim().toUpperCase() + ". Takes about 30 s. On the card: " + (j.stored || "-"));
+        alert(j.error ? j.error : "Storing " + g.trim().toUpperCase() + ". Takes about 30 s. On the SD card: " + (j.stored || "-"));
+      } catch (err) { alert("No answer from the Tab5."); }
+    });
+    const pd = document.getElementById("places-del-link");
+    if (pd) pd.addEventListener("click", async function (e) {
+      e.preventDefault();
+      const g = prompt("Grid square to delete from the SD card (4 or 6 characters, e.g. JO65):", "");
+      if (!g) return;
+      try {
+        const j = await post({ action: "places_remove", grid: g.trim() });
+        alert(j.error ? j.error : "Deleted " + g.trim().toUpperCase() + ". On the SD card: " + (j.stored || "none"));
       } catch (err) { alert("No answer from the Tab5."); }
     });
   }
