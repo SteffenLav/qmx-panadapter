@@ -117,13 +117,25 @@ static void row_cb(lv_event_t *e)
     }
 }
 
+/* Runs while the list is on screen. It redraws once when a fetch ends, whoever
+ * started it. Before 2026-12-18 it was created by fetch_now() and deleted itself
+ * after the first redraw; a list opened from the Activation window and fetched
+ * on open stayed blank until it was closed and opened again (operator, bench1,
+ * 2026-12-18). The cause was not found, so the redraw no longer depends on how
+ * the fetch was started. */
+static bool s_was_busy;
 static void timer_cb(lv_timer_t *t)
 {
     (void)t;
-    if (places_busy()) return;
-    lv_timer_del(s_timer);
-    s_timer = NULL;
-    fill();
+    bool busy = places_busy();
+    bool ended = s_was_busy && !busy;
+    s_was_busy = busy;
+    if (ended) fill();
+}
+
+static void timer_ensure(void)
+{
+    if (!s_timer) { s_was_busy = places_busy(); s_timer = lv_timer_create(timer_cb, 500, NULL); }
 }
 
 static void fetch_now(void)
@@ -131,7 +143,7 @@ static void fetch_now(void)
     const char *why = s_places ? places_update() : air_update();
     if (why) { ui_toast(why); return; }
     ui_toast("Fetching...");
-    if (!s_timer) s_timer = lv_timer_create(timer_cb, 500, NULL);
+    timer_ensure();
 }
 
 static lv_obj_t *s_btn_area;
@@ -469,6 +481,7 @@ static void show(bool places, int filter)
     s_filter = filter >= 0 && filter <= CAT_COUNT ? filter : 0;
     lv_obj_clear_flag(s_root, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_root);
+    timer_ensure();
     if (!places && time(NULL) - (time_t)air_fetched_unix() > 60) fetch_now();
     /* Places: nothing stored for the operator's grid (no file on the SD card, or a
      * new grid) - fetch it now, as On air does. Before 2026-12-18 only the Update
