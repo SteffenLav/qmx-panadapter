@@ -983,7 +983,7 @@ static void file_spot(const wspr_decode_result_t *r, int64_t cycle_utc,
      * whatever the hopper has tuned since. pskreporter_spot() applies the
      * on/off setting, the test-mode block and the callsign check. */
     if (sp.dial_hz != 0 && snr_db != WSPR_SNR_UNKNOWN &&
-        strcasecmp(sp.call, qs.my_callsign) != 0) {
+        strcasecmp(sp.call, qs->my_callsign) != 0) {
         const uint32_t tx_hz = sp.dial_hz +
             (uint32_t)lround((double)sp.freq_hz + 1.5 * 12000.0 / 8192.0);
         pskreporter_spot(sp.call, sp.grid, tx_hz, snr_db, "WSPR", cycle_utc);
