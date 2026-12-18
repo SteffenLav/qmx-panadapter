@@ -1097,10 +1097,15 @@ void webradio_modal_hide(void)
     if (s_search_kb) lv_obj_add_flag(s_search_kb, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_modal, LV_OBJ_FLAG_HIDDEN);
     s_open = false;
+    /* The radio plays only inside this window (operator, 2026-12-18: it kept
+     * playing in every other screen and starved list scrolling). */
+    webradio_set_boost(false);
+    webradio_stop_async();
 }
 
 void webradio_modal_show(void)
 {
+    webradio_set_boost(true);
     modal_build();
     if (s_open) return;
 

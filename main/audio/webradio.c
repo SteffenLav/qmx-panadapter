@@ -104,6 +104,26 @@ static volatile bool             s_stop_req = false;
 static TaskHandle_t              s_task   = NULL;   /* decoder */
 static TaskHandle_t              s_net    = NULL;   /* reader  */
 static volatile bool             s_net_done = true;
+/* The Web radio window is open: reader and decoder run above fft_task (4) and
+ * rx_audio on core 1. Measured 2026-12-18: the 320 kbps reader waited ~1 s of
+ * every second inside read() with core 1 idle at 10-19 %. */
+static volatile bool             s_boost  = false;
+#define WR_PRIO_NET_BOOST  5
+#define WR_PRIO_DEC_BOOST  6
+
+static void apply_boost(void)
+{
+    if (s_net && !s_net_done)
+        vTaskPrioritySet(s_net, s_boost ? WR_PRIO_NET_BOOST : tskIDLE_PRIORITY + 2);
+    if (s_task)
+        vTaskPrioritySet(s_task, s_boost ? WR_PRIO_DEC_BOOST : tskIDLE_PRIORITY + 3);
+}
+
+void webradio_set_boost(bool on)
+{
+    s_boost = on;
+    apply_boost();
+}
 
 static char s_url[192]   = "";
 static char s_name[64]   = "";   /* UTF-8: RB_NAME_LEN, and for the same reason */
@@ -984,7 +1004,17 @@ bool webradio_play(const char *url, const char *name)
         set_err("Could not start the player task");
         return false;
     }
+    if (s_boost) apply_boost();
     return true;
+}
+
+/* Ask the player to stop and return at once. The tasks close down on their own;
+ * the next webradio_play() or webradio_stop() waits for them. */
+void webradio_stop_async(void)
+{
+    if (!s_task && s_net_done) return;
+    s_stop_req = true;
+    s_paused = false;
 }
 
 void webradio_stop(void)

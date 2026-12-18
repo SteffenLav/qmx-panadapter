@@ -49,6 +49,13 @@ bool webradio_play(const char *url, const char *name);
 // Stop, release the speaker, and return receive audio to the operator.
 void webradio_stop(void);
 
+// Request a stop and return at once (the UI thread must not wait up to 12 s).
+void webradio_stop_async(void);
+
+// While the Web radio window is open the player tasks run above the FFT and
+// RX audio tasks. Takes effect at once and on every later play.
+void webradio_set_boost(bool on);
+
 // Pause is a real stop of the stream, not a held connection: an internet
 // stream has no pause, and holding a socket open for minutes to pretend
 // otherwise wastes a connection the server did not agree to lend us. Resume
