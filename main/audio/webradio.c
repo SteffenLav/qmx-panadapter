@@ -495,11 +495,32 @@ static void webradio_net_task(void *arg)
     {
         uint8_t *buf = heap_caps_malloc(NET_CHUNK, MALLOC_CAP_SPIRAM);
         if (!buf) { set_err("No PSRAM for the reader"); goto done; }
+        /* ⭐ THE NETWORK SIDE OF THE STREAM, ONCE A SECOND. The decoder line
+         * shows a starved ring but cannot say whether the socket delivered
+         * less than the stream's rate or the reader was late. 2026-12-18: a
+         * 320 kbps station (40 KB/s) decoded only 80 % of its frames while the
+         * server, read from the PC, delivered 40.0 KB/s steady. `net` is what
+         * THIS socket delivered; `rd` is time spent waiting inside
+         * esp_http_client_read(). B/s under the stream's rate with rd near
+         * 1000 ms = the connection is the limit, not the CPU. */
+        uint32_t nb = 0, nrd = 0; int64_t t_rd = 0, rd_max = 0;
+        int64_t t_win = esp_timer_get_time();
         while (!s_stop_req) {
+            int64_t t0 = esp_timer_get_time();
             int n = esp_http_client_read(cl, (char *)buf, NET_CHUNK);
+            int64_t dt = esp_timer_get_time() - t0;
+            t_rd += dt; if (dt > rd_max) rd_max = dt;
             if (n < 0) { set_err("The stream dropped"); break; }
             if (n == 0) { if (!s_stop_req) set_err("The stream ended"); break; }
+            nb += (uint32_t)n; nrd++;
             feed_ring(buf, n);
+            int64_t now = esp_timer_get_time();
+            if (now - t_win >= 1000000) {
+                ESP_LOGI(TAG, "net: %u B/s in %u reads | wait in read %d ms, longest %d ms",
+                         (unsigned)((uint64_t)nb * 1000000 / (uint64_t)(now - t_win)),
+                         (unsigned)nrd, (int)(t_rd / 1000), (int)(rd_max / 1000));
+                nb = nrd = 0; t_rd = rd_max = 0; t_win = now;
+            }
         }
         heap_caps_free(buf);
     }
