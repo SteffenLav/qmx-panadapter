@@ -83,6 +83,8 @@ drawn on top of everything.
 - **Pinch** with two fingers to zoom, up to 50×. Zoom is anchored on your own
   station, so your QTH stays put while the world grows around it.
 
+**The grey line.** The night side of the world is drawn at half brightness. The edge is the day/night boundary for the time now, worked out from the date and time. It is always on and has no setting. It needs the clock to be set: before the Tab5 knows the time, the map shows no shading.
+
 **LIST** is the same data as a table — **RECEIVER, GRID, COUNTRY, MODE, BAND,
 FREQUENCY, SNR, KM** and **AGE** — when you want the numbers rather than the
 picture. Every column is sortable; tap a header to sort by it.
