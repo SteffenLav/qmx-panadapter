@@ -79,7 +79,7 @@ All releases are available on [GitHub Releases](https://github.com/SteffenLav/qm
 - **The spot lane shows only spots on the displayed band.**
 - **The FT8 list keeps the last good table** when the browser read times out. Before, the list went blank for one refresh.
 - **A large tune re-frames a still display**: when the new frequency lies outside the frozen view, the view moves to it.
-- **A mouse that reports a keyboard** no longer hides the on-screen keyboard *(Pete WK8S)*.
+- **A mouse that reports a keyboard** no longer hides the on-screen keyboard *(Peter WK8S)*.
 - **No text selection on touch screens** in the browser.
 - **The Flat Spectrum keyboard shortcut is saved**, as the drawer and the browser do. The F key does nothing while you type.
 - **The diagnostic log is saved to the SD card** at boot.
