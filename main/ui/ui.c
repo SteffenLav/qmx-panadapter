@@ -4588,6 +4588,7 @@ void ui_raise_edge_strips(void)
     if (s_right_edge_strip)  lv_obj_move_foreground(s_right_edge_strip);
 }
 static void left_drawer_open(void);   /* the page picker - see its block below */
+static void left_drawer_close(void);  /* closes the mode board; web choices call it */
 static void drawer_slider_db_min_cb(lv_event_t *e);
 static void drawer_slider_db_max_cb(lv_event_t *e);
 static void drawer_slider_alpha_cb(lv_event_t *e);
@@ -6085,11 +6086,17 @@ static void qmx_wait_poll_cb(lv_timer_t *t)
     if (s_web_variant_req >= 0) {
         const int v = s_web_variant_req;
         s_web_variant_req = -1;
+        /* The mode board is a full-screen overlay raised above every page.
+         * A choice made in the browser used to switch the page UNDER it, so
+         * the Tab5 kept showing the board (reported 2026-12-20, v2.4.0).
+         * Any web choice answers the board: close it, same as a tile tap. */
+        left_drawer_close();
         web_variant_go(v);
     }
     if (s_web_base_mode_req >= 0) {
         ui_mode_t want = (ui_mode_t)s_web_base_mode_req;
         s_web_base_mode_req = -1;
+        left_drawer_close();   /* also when the page is already the wanted one */
         if (want != ui_mode_get()) {
             /* Named, not guessed: this printed "Panadapter" for a WSPR
              * request, so the log denied a switch that had just happened. */
