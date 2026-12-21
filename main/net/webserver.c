@@ -9836,6 +9836,19 @@ static esp_err_t wspr_handler(httpd_req_t *req)
           cJSON_AddNumberToObject(root, "advised_dbm", wspr_tx_advised_dbm());
       } }
     cJSON_AddNumberToObject(root, "pa_voltage_x10", cat_get_pa_voltage_x10());
+    /* The wattage this voltage gives on THIS band, from the same calibration the
+     * Tab5 line uses ("PA 2.3 V = 200 mW"). Absent when the voltage or the band
+     * is not in the sweep: the browser then prints the voltage alone, never a
+     * guessed wattage. pa_dbm lets it use the Tab5 colours. */
+    { int pv = cat_get_pa_voltage_x10();
+      if (pv >= 0) {
+          const char *pb = adif_log_band_for_freq(cat_get_frequency());
+          uint16_t pw100;
+          if (pb && pb[0] && power_cal_watts_for_voltage(pb, (uint16_t)pv, &pw100)) {
+              cJSON_AddNumberToObject(root, "pa_w_x100", pw100);
+              cJSON_AddNumberToObject(root, "pa_dbm", power_cal_dbm_for_watts(pw100));
+          }
+      } }
     /* The web WSPR poll used to fetch the WHOLE /api/settings every 5 s just to
      * read this one flag - and every settings GET queued an RG; to the radio
      * (log audit 2026-09-13). Carried here instead. */

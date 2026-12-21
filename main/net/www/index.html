@@ -7598,7 +7598,13 @@ async function pollWspr() {
        its Protection menu. */
     const pa = document.getElementById("wspr-pa");
     pa.textContent = (typeof j.pa_voltage_x10 === "number" && j.pa_voltage_x10 >= 0)
-      ? "PA " + (j.pa_voltage_x10 / 10).toFixed(1) + " V" : "";
+      ? "PA " + (j.pa_voltage_x10 / 10).toFixed(1) + " V" +
+        (typeof j.pa_w_x100 === "number"
+          ? " = " + (j.pa_w_x100 < 100 ? (j.pa_w_x100 * 10) + " mW" : (j.pa_w_x100 / 100).toFixed(1) + " W")
+          : "") : "";
+    /* Same colours as the Tab5 line: green fine, amber from 33 dBm, red from 37. */
+    pa.style.color = (typeof j.pa_dbm === "number" && j.pa_dbm >= 0)
+      ? (j.pa_dbm >= 37 ? "#FF4010" : j.pa_dbm >= 33 ? "#FFA040" : "#40D060") : "";
     const lt = document.getElementById("wspr-lasttx");
     lt.textContent = (j.last_tx_watts > 0)
       ? "last TX " + j.last_tx_watts.toFixed(1) + " W  SWR " + (j.last_tx_swr || 0).toFixed(2)
