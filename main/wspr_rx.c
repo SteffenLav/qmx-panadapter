@@ -2451,9 +2451,10 @@ static void wf_preview_until_boundary(float *cap)
         }
         wspr_pa_guard_engage_if_pending();
         wspr_pa_guard_restore_if_pending();
-        const int64_t left = WSPR_CYCLE_MS - (now_ms() % WSPR_CYCLE_MS);
-        s_wait_secs = (int)((left + 999) / 1000);
-        set_status("waiting %llds", (long long)(left / 1000));
+        /* s_wait_secs is NOT set: it dims the carpet and prints "waiting for
+         * the next cycle", which is wrong while rows are arriving (operator,
+         * 2026-12-21). */
+        set_status("capturing");
         vTaskDelay(pdMS_TO_TICKS(250));
     }
     dsp_ft8_capture_finish(2000);
