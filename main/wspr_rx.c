@@ -2440,6 +2440,11 @@ static void wf_preview_until_boundary(float *cap)
     const int64_t cycle_utc = cyc0 * (WSPR_CYCLE_MS / 1000);
     if (!wf_begin()) return;
     if (dsp_ft8_capture_begin(cap, CAP_SAMPLES, 0) != ESP_OK) return;
+    /* The outer loop set s_wait_secs just before calling us, and the Tab5 dims the
+     * carpet and prints "waiting for the next cycle" for any value >= 0. Clear it:
+     * rows are arriving. (First attempt only skipped the update inside the loop and
+     * missed this earlier set - found on glass, 2026-12-21.) */
+    s_wait_secs = -1;
     ESP_LOGI(TAG, "carpet preview: painting live until the next boundary");
     while (s_run && now_ms() / WSPR_CYCLE_MS == cyc0) {
         if (wspr_tx_get_status(NULL, 0, NULL) != WSPR_TX_IDLE) break;
