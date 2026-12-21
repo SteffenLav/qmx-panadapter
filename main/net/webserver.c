@@ -7757,6 +7757,47 @@ static esp_err_t wspr_wf_get_handler(httpd_req_t *req)
     return err;
 }
 
+/* GET /api/wspr_marks - the letters on the WSPR carpet (A, B, C... and '?'),
+ * for the browser's overlay. Raw data only: the browser finds the boundary
+ * lines in the image itself and applies the Tab5's rule (the k-th line from the
+ * top closes boundary_cycle - k * 120). `wf_seq` is the carpet sequence these
+ * belong to; the browser draws only when it equals the image it holds, so a
+ * letter cannot sit under a line of a different cycle. */
+static esp_err_t wspr_marks_get_handler(httpd_req_t *req)
+{
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return httpd_resp_send_500(req);
+    cJSON_AddNumberToObject(root, "wf_seq", (double)wspr_rx_waterfall_seq());
+    const int64_t newest = wspr_rx_boundary_cycle();
+    cJSON_AddNumberToObject(root, "boundary_cycle", (double)newest);
+    cJSON *cycles = cJSON_AddArrayToObject(root, "cycles");
+    for (int k = 0; newest > 0 && k < 6; k++) {
+        wspr_mark_t m[WSPR_MARKS_MAX];
+        const int64_t cyc = newest - (int64_t)k * 120;
+        const int n = wspr_rx_get_marks_for_cycle(cyc, m, WSPR_MARKS_MAX);
+        if (n <= 0) continue;
+        cJSON *c = cJSON_CreateObject();
+        cJSON_AddNumberToObject(c, "cycle", (double)cyc);
+        cJSON *arr = cJSON_AddArrayToObject(c, "marks");
+        for (int i = 0; i < n; i++) {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "hz", m[i].freq_hz);
+            char ch[2] = { m[i].ch, 0 };
+            cJSON_AddStringToObject(o, "ch", ch);
+            cJSON_AddItemToArray(arr, o);
+        }
+        cJSON_AddItemToArray(cycles, c);
+    }
+    char *out = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!out) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_send(req, out, HTTPD_RESP_USE_STRLEN);
+    cJSON_free(out);
+    return err;
+}
+
 static esp_err_t tone_get_handler(httpd_req_t *req)
 {
     int n_slots = 0, n_stations = 0;
@@ -10579,6 +10620,10 @@ static const httpd_uri_t uri_wspr_wf_get = {
     .uri = "/api/wspr_wf", .method = HTTP_GET, .handler = wspr_wf_get_handler,
 };
 
+static const httpd_uri_t uri_wspr_marks_get = {
+    .uri = "/api/wspr_marks", .method = HTTP_GET, .handler = wspr_marks_get_handler,
+};
+
 static const httpd_uri_t uri_tone_get = {
     .uri = "/api/tone", .method = HTTP_GET, .handler = tone_get_handler,
 };
@@ -11308,6 +11353,7 @@ esp_err_t webserver_start(void)
     reg(&uri_drawer_map_post);
     reg(&uri_wf_get);
     reg(&uri_wspr_wf_get);
+    reg(&uri_wspr_marks_get);
     reg(&uri_tone_get);
     reg(&uri_tone_post);
     reg(&uri_memory_get);

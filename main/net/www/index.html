@@ -1835,8 +1835,8 @@
            paints, from GET /api/wspr_wf, newest row at the top. The spectrum
            stream is paused on this page, so this has its own feed. -->
       <div id="wspr-wf-wrap" style="margin:4px 0 8px;">
-        <canvas id="wspr-wf" width="198" height="264"
-                style="display:block; width:100%; height:220px; background:#000; border:1px solid #2a3038; border-radius:3px"></canvas>
+        <div id="wspr-wf-box" style="position:relative"><canvas id="wspr-wf" width="198" height="264"
+                style="display:block; width:100%; height:220px; background:#000; border:1px solid #2a3038; border-radius:3px"></canvas><div id="wspr-wf-ov" style="position:absolute; inset:0; pointer-events:none; overflow:hidden"></div></div>
         <div id="wspr-wf-axis" style="position:relative; height:16px; font-size:11px; color:var(--dim);"></div>
       </div>
       <div id="wspr-scroll">
@@ -6445,7 +6445,59 @@ setInterval(wf8Poll, 500);
    8-byte header. 255 is the cycle-boundary line. Colours are the Tab5's own
    ramp (wf_rgb565 in wspr_screen_view.c) so the two pictures read alike. */
 const WSPR_WF_LO = 1360, WSPR_WF_HI = 1650;
-let wsprWfSeq = -1, wsprWfBusy = false;
+let wsprWfSeq = -1, wsprWfBusy = false, wsprWfRows = null, wsprWfCols = 198;
+/* Letters over the carpet, same rule as the Tab5 (wspr_screen_view.c): the k-th
+   boundary line from the top closes boundary_cycle - k*120; the letters of a
+   cycle sit BELOW its line, decodes first, a '?' within one transmission width
+   of a mark already placed is the same signal and is dropped, a clash steps
+   down a row. Drawn only when the marks belong to the image we hold. */
+async function wsprMarksDraw() {
+  const ov = document.getElementById("wspr-wf-ov"), cv = document.getElementById("wspr-wf");
+  if (!ov || !cv || !wsprWfRows) return;
+  let j;
+  try { j = await (await fetch("/api/wspr_marks", { cache: "no-store" })).json(); } catch (e) { return; }
+  if (j.wf_seq !== wsprWfSeq) return;          /* image and marks disagree: next poll */
+  const rows = wsprWfRows, cols = wsprWfCols, H = cv.clientHeight, W = cv.clientWidth;
+  const rowH = 16, HALF = 2.2;
+  const lines = [];
+  let prev = false;
+  for (let r = 0; r < rows; r++) {
+    const m = wsprWfRows[r * cols] === 255;
+    if (m && !prev) lines.push(r);
+    prev = m;
+  }
+  const html = [];
+  lines.forEach((r, k) => {
+    const y = r * H / rows;
+    if (y + 3 + rowH > H) return;
+    const cyc = j.boundary_cycle - k * 120;
+    if (j.boundary_cycle > 0) {
+      const d = new Date(cyc * 1000), mm = d.getUTCMinutes();
+      html.push('<span style="position:absolute;left:2px;top:' + (y + 3) + 'px;font:12px monospace;color:#c8c8c8;background:#000;padding:0 2px">' +
+        String(mm).padStart(2, "0") + "-" + String((mm + 2) % 60).padStart(2, "0") + "</span>");
+    }
+    const c = (j.cycles || []).find(x => x.cycle === cyc);
+    if (!c) return;
+    const placed = [];
+    for (let pass = 0; pass < 2; pass++) {
+      for (const m of c.marks) {
+        const dec = m.ch !== "?";
+        if (dec !== (pass === 0)) continue;
+        if (!dec && placed.some(p => Math.abs(p.hz - m.hz) < 2 * HALF)) continue;
+        const cx = (m.hz + HALF - WSPR_WF_LO) * W / (WSPR_WF_HI - WSPR_WF_LO);
+        const x = Math.max(0, Math.min(W - 14, cx - 7));
+        let row = 0;
+        while (y + 3 + (row + 1) * rowH <= H &&
+               placed.some(p => p.row === row && x < p.x + 14 && p.x < x + 14)) row++;
+        if (y + 3 + (row + 1) * rowH > H) continue;
+        placed.push({ hz: m.hz, x, row });
+        html.push('<span style="position:absolute;left:' + x + 'px;top:' + (y + 3 + row * rowH) +
+          'px;width:14px;text-align:center;font:bold 13px monospace;color:#000;background:#fff">' + m.ch + "</span>");
+      }
+    }
+  });
+  ov.innerHTML = html.join("");
+}
 function wsprWfRgb(v) {
   if (v === 255) return [100, 100, 100];
   if (v < 64)  return [0, 0, v * 3];
@@ -6485,6 +6537,7 @@ async function wsprWfPoll() {
         img.data[i * 4 + 2] = c[2]; img.data[i * 4 + 3] = 255;
       }
       ctx.putImageData(img, 0, 0);
+      wsprWfRows = u.slice(0, rows * cols); wsprWfCols = cols;
       wsprWfSeq = seq;
     } else if (!rows) {
       wsprWfSeq = seq;       /* nothing new, or the carpet is still empty */
@@ -6493,6 +6546,7 @@ async function wsprWfPoll() {
     /* Transient - keep the last picture. */
   } finally {
     wsprWfBusy = false;
+    wsprMarksDraw();
   }
 }
 setInterval(wsprWfPoll, 1500);
