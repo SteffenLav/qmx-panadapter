@@ -7720,6 +7720,43 @@ static esp_err_t wf_get_handler(httpd_req_t *req)
     return err;
 }
 
+/* GET /api/wspr_wf?seq=N - the WSPR page's waterfall for the browser.
+ * The spectrum WebSocket is paused on the WSPR page, as on FT8, so the browser
+ * needs its own feed. The Tab5's carpet is kept in wspr_rx.c; this serves the
+ * same bytes the Tab5 paints, so the two pictures cannot disagree.
+ *
+ * Little-endian: u32 seq, u16 rows, u16 cols, then rows x cols levels, NEWEST
+ * ROW FIRST (the Tab5's own order). 255 is WSPR_WF_MARK, a cycle-boundary line.
+ * When `seq` equals the current sequence the reply is the 8-byte header with
+ * rows = 0, so a poll with nothing new costs almost nothing. A full picture is
+ * 264 x 198 = 52 kB, built in PSRAM, never on the httpd stack. */
+static esp_err_t wspr_wf_get_handler(httpd_req_t *req)
+{
+    char query[32], val[16];
+    uint32_t have = 0xFFFFFFFFu;
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "seq", val, sizeof(val)) == ESP_OK)
+        have = strtoul(val, NULL, 10);
+
+    const uint32_t seq = wspr_rx_waterfall_seq();
+    const uint16_t cols = WSPR_WF_COLS;
+    const size_t img = (size_t)WSPR_WF_HIST_ROWS * WSPR_WF_COLS;
+    uint8_t *buf = heap_caps_malloc(8 + img, MALLOC_CAP_SPIRAM);
+    if (!buf) return httpd_resp_send_500(req);
+
+    uint16_t rows = 0;
+    if (seq != have && wspr_rx_get_waterfall(buf + 8)) rows = WSPR_WF_HIST_ROWS;
+    const uint32_t out_seq = seq;
+    memcpy(buf, &out_seq, 4);
+    memcpy(buf + 4, &rows, 2);
+    memcpy(buf + 6, &cols, 2);
+    httpd_resp_set_type(req, "application/octet-stream");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_send(req, (const char *)buf, 8 + (size_t)rows * cols);
+    free(buf);
+    return err;
+}
+
 static esp_err_t tone_get_handler(httpd_req_t *req)
 {
     int n_slots = 0, n_stations = 0;
@@ -10538,6 +10575,10 @@ static const httpd_uri_t uri_wf_get = {
     .uri = "/api/wf", .method = HTTP_GET, .handler = wf_get_handler,
 };
 
+static const httpd_uri_t uri_wspr_wf_get = {
+    .uri = "/api/wspr_wf", .method = HTTP_GET, .handler = wspr_wf_get_handler,
+};
+
 static const httpd_uri_t uri_tone_get = {
     .uri = "/api/tone", .method = HTTP_GET, .handler = tone_get_handler,
 };
@@ -11266,6 +11307,7 @@ esp_err_t webserver_start(void)
     reg(&uri_drawer_map_get);
     reg(&uri_drawer_map_post);
     reg(&uri_wf_get);
+    reg(&uri_wspr_wf_get);
     reg(&uri_tone_get);
     reg(&uri_tone_post);
     reg(&uri_memory_get);

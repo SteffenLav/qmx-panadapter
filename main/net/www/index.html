@@ -1831,6 +1831,14 @@
                   style="margin-top:6px; background:#1e242b; color:#ddd; border:1px solid #3a4149; border-radius:4px; padding:3px 10px; cursor:pointer; font-size:13px">Clear decodes</button>
         </div>
       </div>
+      <!-- The Tab5's carpet (T-WSPR-WF, Mark N8MH): the same bytes the Tab5
+           paints, from GET /api/wspr_wf, newest row at the top. The spectrum
+           stream is paused on this page, so this has its own feed. -->
+      <div id="wspr-wf-wrap" style="margin:4px 0 8px;">
+        <canvas id="wspr-wf" width="198" height="264"
+                style="display:block; width:100%; height:220px; background:#000; border:1px solid #2a3038; border-radius:3px"></canvas>
+        <div id="wspr-wf-axis" style="position:relative; height:16px; font-size:11px; color:var(--dim);"></div>
+      </div>
       <div id="wspr-scroll">
         <table id="wspr-table" style="width:100%; border-collapse:collapse; font-size:13px; font-family:ui-monospace,'DejaVu Sans Mono',Consolas,monospace;">
           <thead><tr id="wspr-head"></tr></thead>
@@ -6431,6 +6439,63 @@ async function wf8Poll() {
   }
 }
 setInterval(wf8Poll, 500);
+
+/* WSPR carpet. The device sends its whole history (264 rows x 198 columns,
+   newest first) only when its sequence number moved; an unchanged poll is an
+   8-byte header. 255 is the cycle-boundary line. Colours are the Tab5's own
+   ramp (wf_rgb565 in wspr_screen_view.c) so the two pictures read alike. */
+const WSPR_WF_LO = 1360, WSPR_WF_HI = 1650;
+let wsprWfSeq = -1, wsprWfBusy = false;
+function wsprWfRgb(v) {
+  if (v === 255) return [100, 100, 100];
+  if (v < 64)  return [0, 0, v * 3];
+  if (v < 128) return [0, (v - 64) * 4, 255];
+  if (v < 192) return [(v - 128) * 4, 255, 255 - (v - 128) * 4];
+  return [255, 255 - (v - 192) * 4, 0];
+}
+function wsprWfAxis() {
+  const ax = document.getElementById("wspr-wf-axis");
+  if (!ax || ax.dataset.built) return;
+  ax.dataset.built = "1";
+  for (let hz = 1400; hz <= 1600; hz += 50) {
+    const s = document.createElement("span");
+    s.textContent = hz;
+    s.style.cssText = "position:absolute; transform:translateX(-50%); left:" +
+      (100 * (hz - WSPR_WF_LO) / (WSPR_WF_HI - WSPR_WF_LO)) + "%";
+    ax.appendChild(s);
+  }
+}
+async function wsprWfPoll() {
+  const cv = document.getElementById("wspr-wf");
+  if (wsprWfBusy || document.hidden || !cv || cv.offsetParent === null) return;
+  wsprWfBusy = true;
+  try {
+    wsprWfAxis();
+    const b = await (await fetch("/api/wspr_wf?seq=" + wsprWfSeq, { cache: "no-store" })).arrayBuffer();
+    const v = new DataView(b);
+    const seq = v.getUint32(0, true), rows = v.getUint16(4, true), cols = v.getUint16(6, true);
+    if (rows && b.byteLength >= 8 + rows * cols) {
+      if (cv.width !== cols || cv.height !== rows) { cv.width = cols; cv.height = rows; }
+      const ctx = cv.getContext("2d");
+      const img = ctx.createImageData(cols, rows);
+      const u = new Uint8Array(b, 8);
+      for (let i = 0; i < rows * cols; i++) {
+        const c = wsprWfRgb(u[i]);
+        img.data[i * 4] = c[0]; img.data[i * 4 + 1] = c[1];
+        img.data[i * 4 + 2] = c[2]; img.data[i * 4 + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      wsprWfSeq = seq;
+    } else if (!rows) {
+      wsprWfSeq = seq;       /* nothing new, or the carpet is still empty */
+    }
+  } catch (e) {
+    /* Transient - keep the last picture. */
+  } finally {
+    wsprWfBusy = false;
+  }
+}
+setInterval(wsprWfPoll, 1500);
 
 /* The same rows under the tone picker's strip, on the strip's own Hz axis. */
 function toneWfDraw() {
