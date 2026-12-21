@@ -2415,6 +2415,54 @@ static void wspr_tx_sched_task(void *arg)
     psram_task_park();
 }
 
+/* ---- LIVE CARPET WHILE WAITING FOR THE FIRST BOUNDARY (operator, 2026-12-21) ----
+ *
+ * Page entry used to leave the carpet empty until the next UTC cycle boundary,
+ * up to 120 s: rows were only drawn inside a boundary-aligned capture. The
+ * operator wants the stream from the moment the page opens, on the Tab5 and in
+ * the browser (both read this ring).
+ *
+ * The audio is there: the pre-ring fills from mode entry. This opens a throw-away
+ * capture with no backfill, paints rows as the samples land, and closes it at the
+ * boundary. It is NOT decoded - it is a partial cycle with no known start - and
+ * the real capture that follows is unchanged (it backfills from the pre-ring, as
+ * before). The partial cycle is closed with a boundary line like any other, so
+ * the line placement rule (k-th line closes boundary_cycle - k*120) still holds;
+ * it has no marks, so it carries no letters.
+ *
+ * Stops at once if the radio is armed or keying: our own burst must not paint
+ * the carpet. */
+static void wf_preview_until_boundary(float *cap)
+{
+    char txtext[64];
+    if (!cap || wspr_tx_get_status(txtext, sizeof(txtext), NULL) != WSPR_TX_IDLE) return;
+    const int64_t cyc0 = now_ms() / WSPR_CYCLE_MS;
+    const int64_t cycle_utc = cyc0 * (WSPR_CYCLE_MS / 1000);
+    if (!wf_begin()) return;
+    if (dsp_ft8_capture_begin(cap, CAP_SAMPLES, 0) != ESP_OK) return;
+    ESP_LOGI(TAG, "carpet preview: painting live until the next boundary");
+    while (s_run && now_ms() / WSPR_CYCLE_MS == cyc0) {
+        if (wspr_tx_get_status(NULL, 0, NULL) != WSPR_TX_IDLE) break;
+        const int got = dsp_ft8_capture_progress();
+        while (s_wf_rows_done < WSPR_WF_ROWS &&
+               (long)got >= wf_samples_for_row(s_wf_rows_done)) {
+            wf_row(cap, NULL, (long)got, s_wf_rows_done);
+            if (!s_run) break;
+        }
+        wspr_pa_guard_engage_if_pending();
+        wspr_pa_guard_restore_if_pending();
+        const int64_t left = WSPR_CYCLE_MS - (now_ms() % WSPR_CYCLE_MS);
+        s_wait_secs = (int)((left + 999) / 1000);
+        set_status("waiting %llds", (long long)(left / 1000));
+        vTaskDelay(pdMS_TO_TICKS(250));
+    }
+    dsp_ft8_capture_finish(2000);
+    if (s_wf_rows_done > 0) {
+        wf_finalise();
+        wf_mark_boundary(cycle_utc);
+    }
+}
+
 static void wspr_rx_task(void *arg)
 {
     (void)arg;
@@ -2650,6 +2698,12 @@ static void wspr_rx_task(void *arg)
          * boundary and its hand-off to the decoder costs that much), so `wait`
          * is 0 and the body below never runs on a normal cycle. See that task's
          * header for the numbers. */
+        /* Paint the carpet live instead of waiting blind - see the function. */
+        if (s_run && wait > 3000) {
+            wf_preview_until_boundary(cap);
+            t = now_ms(); into = t % WSPR_CYCLE_MS;
+            wait = 0;
+        }
         while (s_run && wait > 0) {
             int64_t chunk = wait > 500 ? 500 : wait;   /* stay responsive to stop */
             vTaskDelay(pdMS_TO_TICKS((uint32_t)chunk));
