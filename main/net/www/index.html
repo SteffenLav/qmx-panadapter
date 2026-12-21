@@ -6456,8 +6456,12 @@ async function wsprMarksDraw() {
   if (!ov || !cv || !wsprWfRows) return;
   let j;
   try { j = await (await fetch("/api/wspr_marks", { cache: "no-store" })).json(); } catch (e) { return; }
-  if (j.wf_seq !== wsprWfSeq) return;          /* image and marks disagree: next poll */
-  const rows = wsprWfRows, cols = wsprWfCols, H = cv.clientHeight, W = cv.clientWidth;
+  /* ⛔ NOT "wf_seq === wsprWfSeq": the sequence advances with EVERY carpet row
+     (~1.5 per second while capturing), so the image and the marks never share
+     one and no letter was ever drawn (bench1, 2026-12-21). A boundary line
+     appears once per two minutes; a mismatch in that window lasts one poll
+     and is redrawn from fresh data on the next. */
+  const cols = wsprWfCols, rows = wsprWfRows.length / cols, H = cv.clientHeight, W = cv.clientWidth;
   const rowH = 16, HALF = 2.2;
   const lines = [];
   let prev = false;
