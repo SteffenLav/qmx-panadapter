@@ -4523,6 +4523,9 @@ function adifImportMessage(j) {
         if (v === (r[k] || "")) continue;    /* untouched - do not rewrite it */
         changed++;
         if (!(await putField(r, k, v))) failed++;
+        /* The device checks idx+CALL: after a callsign change the fields that
+           follow must send the NEW one, or every one of them is refused. */
+        else if (k === "CALL") r.CALL = v;
       }
       close();
       if (changed) load();
