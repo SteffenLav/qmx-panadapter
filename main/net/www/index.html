@@ -8184,6 +8184,27 @@ function js8SubmodeClose() {
   if (pop) pop.remove();
 }
 
+function psk31SpeedPopup(anchor) {
+  const pop = document.createElement("div");
+  pop.id = "submode-pop";
+  [false, true].forEach((is63) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = is63 ? "PSK63" : "PSK31";
+    if (is63 === !!rttyPsk63) b.classList.add("active");
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      js8SubmodeClose();
+      rttyReq({ psk63: is63 });
+    });
+    pop.appendChild(b);
+  });
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = Math.round(r.left + window.scrollX) + "px";
+  pop.style.top  = Math.round(r.bottom + window.scrollY + 4) + "px";
+  document.body.appendChild(pop);
+}
+
 function js8SubmodePopup(anchor) {
   if (document.getElementById("submode-pop")) { js8SubmodeClose(); return; }
   const pop = document.createElement("div");
@@ -8262,6 +8283,13 @@ document.addEventListener("click", (e) => {
     /* ⛔ ft8Proto() ALONE IS NOT "WE ARE ON JS8": lastFtProto keeps the last
        FT8-page protocol for ever, so on WSPR, RTTY, PSK31... it still said JS8
        and the submode list flashed up (operator, 2026-12-18). Ask the page too. */
+    /* PSK31/63: the same two clicks as JS8 (operator, 2026-12-22). */
+    if (lastScreen === "rtty" && rttyVarName === "psk31") {
+      if (document.getElementById("submode-pop")) { js8SubmodeClose(); modeBoardOpen(); return; }
+      e.stopPropagation();
+      psk31SpeedPopup(mb);
+      return;
+    }
     if (lastScreen !== "ft8" || ft8Proto() !== "JS8") { modeBoardOpen(); return; }   /* every other page: the heading opens the mode board */
     /* JS8: the first click opens the submode list, a second click on the open
        heading goes on to the mode board (operator, 2026-12-18). */
@@ -9455,10 +9483,10 @@ async function rttySend(body, poll = true) {
 function modeBoardOpen() { const b = document.getElementById("mode-board"); if (b) b.hidden = false; }
 function modeBoardClose() { const b = document.getElementById("mode-board"); if (b) b.hidden = true; }
 function modeBoardSync(s) {
-  /* The corner pill is the Panadapter's door only: CW and the RTTY family show
-     the spectrum too, but they have their MODE heading. */
+  /* The corner pill: Panadapter and CW (operator, 2026-12-22). The RTTY family
+     shows the spectrum too, but has its MODE heading. */
   const pill = document.getElementById("modes-btn");
-  if (pill) pill.style.display = (s.screen || "panadapter") === "panadapter" ? "" : "none";
+  if (pill) pill.style.display = ["panadapter", "cw"].includes(s.screen || "panadapter") ? "" : "none";
   const b = document.getElementById("mode-board");
   if (!b || b.hidden) return;
   const page = s.rtty_var || s.screen || "panadapter";
@@ -10195,7 +10223,7 @@ async function tick() {
         mb.title = pick
           ? "JS8 speed - click to change. Both stations must use the same one."
           : "";
-        if (!pick) js8SubmodeClose();
+        if (!pick && !(screen === "rtty" && rttyVarName === "psk31")) js8SubmodeClose();
       }
       /* ⭐ ONE element, relocated - not a second copy. On FT8 it joins the
          status box so the mode sits on the same line as "RX: N decoded"; on

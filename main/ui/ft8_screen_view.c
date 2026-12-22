@@ -3780,7 +3780,21 @@ static void submode_popup_close(void)
     if (s_submode_popup) { lv_obj_del(s_submode_popup); s_submode_popup = NULL; }
 }
 
-static void submode_overlay_cb(lv_event_t *e) { (void)e; submode_popup_close(); }
+/* A second tap on the title, while the list is open, goes on to the mode
+ * board (operator, 2026-12-22) - the same two taps as the browser heading.
+ * The overlay covers the title, so the tap arrives here. */
+static void submode_overlay_cb(lv_event_t *e)
+{
+    (void)e;
+    lv_point_t p = { 0, 0 };
+    lv_indev_t *in = lv_indev_active();
+    if (in) lv_indev_get_point(in, &p);
+    lv_area_t a = { 0 };
+    if (s_lbl_mode_hit) lv_obj_get_coords(s_lbl_mode_hit, &a);
+    submode_popup_close();
+    if (s_lbl_mode_hit && p.x >= a.x1 && p.x <= a.x2 && p.y >= a.y1 && p.y <= a.y2)
+        ui_left_drawer_open();
+}
 
 static void submode_pick_cb(lv_event_t *e)
 {

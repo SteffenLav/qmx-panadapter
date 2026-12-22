@@ -345,6 +345,57 @@ static void oliv_modes_build(lv_obj_t *p)
     mk_btn(p, 0, 216, 200, 56, "Contest...", speed_contest_cb, NULL, NULL);
 }
 
+/* PSK31 page title: first tap lists PSK31 / PSK63, a second tap on the title
+ * goes on to the mode board, as on JS8 (operator, 2026-12-22). The other
+ * pages that share this view open the board at once. */
+static lv_obj_t *s_psk_popup;
+
+static void psk_popup_close(void)
+{
+    if (s_psk_popup) { lv_obj_del(s_psk_popup); s_psk_popup = NULL; }
+}
+
+static void psk_overlay_cb(lv_event_t *e)
+{
+    (void)e;
+    lv_point_t p = { 0, 0 };
+    lv_indev_t *in = lv_indev_active();
+    if (in) lv_indev_get_point(in, &p);
+    lv_area_t a;
+    lv_obj_get_coords(s_title, &a);
+    psk_popup_close();
+    if (p.x >= a.x1 - 24 && p.x <= a.x2 + 24 && p.y >= a.y1 - 24 && p.y <= a.y2 + 24)
+        ui_left_drawer_open();
+}
+
+static void psk_pick_cb(lv_event_t *e)
+{
+    const bool want63 = (intptr_t)lv_event_get_user_data(e) != 0;
+    psk_popup_close();
+    if (psk31_tx_keyed()) return;                /* the over in progress keeps its rate */
+    psk31_mode_set_63(want63);
+    refresh_buttons();
+}
+
+static void title_tap_cb(lv_event_t *e)
+{
+    (void)e;
+    if (rtty_variant() != RTTY_VAR_PSK31) { ui_left_drawer_open(); return; }
+    psk_popup_close();
+    s_psk_popup = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(s_psk_popup, LV_HOR_RES, LV_VER_RES);
+    lv_obj_set_pos(s_psk_popup, 0, 0);
+    lv_obj_set_style_bg_opa(s_psk_popup, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(s_psk_popup, 0, 0);
+    lv_obj_clear_flag(s_psk_popup, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(s_psk_popup, psk_overlay_cb, LV_EVENT_CLICKED, NULL);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *b = mk_btn(s_psk_popup, 16, MID_Y + 64 + i * 66, 300, 64,
+                             i ? "PSK63" : "PSK31", psk_pick_cb, (void *)(intptr_t)i, NULL);
+        if (i == (psk31_mode_is_63() ? 1 : 0)) lv_obj_set_style_bg_color(b, lv_color_hex(BTN_ON), 0);
+    }
+}
+
 static void speed_open_cb(lv_event_t *e)
 {
     (void)e;
@@ -914,6 +965,7 @@ static void wefax_panel(bool shown)
 
 void rtty_screen_view_variant_changed(void)
 {
+    psk_popup_close();
     if (!s_container) return;
     speed_close();
     rtty_tx_stop();
@@ -1197,7 +1249,10 @@ void rtty_screen_view_init(lv_obj_t *parent)
 
     /* Title, as the CW page's, in the colour of the drawer button. */
     s_title = mk_label(s_pane, 14, 6, &lv_font_montserrat_48, UI_COLOR_MODE_RTTY_TEXT, "MODE: RTTY");
-    ui_title_opens_picker(s_title);   /* tap the title = mode board */
+    lv_obj_add_flag(s_title, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(s_title, 24);
+    /* SHORT_CLICKED: the left-edge swipe starts near here. */
+    lv_obj_add_event_cb(s_title, title_tap_cb, LV_EVENT_SHORT_CLICKED, NULL);
 
     /* Tuning aid: mark, space, and signal level with the squelch tick. */
     lv_obj_t *box = mk_rect(s_pane, 10, 70, 300, 104, 0x0d1116);
@@ -1353,6 +1408,7 @@ void rtty_screen_view_show(void)
 
 void rtty_screen_view_hide(void)
 {
+    psk_popup_close();
     if (!s_container) return;
     speed_close();
     /* TX belongs to this page: leaving it stops an over at once (the decoder
