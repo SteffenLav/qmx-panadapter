@@ -92,13 +92,6 @@ static lv_obj_t *s_btn_stop, *s_lbl_stop;
 static lv_obj_t *s_lbl_to, *s_lbl_call;        /* "To:" + the tapped call, on the divider */
 static lv_obj_t *s_call_box;                   /* outline round the tapped call in the text */
 static lv_obj_t *s_lbl_tx;                     /* "TX" on the divider; "TX #013" in contest mode */
-    /* In the waterfall strip, clear of the frequency scale (it ends ~122 px above
-     * the text box). Built before the card, so the card covers them when open. */
-    s_pen_btn = mk_btn(s_container, TXT_BOX_X2 - 172, s_txt_top - 112, 44, 44, LV_SYMBOL_EDIT,
-                       pen_cb, NULL, NULL);
-    s_log_btn = mk_btn(s_container, TXT_BOX_X2 - 120, s_txt_top - 112, 120, 44, "Log",
-                       log_btn_cb, NULL, NULL);
-
 /* R030 QSO card: over the waterfall above the text box, the CW station
  * card's place (cw_screen_view.c). Shown while a call is picked. */
 static lv_obj_t *s_pen_btn, *s_log_btn;   /* as on the CW page */
@@ -1302,6 +1295,13 @@ void rtty_screen_view_init(lv_obj_t *parent)
     lv_obj_set_style_border_width(s_call_box, 2, 0);
     lv_obj_set_style_border_color(s_call_box, lv_color_hex(COL_CALL), 0);
     lv_obj_add_flag(s_call_box, LV_OBJ_FLAG_HIDDEN);
+
+    /* In the waterfall strip, clear of the frequency scale (it ends ~122 px above
+     * the text box). Built before the card, so the card covers them when open. */
+    s_pen_btn = mk_btn(s_container, TXT_BOX_X2 - 172, s_txt_top - 112, 44, 44, LV_SYMBOL_EDIT,
+                       pen_cb, NULL, NULL);
+    s_log_btn = mk_btn(s_container, TXT_BOX_X2 - 120, s_txt_top - 112, 120, 44, "Log",
+                       log_btn_cb, NULL, NULL);
 
     /* R030 QSO card, 330 x 122, right-aligned with the text box, just above it. */
     s_card = mk_rect(s_container, TXT_BOX_X2 - 330, s_txt_top - 132, 330, 122, 0x1c2128);
