@@ -183,6 +183,7 @@ int cw_squelch_push(cw_squelch_t *st, char c, char *out, size_t out_sz)
     if (n < out_sz - 1) out[n++] = c;
     out[n] = '\0';
     if (n > 0) st->emitted = 1;
+    st->settled = 1;
     return (int)n;
 }
 
@@ -204,16 +205,20 @@ int cw_squelch_flush_stale(cw_squelch_t *st, char *out, size_t out_sz)
     if (!st || !out || out_sz == 0) return 0;
     if (st->n_pend == 0) { out[0] = '\0'; return 0; }
 
+    /* Silence must not turn noise into text. On a dead band (dummy load,
+     * 2026-12-23) the radio sends a lone " T" every few seconds; each one was a
+     * "short run" here and was printed, a whole line of T T T. So only what is
+     * still attached to real text comes out: the E/T before the first space, and
+     * only when nothing has been flushed since the last real character. */
     size_t n = 0;
-    if (st->run < CW_SQUELCH_RUN) {
-        n = (size_t)release_pending(st, out, out_sz);
-    } else {
-        int had_space = 0;
-        for (int i = 0; i < st->n_pend; i++) if (st->pend[i] == ' ') had_space = 1;
-        st->n_pend = 0;
-        st->run = 0;
-        if (had_space && st->emitted && n < out_sz - 1) out[n++] = ' ';
-    }
+    int had_space = 0, i = 0;
+    if (st->settled && st->run < CW_SQUELCH_RUN)
+        while (i < st->n_pend && st->pend[i] != ' ' && n < out_sz - 1) out[n++] = st->pend[i++];
+    for (; i < st->n_pend; i++) if (st->pend[i] == ' ') had_space = 1;
+    if (st->settled && had_space && (st->emitted || n > 0) && n < out_sz - 1) out[n++] = ' ';
+    st->n_pend = 0;
+    st->run = 0;
+    st->settled = 0;
     out[n] = '\0';
     if (n > 0) st->emitted = 1;
     return (int)n;

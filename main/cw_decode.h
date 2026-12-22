@@ -67,6 +67,7 @@ typedef struct {
     int  n_pend;   // held, waiting on a verdict
     int  run;      // consecutive E/T AND '*' (may exceed CW_SQUELCH_RUN)
     int  emitted;  // anything released yet? - stops a leading space
+    int  settled;  // last thing in was real text - only then may a stale E/T be released
 } cw_squelch_t;
 
 // Push one decoded character. Writes any characters that are now released to

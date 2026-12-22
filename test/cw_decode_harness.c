@@ -207,6 +207,8 @@ int main(void)
              one-space gap marker, same as cw_squelch_push() would give a
              long run followed by real text. */
           { "trailing noise still dropped", "CQ TTTTTTTTTTTT",     " "  },
+          { "lone T on a dead band",        " T",                  ""   },
+          { "noise word after real text",   "CQ T",                " "  },
         };
         for (size_t i = 0; i < sizeof(cases)/sizeof(cases[0]); i++) {
             cw_squelch_t st;
