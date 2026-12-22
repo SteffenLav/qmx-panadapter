@@ -2635,17 +2635,14 @@ void cw_screen_view_init(lv_obj_t *parent)
     lv_label_set_long_mode(s_card_hint, LV_LABEL_LONG_DOT);
     lv_obj_align(s_card_hint, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
-    // Manual call-entry icon, directly above the card's right edge - same
-    // column, so it reads as belonging to the card without depending on the
-    // card being shown. Parented to s_container (not s_card): it must stay
-    // up when the card is hidden, which is the normal CQ/browsing state.
+    // Manual call-entry pen, Log and Clear above the card, laid out as on the
+    // PSK31 page (operator, 2026-12-22): pen left of Log on one row, Clear
+    // under Log. Parented to s_container (not s_card): they must stay up when
+    // the card is hidden, which is the normal CQ/browsing state.
     // 44x44 - the project's own measured touch-target minimum.
     s_call_entry_btn = lv_obj_create(s_container);
     lv_obj_set_size(s_call_entry_btn, 44, 44);
-    // T185: one row higher than before (-100, was -50). The Log button below
-    // took the row directly above the card - layout shown to the operator
-    // 2026-11-10 ("under the pen icon?").
-    lv_obj_set_pos(s_call_entry_btn, MID_W - 370 + 330 - 44,
+    lv_obj_set_pos(s_call_entry_btn, MID_W - 370 + 330 - 172,
                    MID_H - TICKER_H - BANDPLAN_H - 132 - 100);
     lv_obj_set_style_bg_color(s_call_entry_btn, lv_color_hex(0x1c2128), 0);
     lv_obj_set_style_bg_opa(s_call_entry_btn, LV_OPA_COVER, 0);
@@ -2661,14 +2658,14 @@ void cw_screen_view_init(lv_obj_t *parent)
     lv_obj_center(ce_icon);
 
     // T185 (Gyula HA3HZ, 2026-11-10): the Log window, one tap from the CW
-    // page. It was two - the drawer, then its "Log a contact" row. Under the
-    // pen, right-aligned with the card. 120x44, not a 44x44 icon: the
-    // operator measured 44x44 against his fingertip as too small (see the TX
-    // offset button above). Opens with the page's target station filled in.
+    // page. It was two - the drawer, then its "Log a contact" row. Right of the
+    // pen, right-aligned with the card. 120x44, not a 44x44 icon: the operator
+    // measured 44x44 against his fingertip as too small (see the TX offset
+    // button above). Opens with the page's target station filled in.
     lv_obj_t *blog = lv_obj_create(s_container);
     lv_obj_set_size(blog, 120, 44);
     lv_obj_set_pos(blog, MID_W - 370 + 330 - 120,
-                   MID_H - TICKER_H - BANDPLAN_H - 132 - 50);
+                   MID_H - TICKER_H - BANDPLAN_H - 132 - 100);
     lv_obj_set_style_bg_color(blog, lv_color_hex(0x1c2128), 0);
     lv_obj_set_style_bg_opa(blog, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(blog, lv_color_hex(0x555555), 0);
@@ -2685,12 +2682,11 @@ void cw_screen_view_init(lv_obj_t *parent)
     /* Clear (Mark Hammond N8MH, b3862dac): wipe the decoded text from the CW
      * page itself - it was only in the drawer ("Clear window") and the
      * browser. Same call as the drawer's, so the Tab5 and the browser clear
-     * together; the microSD transcript is not touched. Mark put it under his
-     * Log button; here the row under Log is the card, so it sits LEFT of Log
-     * on the same row, same size, 10 px apart. */
+     * together; the microSD transcript is not touched. Under Log, where Mark
+     * put it, same size. */
     lv_obj_t *bclr = lv_obj_create(s_container);
     lv_obj_set_size(bclr, 120, 44);
-    lv_obj_set_pos(bclr, MID_W - 370 + 330 - 120 - 10 - 120,
+    lv_obj_set_pos(bclr, MID_W - 370 + 330 - 120,
                    MID_H - TICKER_H - BANDPLAN_H - 132 - 50);
     lv_obj_set_style_bg_color(bclr, lv_color_hex(0x1c2128), 0);
     lv_obj_set_style_bg_opa(bclr, LV_OPA_COVER, 0);
