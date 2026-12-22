@@ -1313,10 +1313,10 @@ void rtty_screen_view_init(lv_obj_t *parent)
     lv_obj_t *lb = mk_btn(s_card, 206, 8, 112, 102, "Log", card_log_cb, NULL, NULL);
     lv_obj_set_style_bg_color(lb, lv_color_hex(UI_COLOR_SUCCESS), 0);
     lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN);
-    /* Same size and place against the card as on the CW page. */
-    s_pen_btn = mk_btn(s_container, TXT_BOX_X2 - 44, s_txt_top - 232, 44, 44, LV_SYMBOL_EDIT,
+    /* CW page sizes, but in one row: stacked they cover the frequency scale. */
+    s_pen_btn = mk_btn(s_container, TXT_BOX_X2 - 172, s_txt_top - 180, 44, 44, LV_SYMBOL_EDIT,
                        pen_cb, NULL, NULL);
-    s_log_btn = mk_btn(s_container, TXT_BOX_X2 - 120, s_txt_top - 182, 120, 44, "Log",
+    s_log_btn = mk_btn(s_container, TXT_BOX_X2 - 120, s_txt_top - 180, 120, 44, "Log",
                        log_btn_cb, NULL, NULL);
     text_clear();
     text_render();
