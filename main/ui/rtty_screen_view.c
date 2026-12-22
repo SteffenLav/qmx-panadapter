@@ -107,6 +107,7 @@ static char      s_call[16];                   /* copy of rtty_tx_get_call(): th
 static uint32_t  s_call_gen;                   /* rtty_tx_call_gen() that s_call reflects */
 static char      s_err_shown[96];              /* rtty_tx's last refusal, as last shown */
 static uint32_t  s_err_until;                  /* lv_tick until which it stays up */
+static uint32_t  s_err_seq;                    /* rtty_tx err_seq already shown */
 static lv_timer_t *s_timer;
 static rtty_variant_t s_var;            /* F06/F08: what the widgets show */
 static int s_shown_oliv = -1;           /* Olivia mode index on the speed button */
@@ -1012,7 +1013,12 @@ static void timer_cb(lv_timer_t *t)
     rtty_tx_status_t tx;
     rtty_tx_status(&tx);
     /* A refusal from inside the over (dial move, band guard) arrives late. */
-    if (!tx.keyed && tx.err[0] && strcmp(tx.err, s_err_shown) != 0) tx_show_err(tx.err);
+    /* By count, not by text: comparing the text hid the second identical
+     * failure, so the operator saw USB-then-RX with no reason (N0LUF). */
+    if (!tx.keyed && tx.err[0] && tx.err_seq != s_err_seq) {
+        s_err_seq = tx.err_seq;
+        tx_show_err(tx.err);
+    }
     if (tx.keyed) s_err_until = 0;
     bool tx_line = tx.keyed || (int32_t)(s_err_until - lv_tick_get()) > 0;
     /* ONE line since round 2 (the call moved to the divider, the centre is

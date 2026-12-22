@@ -29,6 +29,7 @@ typedef struct {
     int      seconds;        /* key-down time of this over */
     char     echo[64];       /* the last characters sent, oldest first */
     char     err[96];        /* why the last send was refused, or "" */
+    uint32_t err_seq;        /* counts failures: the same text twice is two */
 } rtty_tx_status_t;
 
 /* Queue text (and start an over when idle). end = finish the over once this

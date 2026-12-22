@@ -87,6 +87,7 @@ static void set_err(const char *e)
 {
     portENTER_CRITICAL(&s_mux);
     snprintf(s_st.err, sizeof s_st.err, "%s", e);
+    if (e[0]) s_st.err_seq++;
     portEXIT_CRITICAL(&s_mux);
 }
 
