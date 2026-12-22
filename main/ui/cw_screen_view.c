@@ -143,6 +143,7 @@ static lv_obj_t *s_card_hint  = NULL;
 // Small always-present manual call-entry button, independent of the card's
 // own visibility (operator ask, 2026-11-09) - see its build site for why.
 static lv_obj_t *s_call_entry_btn = NULL;
+static lv_obj_t *s_page_log_btn = NULL, *s_page_clear_btn = NULL;
 
 // Manual callsign entry: tapping the card while nothing is heard or adopted
 // opens this (Gyula HA3HZ, groups.io 2026-11-06 - no way to key in a call you
@@ -2095,10 +2096,32 @@ static void tk_set(lv_obj_t *lbl, const char *txt)
 }
 
 // ---- 500 ms refresh: ticker text, WPM readback, TX status -------------------
+/* Pen, Log and Clear sit just BELOW the frequency scale. The spectrum split is
+ * draggable, so the scale moves: a fixed height put the buttons on top of it
+ * (operator, 2026-12-22, twice). At a tall split they would reach the station
+ * card, so while the card is up they stand to the LEFT of it instead. */
+static void page_btns_place(void)
+{
+    if (!s_call_entry_btn || !s_page_log_btn || !s_page_clear_btn) return;
+    const int ticker_top = MID_H - TICKER_H - BANDPLAN_H;
+    int y = ui_get_spectrum_h() + 32 /* scale bar */ + 6;
+    if (y > ticker_top - 98) y = ticker_top - 98;
+    int right = MID_W - 40;                              /* the card's right edge */
+    if (s_card && !lv_obj_has_flag(s_card, LV_OBJ_FLAG_HIDDEN) && y + 94 > ticker_top - 132)
+        right -= 340;
+    static int last_y = -1, last_right = -1;             /* runs on a timer */
+    if (y == last_y && right == last_right) return;
+    last_y = y; last_right = right;
+    lv_obj_set_pos(s_call_entry_btn, right - 172, y);
+    lv_obj_set_pos(s_page_log_btn,   right - 120, y);
+    lv_obj_set_pos(s_page_clear_btn, right - 120, y + 50);
+}
+
 static void tick_cb(lv_timer_t *t)
 {
     (void)t;
     if (!s_shown) return;
+    page_btns_place();
 
     // Web-requested send, drained here rather than acted on directly by the
     // HTTP task - see cw_screen_view_request_send()'s header comment.
@@ -2700,6 +2723,10 @@ void cw_screen_view_init(lv_obj_t *parent)
     lv_obj_set_style_text_color(lclr, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_text_font(lclr, &lv_font_montserrat_22, 0);
     lv_obj_center(lclr);
+
+    s_page_log_btn = blog;
+    s_page_clear_btn = bclr;
+    page_btns_place();
 
     ESP_LOGI(TAG, "CW screen built");
 }

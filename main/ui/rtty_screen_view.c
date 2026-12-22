@@ -987,10 +987,25 @@ static void set_bar(lv_obj_t *bar, float frac)
     lv_obj_set_width(bar, (int)(frac * s_bar_w));
 }
 
+/* Pen and Log sit just BELOW the frequency scale, which moves with the
+ * spectrum split - a fixed height put them on top of it. */
+static void page_btns_place(void)
+{
+    if (!s_pen_btn || !s_log_btn) return;
+    int y = ui_get_spectrum_h() + 32 /* scale bar */ + 6;
+    if (y > s_txt_top - 50) y = s_txt_top - 50;
+    static int last_y = -1;                              /* runs on a timer */
+    if (y == last_y) return;
+    last_y = y;
+    lv_obj_set_y(s_pen_btn, y);
+    lv_obj_set_y(s_log_btn, y);
+}
+
 static void timer_cb(lv_timer_t *t)
 {
     (void)t;
     if (!s_shown) return;
+    page_btns_place();
     /* The web toggle can switch a variant off under the page. */
     if (rtty_variant() != s_var) rtty_screen_view_variant_changed();
     if (s_var == RTTY_VAR_WEFAX || s_var == RTTY_VAR_SSTV) { rtty_rx_service(); return; }   /* their queued logs */
