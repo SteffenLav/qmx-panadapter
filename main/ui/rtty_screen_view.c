@@ -94,6 +94,7 @@ static lv_obj_t *s_call_box;                   /* outline round the tapped call 
 static lv_obj_t *s_lbl_tx;                     /* "TX" on the divider; "TX #013" in contest mode */
 /* R030 QSO card: over the waterfall above the text box, the CW station
  * card's place (cw_screen_view.c). Shown while a call is picked. */
+static lv_obj_t *s_pen_btn, *s_log_btn;   /* as on the CW page */
 static lv_obj_t *s_card, *s_card_call, *s_card_mark, *s_card_heard;
 static bool      s_card_dupe, s_card_worked;   /* for s_call, worked out once per pick */
 static char      s_card_shown[72];             /* what the card last showed */
@@ -613,6 +614,11 @@ static void card_new_call(void)
 }
 
 static void card_log_cb(lv_event_t *e) { (void)e; if (s_call[0]) rtty_log_modal_open(); }
+/* The CW page's pen and Log buttons (Gyula HA3HZ): type a call, or open the
+ * log window with no station picked. */
+static void pen_done(const char *call) { rtty_tx_set_call(call); }
+static void pen_cb(lv_event_t *e) { (void)e; cw_screen_view_call_entry(pen_done); }
+static void log_btn_cb(lv_event_t *e) { (void)e; rtty_log_modal_open(); }
 static void contest_open_cb(lv_event_t *e) { (void)e; rtty_contest_modal_open(); }
 
 static void card_refresh(void)
@@ -835,6 +841,12 @@ static void apply_variant(void)
     const bool psk = s_var == RTTY_VAR_PSK31, ol = s_var == RTTY_VAR_OLIVIA;
     const bool nav = s_var == RTTY_VAR_NAVTEX;   /* F09: receive only */
     const bool one = psk || ol || nav;  /* no M/S tone pair, no Reverse */
+    const bool no_qso = nav || s_var == RTTY_VAR_SSTV || s_var == RTTY_VAR_WEFAX;
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *b = i ? s_log_btn : s_pen_btn;
+        if (no_qso) lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+        else        lv_obj_clear_flag(b, LV_OBJ_FLAG_HIDDEN);
+    }
     lv_label_set_text(s_title, psk ? (psk31_mode_is_63() ? "MODE: PSK63" : "MODE: PSK31") : ol ? "MODE: OLIVIA"
                                : nav ? "MODE:\nNAVTEX" : "MODE: RTTY");
     /* At 48 pt "MODE: PSK31" is 326 px and "MODE: OLIVIA" 350 px, in a 320 px
@@ -1301,6 +1313,11 @@ void rtty_screen_view_init(lv_obj_t *parent)
     lv_obj_t *lb = mk_btn(s_card, 206, 8, 112, 102, "Log", card_log_cb, NULL, NULL);
     lv_obj_set_style_bg_color(lb, lv_color_hex(UI_COLOR_SUCCESS), 0);
     lv_obj_add_flag(s_card, LV_OBJ_FLAG_HIDDEN);
+    /* Same size and place against the card as on the CW page. */
+    s_pen_btn = mk_btn(s_container, TXT_BOX_X2 - 44, s_txt_top - 232, 44, 44, LV_SYMBOL_EDIT,
+                       pen_cb, NULL, NULL);
+    s_log_btn = mk_btn(s_container, TXT_BOX_X2 - 120, s_txt_top - 182, 120, 44, "Log",
+                       log_btn_cb, NULL, NULL);
     text_clear();
     text_render();
     refresh_buttons();

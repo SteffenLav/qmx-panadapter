@@ -58,3 +58,7 @@ int  cw_screen_view_queued(void);
 // poll to echo back - same string the Tab5's own "Keying:" line shows.
 // Empty until the first send this session.
 const char *cw_screen_view_last_sent(void);
+
+/* The CW page's "Work this station" window, borrowed by another page:
+ * done() gets the typed call in capitals. */
+void cw_screen_view_call_entry(void (*done)(const char *call));

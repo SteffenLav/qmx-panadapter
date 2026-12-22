@@ -1413,6 +1413,10 @@ static void next_clicked_cb(lv_event_t *e)
 
 // ---- manual callsign entry ---------------------------------------------------
 static void refresh_card(void);   // fwd - defined below, card redraw after adopt
+/* NULL = the CW page's own adopt; else another page borrows this window. */
+static void (*s_callentry_done)(const char *call);
+static lv_obj_t *s_callentry_save, *s_callentry_cancel;
+
 static void callentry_close(void)
 {
     if (s_callentry_modal) lv_obj_add_flag(s_callentry_modal, LV_OBJ_FLAG_HIDDEN);
@@ -1427,6 +1431,7 @@ static void callentry_save_cb(lv_event_t *e)
     for (char *p = buf; *p; p++) *p = (char)toupper((unsigned char)*p);
     callentry_close();
     if (!buf[0]) return;   // Cancel-by-emptying: nothing typed, adopt nothing
+    if (s_callentry_done) { s_callentry_done(buf); return; }
     cw_qso_adopt(buf);
     ESP_LOGI(TAG, "manual target entered: %s", buf);
     refresh_card();
@@ -1515,7 +1520,8 @@ static void callentry_build(void)
     lv_obj_set_style_text_color(ls, lv_color_hex(0xffffff), 0);
     lv_obj_set_style_text_font(ls, &lv_font_montserrat_24, 0);
     lv_obj_center(ls);
-    ui_kbd_set_buttons(btn_save, btn_cancel);
+    s_callentry_save = btn_save;
+    s_callentry_cancel = btn_cancel;
 
     s_callentry_kb = lv_keyboard_create(s_callentry_modal);
     style_edit_keyboard(s_callentry_kb);
@@ -1523,15 +1529,20 @@ static void callentry_build(void)
     lv_obj_add_event_cb(s_callentry_kb, callentry_kb_event_cb, LV_EVENT_CANCEL, NULL);
 }
 
-static void callentry_open(void)
+static void callentry_show(void (*done)(const char *call))
 {
     callentry_build();
+    s_callentry_done = done;
+    ui_kbd_set_buttons(s_callentry_save, s_callentry_cancel);
     lv_textarea_set_text(s_callentry_ta, "");
     lv_obj_remove_state(s_callentry_ta, LV_STATE_FOCUSED);
     lv_obj_add_flag(s_callentry_kb, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(s_callentry_modal, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_callentry_modal);
 }
+
+static void callentry_open(void) { callentry_show(NULL); }
+void cw_screen_view_call_entry(void (*done)(const char *call)) { callentry_show(done); }
 
 // Always-present affordance (operator ask, 2026-11-09): the station card
 // itself used to BE the "tap to enter a callsign" prompt whenever nothing
