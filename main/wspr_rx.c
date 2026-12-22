@@ -2522,7 +2522,7 @@ static void wspr_rx_task(void *arg)
         ESP_LOGW(TAG, "FT8 is still alive on entry - waiting for its teardown "
                       "before claiming memory, so WSPR's buffers don't end up "
                       "carved out next to FT8's still-live pool");
-        set_status("waiting for FT8 to release memory");
+        set_status("waiting for the decoder to free memory");
         for (int w = 0; w < WSPR_ALLOC_MAX_WAIT_TRIES && ft8_task_is_alive(); w++)
             vTaskDelay(pdMS_TO_TICKS(WSPR_ALLOC_WAIT_MS));
     }
@@ -2578,7 +2578,7 @@ static void wspr_rx_task(void *arg)
                      (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
                      WSPR_ALLOC_TRIES - charged);
         }
-        set_status(held ? "waiting for FT8 to release memory" : "waiting for memory");
+        set_status(held ? "waiting for the decoder to free memory" : "waiting for memory");
         vTaskDelay(pdMS_TO_TICKS(WSPR_ALLOC_WAIT_MS));
     }
     if (!cap || !pcm_ok || !arena_ok) {
