@@ -5036,6 +5036,7 @@ static lv_obj_t *s_rit_pill_lbl  = NULL;
  * had one since T185 and he wanted the same one tap here). Top-right of the
  * WATERFALL, not the spectrum - his placement. */
 static lv_obj_t *s_log_btn       = NULL;
+static lv_obj_t *s_modes_btn     = NULL;   /* Panadapter: door to the mode board */
 static lv_obj_t *s_rit_wf_marker = NULL;  // RIT position over the waterfall, same overlay
                                           // reasoning (and same colour) as the spectrum line
 static lv_obj_t *s_rit_wf_lbl    = NULL;  // the offset as a number, beside that marker
@@ -6384,6 +6385,11 @@ static void log_btn_sync(void)
     if (want_hidden == hidden) return;                  /* change-detected: this runs on a timer */
     if (want_hidden) lv_obj_add_flag(s_log_btn, LV_OBJ_FLAG_HIDDEN);
     else             lv_obj_clear_flag(s_log_btn, LV_OBJ_FLAG_HIDDEN);
+    /* The Modes pill stands down on exactly the same conditions. */
+    if (s_modes_btn) {
+        if (want_hidden) lv_obj_add_flag(s_modes_btn, LV_OBJ_FLAG_HIDDEN);
+        else             lv_obj_clear_flag(s_modes_btn, LV_OBJ_FLAG_HIDDEN);
+    }
 }
 
 /* One timer for both: the two controls stand down on the same conditions, and a
@@ -6403,6 +6409,7 @@ static void rit_pill_tick_cb(lv_timer_t *t) { (void)t; rit_pill_sync(); log_btn_
  * the S-meter. So this one button logs a QSO in whatever mode the panadapter is
  * being run in, with no mode knowledge in ui.c at all. */
 static void log_btn_clicked_cb(lv_event_t *e) { (void)e; manual_log_modal_show(); }
+static void modes_btn_clicked_cb(lv_event_t *e) { (void)e; ui_left_drawer_open(); }
 
 // The pill is the arm/clear control. Three-way, and the order of the tests is
 // the behaviour: if RIT is engaged, the operator wants OUT (back to the run
@@ -9864,6 +9871,28 @@ void ui_init(lv_display_t *disp)
         lv_obj_set_style_text_font(log_lbl, &lv_font_montserrat_24, 0);
         lv_obj_set_style_text_color(log_lbl, lv_color_hex(UI_COLOR_TEXT_SECONDARY), 0);
         lv_obj_center(log_lbl);
+
+        /* Modes pill, top left of the spectrum, as in the browser (operator,
+         * 2026-12-22). The other pages have their MODE title; without this the
+         * Panadapter had only the left-edge swipe. x clears that swipe strip. */
+        s_modes_btn = lv_obj_create(scr);
+        lv_obj_set_size(s_modes_btn, 140, 52);
+        lv_obj_set_pos(s_modes_btn, 44, TOP_BAR_H + 8);
+        lv_obj_set_style_bg_color(s_modes_btn, lv_color_hex(0x101820), 0);
+        lv_obj_set_style_bg_opa(s_modes_btn, LV_OPA_80, 0);
+        lv_obj_set_style_border_color(s_modes_btn, lv_color_hex(0x5AA9FF), 0);
+        lv_obj_set_style_border_width(s_modes_btn, 2, 0);
+        lv_obj_set_style_radius(s_modes_btn, 8, 0);
+        lv_obj_set_style_pad_all(s_modes_btn, 0, 0);
+        lv_obj_clear_flag(s_modes_btn, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(s_modes_btn, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(s_modes_btn, modes_btn_clicked_cb, LV_EVENT_SHORT_CLICKED, NULL);
+        lv_obj_t *modes_lbl = lv_label_create(s_modes_btn);
+        lv_label_set_text(modes_lbl, "Modes");
+        lv_obj_set_style_text_font(modes_lbl, &lv_font_montserrat_24, 0);
+        lv_obj_set_style_text_color(modes_lbl, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_center(modes_lbl);
+        if (ui_mode_get() != UI_MODE_PANADAPTER) lv_obj_add_flag(s_modes_btn, LV_OBJ_FLAG_HIDDEN);
 
         log_btn_sync();
     }
