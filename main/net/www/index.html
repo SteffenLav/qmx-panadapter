@@ -7044,7 +7044,14 @@ async function setSave() {
     const path = el.getAttribute("data-path"), t = el.getAttribute("data-type");
     let v;
     if (t === "bool") v = el.checked;
-    else if (t === "num") v = Number(el.value);
+    else if (t === "num") {
+      /* Every <select> is tagged "num", but some have TEXT values (rx_source
+         "line_in"). Number() of that is NaN, which JSON turns into null, and
+         the device ignores a null: the choice was accepted, saved and silently
+         dropped. Send the text when it is not a number. */
+      const n = Number(el.value);
+      v = Number.isFinite(n) ? n : el.value;
+    }
     else v = el.value;
     // A blank password means "keep the stored one" - the GET never returns it,
     // so sending "" would look like an instruction to erase it.
