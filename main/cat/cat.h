@@ -371,6 +371,8 @@ esp_err_t cat_send_external_cmd(const char *cmd, int sockfd, char *err, size_t e
  *         neither responded, ESP_ERR_INVALID_STATE if CAT is not connected.
  */
 esp_err_t cat_query_power_swr(float *power_w, float *swr);
+/* True if a 0.0 W reading during a TX means no RF, not just low power. */
+bool cat_zero_power_is_no_rf(float swr);
 
 /**
  * @brief Non-blocking power/SWR query for live display during an FT8 TX burst.

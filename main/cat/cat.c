@@ -1078,6 +1078,18 @@ esp_err_t cat_send_external_cmd(const char *cmd, int sockfd, char *err, size_t e
     return cat_send_raw_cmd("%s", cmd);
 }
 
+/* PC has 0.1 W steps. At a low Max. PA voltage the radio transmits and PC
+ * still reads 0: 1.3 V (the 0.10 W step) gave PC00 with SW151, measured on
+ * bench1 2026-12-23, and PSK31 aborted with "set SSB Input to USB" (Bryan
+ * N0LUF). At 8.5 V a PSK31 over read 0.6 W; 5.0 V leaves about 0.2 W.
+ * A zero reading proves a fault only with a bare SW (radio in receive), an
+ * unknown PA voltage, or 5.0 V and up. */
+bool cat_zero_power_is_no_rf(float swr)
+{
+    const int pa = cat_get_pa_voltage_x10();
+    return swr < 0 || pa < 0 || pa >= 50;
+}
+
 esp_err_t cat_query_power_swr(float *power_w, float *swr)
 {
     if (!s_cdc_dev) return ESP_ERR_INVALID_STATE;

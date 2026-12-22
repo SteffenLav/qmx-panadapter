@@ -192,7 +192,7 @@ static void over_task(void *arg)
                     n = -1;
                     continue;
                 }
-                pwr = p; swr = s; if (p < 0.05f) dead++;
+                pwr = p; swr = s; if (p < 0.05f && cat_zero_power_is_no_rf(s)) dead++;
             }
             if (dead >= 2) {
                 snprintf(err, sizeof err, "no RF: set the radio's SSB Input to USB");
