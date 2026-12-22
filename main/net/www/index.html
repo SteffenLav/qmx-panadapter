@@ -9483,10 +9483,10 @@ async function rttySend(body, poll = true) {
 function modeBoardOpen() { const b = document.getElementById("mode-board"); if (b) b.hidden = false; }
 function modeBoardClose() { const b = document.getElementById("mode-board"); if (b) b.hidden = true; }
 function modeBoardSync(s) {
-  /* The corner pill: Panadapter and CW (operator, 2026-12-22). The RTTY family
-     shows the spectrum too, but has its MODE heading. */
+  /* The corner pill: Panadapter only. Every other page has its MODE heading,
+     which opens the board - CW too (operator, 2026-12-23). */
   const pill = document.getElementById("modes-btn");
-  if (pill) pill.style.display = ["panadapter", "cw"].includes(s.screen || "panadapter") ? "" : "none";
+  if (pill) pill.style.display = (s.screen || "panadapter") === "panadapter" ? "" : "none";
   const b = document.getElementById("mode-board");
   if (!b || b.hidden) return;
   const page = s.rtty_var || s.screen || "panadapter";
