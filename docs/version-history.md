@@ -4421,6 +4421,41 @@ Audio and binaural CW remain a **declared beta**.
 
 Audio and binaural CW remain a **declared beta**.
 
+### v2.4.1 — 2026-12-23
+
+**A patch release: the WSPR waterfall in the browser, pen and Log buttons on the digital-text page, and fixes for PSK31 at low power and CW on a quiet band.**
+
+**New**
+
+- **WSPR waterfall in the browser**, with the station letters and the cycle times, the same picture as on the Tab5. The browser also shows the PA wattage.
+- **Pen and Log buttons on the PSK31, Olivia and RTTY page**, as on the CW page: type a callsign, or open the log window *(Gyula HA3HZ)*.
+- **A Modes button on the Panadapter** opens the mode picker, on the Tab5 and in the browser.
+
+**Changes**
+
+- **The WSPR waterfall starts to paint when you open the page.** Before, it stayed empty until the next cycle started.
+- **CW page buttons**: the pen is beside Log, and Clear is under Log. On the CW and digital-text pages the buttons move with the frequency scale when you move the split.
+- **The MODE: title on PSK31 and JS8** shows the speeds first. A second tap on the title opens the mode picker.
+
+**Fixes**
+
+- **PSK31, Olivia and SSTV transmit no longer stops with "set the radio's SSB Input to USB" at low output power** *(Bryan N0LUF)*. The radio reads 0.0 W there although it transmits.
+- **CW no longer fills the line with T and E on a quiet band.** A single E sent after a long pause can now be left out.
+- **The mode picker on the Tab5 closes when you choose a mode in the browser.**
+- **A transmit error that happens a second time is shown again.**
+- **Browser log editor**: the other fields can be saved after you change a callsign.
+- **Browser settings**: the Audio source choice is saved.
+- **The WSPR wait message** no longer names FT8 when another mode still holds the memory.
+
+**Built, not proven on air**
+
+- The limits listed for v2.4.0 still apply.
+
+**What can key the radio** - no change from v2.4.0. See the [unattended-TX inventory](https://github.com/SteffenLav/qmx-panadapter/blob/main/docs/unattended-tx-inventory.md).
+
+Commits: `v2.4.0..v2.4.1`.
+
+
 ## Appendix - archived engineering notes from CLAUDE.md
 
 These are the per-release notes that used to live in the `main` row of

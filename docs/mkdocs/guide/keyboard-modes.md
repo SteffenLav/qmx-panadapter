@@ -8,6 +8,10 @@ These five modes share one page with RTTY. The Tab5 decodes them itself from the
 
 ---
 
+## The pen and Log buttons
+
+*(v2.4.1, Gyula HA3HZ.)* On the RTTY, PSK31 and Olivia pages two buttons sit at the top right of the waterfall. The **pen** opens a keyboard so that you can type the other station's callsign. **Log** opens the **Log a contact** window, also when no callsign is picked.
+
 ## PSK31 and PSK63
 
 PSK31 is a text mode of 31.25 baud. PSK63 sends the same text at 62.5 baud.

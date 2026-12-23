@@ -163,10 +163,10 @@ caught, or one you already know from another source.
 manual-entry keyboard, whether or not a callsign is already showing — so a
 wrongly auto-adopted call can be corrected without first dropping the contact.
 
-**The Log button above the card** *(v1.26.0)* opens the **Log a contact** window
+**The Log button** *(v1.26.0)* opens the **Log a contact** window
 with the current station's callsign filled in - one tap, where it used to be a
 trip through the settings drawer. With no station it opens the same window
-empty. The pencil icon sits one row above it.
+empty. The pencil icon sits beside it, and **Clear** is under it *(v2.4.1)*.
 
 **Listening in a browser?** From v1.26.0 the web page has noise reduction for
 CW. It uses the spectral kind, which keeps a CW note. See [Web DSP](web-dsp.md).

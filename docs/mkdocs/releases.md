@@ -4,6 +4,42 @@ All releases are available on [GitHub Releases](https://github.com/SteffenLav/qm
 
 ## Latest Release
 
+**v2.4.1** - 2026-12-23
+
+**A patch release: the WSPR waterfall in the browser, pen and Log buttons on the digital-text page, and fixes for PSK31 at low power and CW on a quiet band.**
+
+**New**
+
+- **WSPR waterfall in the browser**, with the station letters and the cycle times, the same picture as on the Tab5. The browser also shows the PA wattage.
+- **Pen and Log buttons on the PSK31, Olivia and RTTY page**, as on the CW page: type a callsign, or open the log window *(Gyula HA3HZ)*.
+- **A Modes button on the Panadapter** opens the mode picker, on the Tab5 and in the browser.
+
+**Changes**
+
+- **The WSPR waterfall starts to paint when you open the page.** Before, it stayed empty until the next cycle started.
+- **CW page buttons**: the pen is beside Log, and Clear is under Log. On the CW and digital-text pages the buttons move with the frequency scale when you move the split.
+- **The MODE: title on PSK31 and JS8** shows the speeds first. A second tap on the title opens the mode picker.
+
+**Fixes**
+
+- **PSK31, Olivia and SSTV transmit no longer stops with "set the radio's SSB Input to USB" at low output power** *(Bryan N0LUF)*. The radio reads 0.0 W there although it transmits.
+- **CW no longer fills the line with T and E on a quiet band.** A single E sent after a long pause can now be left out.
+- **The mode picker on the Tab5 closes when you choose a mode in the browser.**
+- **A transmit error that happens a second time is shown again.**
+- **Browser log editor**: the other fields can be saved after you change a callsign.
+- **Browser settings**: the Audio source choice is saved.
+- **The WSPR wait message** no longer names FT8 when another mode still holds the memory.
+
+**Built, not proven on air**
+
+- The limits listed for v2.4.0 still apply.
+
+**What can key the radio** - no change from v2.4.0. See the [unattended-TX inventory](https://github.com/SteffenLav/qmx-panadapter/blob/main/docs/unattended-tx-inventory.md).
+
+Commits: `v2.4.0..v2.4.1`.
+
+## Previous Releases
+
 **v2.4.0** - 2026-12-19
 
 **New modes, new tools for portable activation, voice messages and a rebuilt Web Radio.**
@@ -283,8 +319,6 @@ Commits: `v2.1.1..v2.1.2`.
 - Tapping a decoded word on the Tab5 to fill a log field was not tried on a live signal. It works in the browser and in a host test.
 
 **What can key the radio** - no new entry in the [unattended-TX inventory](https://github.com/SteffenLav/qmx-panadapter/blob/main/docs/unattended-tx-inventory.md). Its web row now says that, with **Refuse TX from off-network** on, a request that would transmit must come from the Tab5's own network. The RTTY Log and Contest controls do not transmit.
-
-## Previous Releases
 
 ### v2.0.1 - 2026-11-15
 
@@ -1622,7 +1656,7 @@ Every goal on the original roadmap is met in v2.0.0. What remains is proof on th
 
 - **Source code:** [GitHub Repository](https://github.com/SteffenLav/qmx-panadapter)
 - **Releases:** [GitHub Releases](https://github.com/SteffenLav/qmx-panadapter/releases)
-- **User Guide:** [PDF](QMX-Panadapter-UserGuide-v2.4.0.pdf) or [Web](quick-start.md)
+- **User Guide:** [PDF](QMX-Panadapter-UserGuide-v2.4.1.pdf) or [Web](quick-start.md)
 - **Build Guide:** [Build from Source](build/build.md)
 - **Technical Details:** [CLAUDE.md](https://github.com/SteffenLav/qmx-panadapter/blob/main/CLAUDE.md)
 
