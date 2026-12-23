@@ -16,7 +16,7 @@ All releases are available on [GitHub Releases](https://github.com/SteffenLav/qm
 
 **Changes**
 
-- **The WSPR waterfall starts to paint when you open the page.** Before, it stayed empty until the next cycle started.
+- **The WSPR waterfall starts to paint when you open the page.** Before, it stayed empty until the next cycle started *(Sam W7STF)*.
 - **CW page buttons**: the pen is beside Log, and Clear is under Log. On the CW and digital-text pages the buttons move with the frequency scale when you move the split.
 - **The MODE: title on PSK31 and JS8** shows the speeds first. A second tap on the title opens the mode picker.
 
